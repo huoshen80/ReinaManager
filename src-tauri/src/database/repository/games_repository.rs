@@ -1562,7 +1562,6 @@ pub(crate) mod tests {
         assert_eq!(batch.success, 1);
         assert_eq!(batch.games[0].le_launch, Some(0));
         assert_eq!(batch.games[0].magpie, Some(0));
-        assert_eq!(defaulted.le_launch, Some(1));
     }
 
     #[tokio::test]

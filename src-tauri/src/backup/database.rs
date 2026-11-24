@@ -1265,8 +1265,8 @@ mod tests {
     #[tokio::test]
     async fn import_accepts_legacy_schema_without_migration_records() {
         let root = test_directory("legacy");
-        let source = root.join("source.db");
-        let db = test_connection(&source).await;
+        let staged = root.join("staged.db");
+        let db = test_connection(&staged).await;
         db.execute_unprepared(include_str!(
             "../../migration/old_migrations/001_database_initialization.sql"
         ))
@@ -1278,11 +1278,9 @@ mod tests {
         .await
         .unwrap();
         db.close().await.unwrap();
-        let original = fs::read(&source).unwrap();
-        let staged = root.join("staged.db");
-        fs::copy(&source, &staged).unwrap();
+
         validate_and_migrate_import(&staged, None).await.unwrap();
-        assert_eq!(fs::read(&source).unwrap(), original);
+
         let db = test_connection(&staged).await;
         let row = db
             .query_one_raw(sea_orm::Statement::from_string(
@@ -1302,8 +1300,8 @@ mod tests {
     async fn import_rejects_orphan_sessions_and_sources_after_all_migrations() {
         for table in ["game_sessions", "game_sources"] {
             let root = test_directory(table);
-            let source = root.join("source.db");
-            let db = test_connection(&source).await;
+            let staged = root.join("staged.db");
+            let db = test_connection(&staged).await;
             Migrator::up(&db, None).await.unwrap();
             assert!(
                 Migrator::get_pending_migrations_read_only(&db)
@@ -1335,31 +1333,27 @@ mod tests {
                 "ok"
             );
             db.close().await.unwrap();
-            let original = fs::read(&source).unwrap();
-            let staged = root.join("staged.db");
-            fs::copy(&source, &staged).unwrap();
+
             let error = validate_and_migrate_import(&staged, None)
                 .await
                 .unwrap_err();
             assert!(error.contains("外键检查失败"), "{error}");
-            assert_eq!(fs::read(&source).unwrap(), original);
+
             fs::remove_dir_all(root).unwrap();
         }
     }
 
     #[tokio::test]
-    async fn import_migrates_old_copy_without_changing_source() {
+    async fn import_migrates_old_schema_and_preserves_data() {
         let root = test_directory("upgrade");
-        let source = root.join("source.db");
-        let db = test_connection(&source).await;
+        let staged = root.join("staged.db");
+        let db = test_connection(&staged).await;
         Migrator::up(&db, Some(3)).await.unwrap();
         db.execute_unprepared("INSERT INTO games(id, bgm_id, id_type) VALUES(1, '123', 'bgm'); INSERT INTO bgm_data(game_id, name) VALUES(1, '保留数据')").await.unwrap();
         db.close().await.unwrap();
-        let original = fs::read(&source).unwrap();
-        let staged = root.join("staged.db");
-        fs::copy(&source, &staged).unwrap();
+
         validate_and_migrate_import(&staged, None).await.unwrap();
-        assert_eq!(fs::read(&source).unwrap(), original);
+
         let upgraded = test_connection(&staged).await;
         assert!(
             Migrator::get_pending_migrations_read_only(&upgraded)
@@ -1402,23 +1396,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn import_migration_failure_does_not_modify_original() {
+    async fn import_reports_migration_failure() {
         let root = test_directory("migration_failure");
-        let source = root.join("source.db");
-        let db = test_connection(&source).await;
+        let staged = root.join("staged.db");
+        let db = test_connection(&staged).await;
         Migrator::up(&db, Some(21)).await.unwrap();
         db.execute_unprepared("INSERT INTO games(id, id_type) VALUES(1, 'kun'); INSERT INTO game_sources(game_id, source, external_id, data) VALUES(1, 'kun', '923', '{}'); CREATE TRIGGER reject_reset BEFORE UPDATE ON game_sources BEGIN SELECT RAISE(ABORT, '测试失败'); END;").await.unwrap();
         db.close().await.unwrap();
-        let original = fs::read(&source).unwrap();
-        let staged = root.join("staged.db");
-        fs::copy(&source, &staged).unwrap();
+
         assert!(
             validate_and_migrate_import(&staged, None)
                 .await
                 .unwrap_err()
                 .contains("迁移失败")
         );
-        assert_eq!(fs::read(&source).unwrap(), original);
+
         fs::remove_dir_all(root).unwrap();
     }
 
