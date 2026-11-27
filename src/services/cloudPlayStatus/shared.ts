@@ -8,7 +8,8 @@ import {
 	getAnySourceId,
 	type SourceIdentityPayload,
 } from "@/metadata/sourceRecord";
-import { queryClient } from "@/providers/queryClient";
+import { queryClient, settingsKeys } from "@/providers/queryClient";
+import type { BgmAuth } from "@/types";
 import { PlayStatus } from "@/types/collection";
 import type { NextmoePlayState } from "@/types/nextmoe";
 
@@ -54,8 +55,10 @@ export async function getVndbToken() {
 }
 
 export async function getBgmUsername(token: string) {
-	const settings = await fetchAllSettings(queryClient);
-	if (settings.bgm_auth?.username) return settings.bgm_auth.username;
+	const auth = queryClient.getQueryData<BgmAuth | null>(
+		settingsKeys.oauthSession("bgm"),
+	);
+	if (auth?.access_token === token && auth.username) return auth.username;
 	const profile = await fetchBgmCurrentUserProfile(queryClient, token);
 	return profile.username;
 }

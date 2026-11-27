@@ -2,17 +2,24 @@ import { listen } from "@tauri-apps/api/event";
 import { open as openurl } from "@tauri-apps/plugin-shell";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useAllSettings, useUpdateSettings } from "@/hooks/queries/useSettings";
-import { buildManualBgmAuth, completeBgmAuth } from "@/metadata/api/bgm";
+import {
+	useBgmCurrentUserProfile,
+	useOAuthSession,
+} from "@/hooks/queries/useSettings";
 import { snackbar } from "@/providers/snackBar";
 import { settingsService } from "@/services/invoke";
 import {
+	fetchBgmProfile,
 	isBgmAuthExpiredError,
-	logoutBgmAuth,
 	withBgmAuth,
 } from "@/services/oauth/bgmAuthSession";
-import type { OAuthCallbackPayload } from "@/services/oauth/oauthAuthSession";
+import {
+	completeOAuthLogin,
+	logoutOAuthSession,
+	type OAuthCallbackPayload,
+} from "@/services/oauth/oauthSession";
 import { getNetworkRequestContext } from "@/services/requestContext";
+import { isAbortError } from "@/utils/async";
 import { toError } from "@/utils/errors";
 
 let isBgmOAuthRunning = false;
@@ -39,10 +46,10 @@ function isCurrentBgmOAuthAttempt(attemptId: number) {
 
 export function useBgmAuthController() {
 	const { t } = useTranslation();
-	const { data: settings, isLoading: isSettingsLoading } = useAllSettings();
-	const bgmAuth = settings?.bgm_auth;
+	const { data: bgmAuth, isLoading: isSettingsLoading } =
+		useOAuthSession("bgm");
 	const bgmToken = bgmAuth?.access_token ?? "";
-	const updateSettingsMutation = useUpdateSettings();
+	const { data: bgmProfile } = useBgmCurrentUserProfile(bgmToken);
 	const [inputToken, setInputToken] = useState("");
 	const [isOAuthLoading, setIsOAuthLoading] = useState(isBgmOAuthRunning);
 	const [isCompletingAuth, setIsCompletingAuth] = useState(false);
@@ -73,22 +80,18 @@ export function useBgmAuthController() {
 			isSavingTokenRef.current = true;
 			setIsSavingToken(true);
 			if (!accessToken) {
-				await logoutBgmAuth();
+				await logoutOAuthSession("bgm");
 				return;
 			}
 
-			const auth = await buildManualBgmAuth(
-				accessToken,
-				getNetworkRequestContext(),
+			await completeOAuthLogin("bgm", () =>
+				settingsService.bgmOAuthLoginToken(accessToken),
 			);
-
-			await updateSettingsMutation.mutateAsync({
-				bgmAuth: auth,
-			});
 			snackbar.success(
 				t("pages.Settings.bgmTokenSettings.saveSuccess", "BGM Token 保存成功"),
 			);
 		} catch (error) {
+			if (isAbortError(error)) return;
 			console.error(error);
 			snackbar.error(
 				t(
@@ -110,7 +113,7 @@ export function useBgmAuthController() {
 		try {
 			isSavingTokenRef.current = true;
 			setIsSavingToken(true);
-			await logoutBgmAuth();
+			await logoutOAuthSession("bgm");
 			snackbar.success(
 				t("pages.Settings.bgmTokenSettings.logoutSuccess", "已退出 BGM 登录"),
 			);
@@ -141,9 +144,9 @@ export function useBgmAuthController() {
 		try {
 			isBgmOAuthRunning = true;
 			notifyBgmOAuthStatus();
-			const authorizeUrl = await settingsService.bgmOAuthStartLogin();
+			const authorizeUrl = await settingsService.oauthStartLogin("bgm");
 			if (!isCurrentBgmOAuthAttempt(attemptId)) {
-				await settingsService.bgmOAuthCancelLogin();
+				await settingsService.oauthCancelLogin("bgm");
 				return;
 			}
 			clearBgmOAuthListeners();
@@ -153,13 +156,12 @@ export function useBgmAuthController() {
 					if (!isCurrentBgmOAuthAttempt(attemptId)) return;
 					clearBgmOAuthListeners();
 					try {
-						const auth = await settingsService.bgmOAuthExchangeCode(
-							event.payload.code,
+						await completeOAuthLogin("bgm", () =>
+							settingsService.oauthExchangeCode({
+								source: "bgm",
+								code: event.payload.code,
+							}),
 						);
-						if (!isCurrentBgmOAuthAttempt(attemptId)) return;
-						await updateSettingsMutation.mutateAsync({
-							bgmAuth: await completeBgmAuth(auth, getNetworkRequestContext()),
-						});
 						if (!isCurrentBgmOAuthAttempt(attemptId)) return;
 						snackbar.success(
 							t(
@@ -168,6 +170,7 @@ export function useBgmAuthController() {
 							),
 						);
 					} catch (error) {
+						if (isAbortError(error)) return;
 						if (!isCurrentBgmOAuthAttempt(attemptId)) return;
 						console.error(error);
 						snackbar.error(
@@ -188,7 +191,7 @@ export function useBgmAuthController() {
 			);
 			if (!isCurrentBgmOAuthAttempt(attemptId)) {
 				codeUnlisten();
-				await settingsService.bgmOAuthCancelLogin();
+				await settingsService.oauthCancelLogin("bgm");
 				return;
 			}
 			const errorUnlisten = await listen<string>("bgm-oauth-error", (event) => {
@@ -208,7 +211,7 @@ export function useBgmAuthController() {
 			if (!isCurrentBgmOAuthAttempt(attemptId)) {
 				codeUnlisten();
 				errorUnlisten();
-				await settingsService.bgmOAuthCancelLogin();
+				await settingsService.oauthCancelLogin("bgm");
 				return;
 			}
 			bgmOAuthUnlisteners = [codeUnlisten, errorUnlisten];
@@ -217,7 +220,7 @@ export function useBgmAuthController() {
 				console.error(error);
 				clearBgmOAuthListeners();
 				const failedAttemptId = ++bgmOAuthAttemptId;
-				await settingsService.bgmOAuthCancelLogin().catch((cancelError) => {
+				await settingsService.oauthCancelLogin("bgm").catch((cancelError) => {
 					console.error(cancelError);
 				});
 				if (failedAttemptId !== bgmOAuthAttemptId) return;
@@ -239,7 +242,7 @@ export function useBgmAuthController() {
 			);
 		} catch (error) {
 			if (!isCurrentBgmOAuthAttempt(attemptId)) {
-				await settingsService.bgmOAuthCancelLogin().catch((cancelError) => {
+				await settingsService.oauthCancelLogin("bgm").catch((cancelError) => {
 					console.error(cancelError);
 				});
 				return;
@@ -247,7 +250,7 @@ export function useBgmAuthController() {
 			console.error(error);
 			clearBgmOAuthListeners();
 			const failedAttemptId = ++bgmOAuthAttemptId;
-			await settingsService.bgmOAuthCancelLogin().catch((cancelError) => {
+			await settingsService.oauthCancelLogin("bgm").catch((cancelError) => {
 				console.error(cancelError);
 			});
 			if (failedAttemptId !== bgmOAuthAttemptId) return;
@@ -261,7 +264,7 @@ export function useBgmAuthController() {
 				),
 			);
 		}
-	}, [t, updateSettingsMutation]);
+	}, [t]);
 
 	const handleCancelOAuth = useCallback(async () => {
 		if (!isBgmOAuthRunning) return;
@@ -269,7 +272,7 @@ export function useBgmAuthController() {
 		const cancelAttemptId = ++bgmOAuthAttemptId;
 		clearBgmOAuthListeners();
 		try {
-			await settingsService.bgmOAuthCancelLogin();
+			await settingsService.oauthCancelLogin("bgm");
 			if (cancelAttemptId !== bgmOAuthAttemptId) return;
 			snackbar.info(
 				t(
@@ -301,12 +304,10 @@ export function useBgmAuthController() {
 		try {
 			setIsCompletingAuth(true);
 
-			await updateSettingsMutation.mutateAsync({
-				bgmAuth: await withBgmAuth(
-					() => completeBgmAuth(bgmAuth, getNetworkRequestContext()),
-					bgmAuth.access_token,
-				),
-			});
+			await withBgmAuth(
+				() => fetchBgmProfile(bgmAuth.access_token, getNetworkRequestContext()),
+				bgmAuth.access_token,
+			);
 			snackbar.success(
 				t(
 					"pages.Settings.bgmTokenSettings.tokenStatusSuccess",
@@ -326,11 +327,11 @@ export function useBgmAuthController() {
 		} finally {
 			setIsCompletingAuth(false);
 		}
-	}, [bgmAuth, t, updateSettingsMutation]);
+	}, [bgmAuth, t]);
 
 	const handleLogout = useCallback(async () => {
 		try {
-			await logoutBgmAuth();
+			await logoutOAuthSession("bgm");
 			setInputToken("");
 			snackbar.success(
 				t("pages.Settings.bgmTokenSettings.logoutSuccess", "已退出 BGM 登录"),
@@ -344,12 +345,18 @@ export function useBgmAuthController() {
 	}, [t]);
 
 	return {
-		bgmAuth,
+		bgmAuth: bgmAuth
+			? {
+					...bgmAuth,
+					username: bgmProfile?.username ?? bgmAuth.username,
+					nickname: bgmProfile?.nickname ?? bgmAuth.nickname,
+				}
+			: bgmAuth,
 		isSettingsLoading,
 		inputToken,
 		isOAuthLoading,
 		isCompletingAuth,
-		isSavingToken: isSavingToken || updateSettingsMutation.isPending,
+		isSavingToken,
 		setInputToken,
 		handleOpenTokenPage,
 		handleSaveToken,

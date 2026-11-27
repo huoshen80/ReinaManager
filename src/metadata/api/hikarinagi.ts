@@ -1,10 +1,5 @@
 import i18next from "i18next";
-import type {
-	GameMetadataDraft,
-	HikarinagiAuth,
-	HikarinagiData,
-	SourceType,
-} from "@/types";
+import type { GameMetadataDraft, HikarinagiData, SourceType } from "@/types";
 import { AppError, isHttpStatus } from "@/utils/errors";
 import { USER_AGENT } from "../constants";
 import type { SourceDisplayFields } from "../sourceCandidate";
@@ -302,23 +297,6 @@ export async function fetchHikarinagiCurrentUserProfile(
 		buildHikarinagiOptions(token, context),
 	);
 	return unwrapData(response.data);
-}
-
-export async function completeHikarinagiAuth(
-	auth: HikarinagiAuth,
-	context: NetworkRequestContext = {},
-): Promise<HikarinagiAuth> {
-	if (auth.user_id != null && auth.name) return auth;
-
-	const profile = await fetchHikarinagiCurrentUserProfile(
-		auth.access_token,
-		context,
-	);
-	return {
-		...auth,
-		user_id: auth.user_id ?? profile.id,
-		name: auth.name ?? profile.name,
-	};
 }
 
 export async function fetchHikarinagiGameRate(

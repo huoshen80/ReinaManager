@@ -3,16 +3,17 @@ import { open as openurl } from "@tauri-apps/plugin-shell";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-	useAllSettings,
 	useHikarinagiCurrentUserProfile,
-	useUpdateSettings,
+	useOAuthSession,
 } from "@/hooks/queries/useSettings";
-import { completeHikarinagiAuth } from "@/metadata/api/hikarinagi";
 import { snackbar } from "@/providers/snackBar";
 import { settingsService } from "@/services/invoke";
-import { logoutHikarinagiAuth } from "@/services/oauth/hikarinagiAuthSession";
-import type { OAuthCallbackPayload } from "@/services/oauth/oauthAuthSession";
-import { getNetworkRequestContext } from "@/services/requestContext";
+import {
+	completeOAuthLogin,
+	logoutOAuthSession,
+	type OAuthCallbackPayload,
+} from "@/services/oauth/oauthSession";
+import { isAbortError } from "@/utils/async";
 import { toError } from "@/utils/errors";
 
 let isHikarinagiOAuthRunning = false;
@@ -39,10 +40,9 @@ function isCurrentHikarinagiOAuthAttempt(attemptId: number) {
 
 export function useHikarinagiAuthController() {
 	const { t } = useTranslation();
-	const { data: settings, isLoading: isSettingsLoading } = useAllSettings();
-	const hikarinagiAuth = settings?.hikarinagi_auth;
+	const { data: hikarinagiAuth, isLoading: isSettingsLoading } =
+		useOAuthSession("hikarinagi");
 	const { data: hikarinagiProfile } = useHikarinagiCurrentUserProfile();
-	const updateSettingsMutation = useUpdateSettings();
 	const [isOAuthLoading, setIsOAuthLoading] = useState(
 		isHikarinagiOAuthRunning,
 	);
@@ -70,9 +70,9 @@ export function useHikarinagiAuthController() {
 		try {
 			isHikarinagiOAuthRunning = true;
 			notifyHikarinagiOAuthStatus();
-			const authorizeUrl = await settingsService.hikarinagiOAuthStartLogin();
+			const authorizeUrl = await settingsService.oauthStartLogin("hikarinagi");
 			if (!isCurrentHikarinagiOAuthAttempt(attemptId)) {
-				await settingsService.hikarinagiOAuthCancelLogin();
+				await settingsService.oauthCancelLogin("hikarinagi");
 				return;
 			}
 			clearHikarinagiOAuthListeners();
@@ -86,17 +86,13 @@ export function useHikarinagiAuthController() {
 						if (!codeVerifier) {
 							throw new Error("Hikarinagi OAuth 回调缺少 PKCE verifier");
 						}
-						const auth = await settingsService.hikarinagiOAuthExchangeCode(
-							event.payload.code,
-							codeVerifier,
+						await completeOAuthLogin("hikarinagi", () =>
+							settingsService.oauthExchangeCode({
+								source: "hikarinagi",
+								code: event.payload.code,
+								codeVerifier: codeVerifier,
+							}),
 						);
-						if (!isCurrentHikarinagiOAuthAttempt(attemptId)) return;
-						await updateSettingsMutation.mutateAsync({
-							hikarinagiAuth: await completeHikarinagiAuth(
-								auth,
-								getNetworkRequestContext(),
-							),
-						});
 						if (!isCurrentHikarinagiOAuthAttempt(attemptId)) return;
 						snackbar.success(
 							t(
@@ -105,6 +101,7 @@ export function useHikarinagiAuthController() {
 							),
 						);
 					} catch (error) {
+						if (isAbortError(error)) return;
 						if (!isCurrentHikarinagiOAuthAttempt(attemptId)) return;
 						console.error(error);
 						snackbar.error(
@@ -125,7 +122,7 @@ export function useHikarinagiAuthController() {
 			);
 			if (!isCurrentHikarinagiOAuthAttempt(attemptId)) {
 				codeUnlisten();
-				await settingsService.hikarinagiOAuthCancelLogin();
+				await settingsService.oauthCancelLogin("hikarinagi");
 				return;
 			}
 			const errorUnlisten = await listen<string>(
@@ -148,7 +145,7 @@ export function useHikarinagiAuthController() {
 			if (!isCurrentHikarinagiOAuthAttempt(attemptId)) {
 				codeUnlisten();
 				errorUnlisten();
-				await settingsService.hikarinagiOAuthCancelLogin();
+				await settingsService.oauthCancelLogin("hikarinagi");
 				return;
 			}
 			hikarinagiOAuthUnlisteners = [codeUnlisten, errorUnlisten];
@@ -158,7 +155,7 @@ export function useHikarinagiAuthController() {
 				clearHikarinagiOAuthListeners();
 				const failedAttemptId = ++hikarinagiOAuthAttemptId;
 				await settingsService
-					.hikarinagiOAuthCancelLogin()
+					.oauthCancelLogin("hikarinagi")
 					.catch((cancelError) => {
 						console.error(cancelError);
 					});
@@ -182,7 +179,7 @@ export function useHikarinagiAuthController() {
 		} catch (error) {
 			if (!isCurrentHikarinagiOAuthAttempt(attemptId)) {
 				await settingsService
-					.hikarinagiOAuthCancelLogin()
+					.oauthCancelLogin("hikarinagi")
 					.catch((cancelError) => {
 						console.error(cancelError);
 					});
@@ -192,7 +189,7 @@ export function useHikarinagiAuthController() {
 			clearHikarinagiOAuthListeners();
 			const failedAttemptId = ++hikarinagiOAuthAttemptId;
 			await settingsService
-				.hikarinagiOAuthCancelLogin()
+				.oauthCancelLogin("hikarinagi")
 				.catch((cancelError) => {
 					console.error(cancelError);
 				});
@@ -207,7 +204,7 @@ export function useHikarinagiAuthController() {
 				),
 			);
 		}
-	}, [t, updateSettingsMutation]);
+	}, [t]);
 
 	const handleCancelOAuth = useCallback(async () => {
 		if (!isHikarinagiOAuthRunning) return;
@@ -215,7 +212,7 @@ export function useHikarinagiAuthController() {
 		const cancelAttemptId = ++hikarinagiOAuthAttemptId;
 		clearHikarinagiOAuthListeners();
 		try {
-			await settingsService.hikarinagiOAuthCancelLogin();
+			await settingsService.oauthCancelLogin("hikarinagi");
 			if (cancelAttemptId !== hikarinagiOAuthAttemptId) return;
 			snackbar.info(
 				t(
@@ -244,7 +241,7 @@ export function useHikarinagiAuthController() {
 
 	const handleLogout = useCallback(async () => {
 		try {
-			await logoutHikarinagiAuth();
+			await logoutOAuthSession("hikarinagi");
 			snackbar.success(
 				t(
 					"pages.Settings.hikarinagiAuth.logoutSuccess",
@@ -267,7 +264,6 @@ export function useHikarinagiAuthController() {
 		hikarinagiProfile,
 		isSettingsLoading,
 		isOAuthLoading,
-		isSaving: updateSettingsMutation.isPending,
 		handleOAuthLogin,
 		handleCancelOAuth,
 		handleLogout,

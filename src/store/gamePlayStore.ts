@@ -20,8 +20,7 @@
 
 import { create } from "zustand";
 import { invalidateLastPlayedGameLists } from "@/hooks/queries/useGames";
-import { settingsKeys } from "@/hooks/queries/useSettings";
-import { queryClient } from "@/providers/queryClient";
+import { queryClient, settingsKeys } from "@/providers/queryClient";
 import {
 	launchGameWithTracking,
 	stopGameWithTracking,

@@ -158,7 +158,7 @@ const BgmAccountSummary = ({
 	const username = bgmAuth.username ?? "";
 	const displayName = bgmAuth.nickname || username;
 	const shouldShowCompleteButton =
-		!isOAuth && (bgmAuth.expires_at == null || !bgmAuth.username);
+		!username || (!isOAuth && bgmAuth.expires_at == null);
 
 	const actions = (
 		<BgmAccountActions
@@ -475,7 +475,8 @@ const HikarinagiAccountSummary = ({
 		? new Date(expiresAt * 1000).toLocaleString()
 		: null;
 	const isExpired = expiresAt ? Date.now() / 1000 >= expiresAt : false;
-	const displayName = auth.name || `#${auth.user_id ?? "?"}`;
+	const userId = profile?.id ?? auth.user_id;
+	const displayName = profile?.name || auth.name || `#${userId ?? "?"}`;
 
 	return (
 		<Stack direction="row" spacing={2} alignItems="flex-start" className="mb-2">
@@ -493,14 +494,14 @@ const HikarinagiAccountSummary = ({
 					</Typography>
 					<Chip label="OAuth" size="small" color="primary" variant="outlined" />
 				</Stack>
-				{auth.user_id != null && (
+				{userId != null && (
 					<Typography
 						variant="caption"
 						color="text.secondary"
 						className="block"
 					>
 						{t("pages.Settings.hikarinagiAuth.userId", "用户 ID: {{id}}", {
-							id: auth.user_id,
+							id: userId,
 						})}
 					</Typography>
 				)}
@@ -534,7 +535,7 @@ export const HikarinagiProviderSection = () => {
 		hikarinagiAuth,
 		hikarinagiProfile,
 		isOAuthLoading,
-		isSaving,
+		isSettingsLoading,
 		handleOAuthLogin,
 		handleCancelOAuth,
 		handleLogout,
@@ -598,7 +599,7 @@ export const HikarinagiProviderSection = () => {
 							variant="contained"
 							color={isOAuthLoading ? "warning" : "primary"}
 							startIcon={
-								isSaving ? (
+								isSettingsLoading ? (
 									<CircularProgress size={18} />
 								) : isOAuthLoading ? (
 									<CancelIcon />
@@ -607,7 +608,7 @@ export const HikarinagiProviderSection = () => {
 								)
 							}
 							onClick={isOAuthLoading ? handleCancelOAuth : handleOAuthLogin}
-							disabled={isSaving}
+							disabled={isSettingsLoading}
 						>
 							{isOAuthLoading
 								? t(
@@ -638,7 +639,7 @@ export const HikarinagiProviderSection = () => {
 							variant="outlined"
 							size="small"
 							onClick={handleOAuthLogin}
-							disabled={isOAuthLoading || isSaving}
+							disabled={isOAuthLoading || isSettingsLoading}
 						>
 							{t(
 								"pages.Settings.hikarinagiAuth.upgradePermission",

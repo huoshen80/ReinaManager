@@ -55,6 +55,9 @@
 					"url": "https://api.nextmoe.dev"
 				},
 				{
+					"url": "https://account.nextmoe.com/api/v1/oauth/userinfo"
+				},
+				{
 					"url": "https://www.dlsite.com"
 				},
 				{

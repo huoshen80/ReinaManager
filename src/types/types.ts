@@ -59,25 +59,63 @@ export type GameScanMode = "executable" | "first_level_directory" | "steam";
 export type GameDirectoryScanMode = Exclude<GameScanMode, "steam">;
 export type GameLaunchType = "local" | "steam";
 
-export interface OAuthAuth {
+export interface OAuthCredentials {
 	access_token: string;
 	refresh_token?: Nullable<string>;
 	expires_at?: Nullable<number>;
 }
 
-export interface BgmAuth extends OAuthAuth {
+export type OAuthProvider = "bgm" | "hikarinagi" | "nextmoe";
+export interface OAuthCredentialsMap {
+	bgm: BgmAuth;
+	hikarinagi: HikarinagiAuth;
+	nextmoe: NextmoeAuth;
+}
+export type OAuthExchangeRequest =
+	| { source: "bgm"; code: string }
+	| { source: "hikarinagi" | "nextmoe"; code: string; codeVerifier: string };
+
+export type OAuthProfileUpdate =
+	| {
+			source: "bgm";
+			accessToken: string;
+			profile: { username: string; nickname: string; expiresAt?: number };
+	  }
+	| {
+			source: "hikarinagi";
+			accessToken: string;
+			profile: { userId: number; name: string };
+	  }
+	| {
+			source: "nextmoe";
+			accessToken: string;
+			profile: {
+				sub: string;
+				name?: Nullable<string>;
+				picture?: Nullable<string>;
+			};
+	  };
+
+export interface OAuthSnapshot<T extends OAuthCredentials = OAuthCredentials> {
+	generation: number;
+	revision: number;
+	auth: T | null;
+	expired: boolean;
+}
+
+export interface BgmAuth extends OAuthCredentials {
 	username?: Nullable<string>;
 	nickname?: Nullable<string>;
 }
 
-export interface HikarinagiAuth extends OAuthAuth {
+export interface HikarinagiAuth extends OAuthCredentials {
 	user_id?: Nullable<number>;
 	name?: Nullable<string>;
 	scope?: Nullable<string>;
 }
 
 /** NextMoe OAuth 授权与其它账号统一保存到用户数据库，不进入偏好 Store。 */
-export interface NextmoeAuth extends OAuthAuth {
+export interface NextmoeAuth extends OAuthCredentials {
 	expires_at: number;
 	scope: string;
 	user_id?: Nullable<string>;
@@ -388,8 +426,6 @@ export interface UpdateGameParams {
  * 对应 Rust 后端的 Option<Option<T>> 反序列化
  */
 export interface UpdateSettingsParams {
-	bgmAuth?: Nullable<BgmAuth>;
-	hikarinagiAuth?: Nullable<HikarinagiAuth>;
 	vndbToken?: Nullable<string>;
 	dbBackupPath?: Nullable<string>;
 	installRootPath?: Nullable<string>;

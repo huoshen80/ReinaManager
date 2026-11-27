@@ -112,16 +112,21 @@ export function normalizeTauriError(
 		error,
 		`Tauri command failed: ${context.command}`,
 	);
-	const nextmoeCode = context.command.startsWith("nextmoe_oauth_")
-		? normalizedError.message.split(":", 1)[0]
-		: "";
+	const oauthCode =
+		/^(?:bgm_oauth_|hikarinagi_oauth_|nextmoe_oauth_|oauth_)/.test(
+			context.command,
+		)
+			? normalizedError.message.split(":", 1)[0]
+			: "";
 	return new AppError({
 		code: [
+			"oauth_session_changed",
+			"oauth_store_failed",
 			"nextmoe_auth_expired",
 			"nextmoe_scope_required",
 			"nextmoe_credential_store_error",
-		].includes(nextmoeCode)
-			? nextmoeCode
+		].includes(oauthCode)
+			? oauthCode
 			: "tauri_invoke_failed",
 		message:
 			normalizedError.message || `Tauri command failed: ${context.command}`,

@@ -5,7 +5,8 @@ import { getGameIdentityKeys } from "@/metadata/data/metadata";
 import { candidateSourcesToGameSources } from "@/metadata/sourceCandidate";
 import { getRuntimeSourceAdapter } from "@/metadata/sourceRegistry";
 import i18n from "@/providers/i18n";
-import { gameService, settingsService } from "@/services/invoke";
+import { gameService } from "@/services/invoke";
+import { getOAuthSession } from "@/services/oauth/oauthSession";
 import { getMetadataRequestContext } from "@/services/requestContext";
 import { useStore } from "@/store/appStore";
 import type {
@@ -239,10 +240,10 @@ export async function prepareLibraryEnrichment(
 		total: number,
 	) => void,
 ): Promise<LibraryEnrichmentItem[]> {
-	const settings = await settingsService.getAllSettings();
+	const bgmAuth = await getOAuthSession("bgm");
 	const context = getMetadataRequestContext({ signal });
 	const enabled = (context.mixedEnabledSources ?? []).filter(
-		(source) => source !== "bgm" || settings.bgm_auth?.access_token,
+		(source) => source !== "bgm" || bgmAuth?.access_token,
 	);
 	const session = new GameMetadataSession({
 		...context,

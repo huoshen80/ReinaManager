@@ -2,14 +2,18 @@ import { listen } from "@tauri-apps/api/event";
 import { open as openurl } from "@tauri-apps/plugin-shell";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNextmoeAuth } from "@/hooks/queries/useSettings";
+import {
+	useNextmoeCurrentUserProfile,
+	useOAuthSession,
+} from "@/hooks/queries/useSettings";
 import { snackbar } from "@/providers/snackBar";
 import { settingsService } from "@/services/invoke";
 import {
-	logoutNextmoeAuth,
-	setNextmoeAuthCache,
-} from "@/services/oauth/nextmoeAuthSession";
-import type { OAuthCallbackPayload } from "@/services/oauth/oauthAuthSession";
+	completeOAuthLogin,
+	logoutOAuthSession,
+	type OAuthCallbackPayload,
+} from "@/services/oauth/oauthSession";
+import { isAbortError } from "@/utils/async";
 import { getUserErrorMessage } from "@/utils/errors";
 
 type LoginStatus = "idle" | "waiting" | "exchanging" | "cancelling";
@@ -40,7 +44,7 @@ async function cancelLogin() {
 	try {
 		// start 尚未完成时先等它结束，再取消其注册，防止取消后迟到的启动留下监听。
 		await startPromise?.catch(() => {});
-		await settingsService.nextmoeOauthCancelLogin();
+		await settingsService.oauthCancelLogin("nextmoe");
 	} finally {
 		if (id === attemptId) setStatus("idle");
 	}
@@ -48,7 +52,12 @@ async function cancelLogin() {
 
 export function useNextmoeAuthController() {
 	const { t } = useTranslation();
-	const { data: nextmoeAuth, isLoading, error: authError } = useNextmoeAuth();
+	const {
+		data: nextmoeAuth,
+		isLoading,
+		error: authError,
+	} = useOAuthSession("nextmoe");
+	useNextmoeCurrentUserProfile(nextmoeAuth?.access_token ?? "");
 	const [loginStatus, setLoginStatus] = useState(status);
 	const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -88,12 +97,14 @@ export function useNextmoeAuthController() {
 					try {
 						const verifier = event.payload.code_verifier?.trim();
 						if (!verifier) throw new Error("OAuth PKCE verifier missing");
-						const auth = await settingsService.nextmoeOauthExchangeCode(
-							event.payload.code,
-							verifier,
+						await completeOAuthLogin("nextmoe", () =>
+							settingsService.oauthExchangeCode({
+								source: "nextmoe",
+								code: event.payload.code,
+								codeVerifier: verifier,
+							}),
 						);
 						if (!isCurrentAttempt(id)) return;
-						setNextmoeAuthCache(auth);
 						snackbar.success(
 							t(
 								"pages.Settings.nextmoeAuth.oauthSuccess",
@@ -101,6 +112,7 @@ export function useNextmoeAuthController() {
 							),
 						);
 					} catch (error) {
+						if (isAbortError(error)) return;
 						if (!isCurrentAttempt(id)) return;
 						snackbar.error(
 							t(
@@ -138,7 +150,7 @@ export function useNextmoeAuthController() {
 				return;
 			}
 			unlisteners.push(errorUnlisten);
-			const starting = settingsService.nextmoeOauthStartLogin();
+			const starting = settingsService.oauthStartLogin("nextmoe");
 			startPromise = starting;
 			const authorizeUrl = await starting;
 			if (startPromise === starting) startPromise = null;
@@ -183,7 +195,7 @@ export function useNextmoeAuthController() {
 		if (status !== "idle" || isLoggingOut) return;
 		setIsLoggingOut(true);
 		try {
-			await logoutNextmoeAuth();
+			await logoutOAuthSession("nextmoe");
 			snackbar.success(
 				t(
 					"pages.Settings.nextmoeAuth.logoutSuccess",

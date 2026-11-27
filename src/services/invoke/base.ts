@@ -30,7 +30,10 @@ export class BaseService {
 		try {
 			return await invoke<T>(command, args);
 		} catch (error) {
-			throw normalizeTauriError(error, { command, args });
+			const normalized = normalizeTauriError(error, { command, args });
+			if (normalized.code === "oauth_session_changed")
+				throw new DOMException("OAuth session changed", "AbortError");
+			throw normalized;
 		}
 	}
 }

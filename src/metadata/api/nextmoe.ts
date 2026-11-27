@@ -29,6 +29,42 @@ export interface NextmoeRequestContext extends NetworkRequestContext {
 
 const NEXTMOE_API_BASE_URL = "https://api.nextmoe.dev/v2/catalog";
 const NEXTMOE_USER_API_BASE_URL = "https://api.nextmoe.dev/v2/me";
+
+export interface NextmoeUserProfile {
+	sub: string;
+	name?: string | null;
+	picture?: string | null;
+}
+
+export async function fetchNextmoeCurrentUserProfile(
+	token: string,
+	context: NetworkRequestContext = {},
+): Promise<NextmoeUserProfile> {
+	const { data } = await http.get<NextmoeUserProfile>(
+		"https://account.nextmoe.com/api/v1/oauth/userinfo",
+		{
+			...context,
+			headers: {
+				Accept: "application/json",
+				"User-Agent": USER_AGENT,
+				Authorization: `Bearer ${token}`,
+			},
+		},
+	);
+	if (
+		!data ||
+		typeof data.sub !== "string" ||
+		!data.sub.trim() ||
+		(data.name != null && typeof data.name !== "string") ||
+		(data.picture != null && typeof data.picture !== "string")
+	) {
+		throw new AppError({
+			code: "http_response_parse_failed",
+			message: "Invalid Kungal user profile response",
+		});
+	}
+	return data;
+}
 const NEXTMOE_DETAIL_INCLUDE =
 	"titles,refs,intros,companies,ratings,tags,playtimes,releases";
 const NEXTMOE_DETAIL_FIELDS =

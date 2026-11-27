@@ -1,9 +1,10 @@
 use crate::database::dto::UpdateSettingsData;
 use crate::entity::prelude::*;
 use crate::entity::user;
-use crate::entity::user::Model;
+use crate::entity::user::{Model, OAuthProvider};
 use crate::utils::fs::validate_configured_user_path;
-use sea_orm::*;
+use sea_orm::{sea_query::OnConflict, *};
+use serde_json::Value;
 
 /// 用户设置仓库
 pub struct SettingsRepository;
@@ -24,26 +25,25 @@ impl DbSettingsExt for DatabaseConnection {
 impl SettingsRepository {
     /// 确保用户记录存在（ID 固定为 1）
     async fn ensure_user_exists(db: &DatabaseConnection) -> Result<(), DbErr> {
-        let existing = User::find_by_id(1).one(db).await?;
-
-        if existing.is_none() {
-            let user = user::ActiveModel {
-                id: Set(1),
-                bgm_auth: Set(None),
-                hikarinagi_auth: Set(None),
-                nextmoe_auth: Set(None),
-                vndb_token: Set(None),
-                save_root_path: Set(None),
-                db_backup_path: Set(None),
-                install_root_path: Set(None),
-                le_path: Set(None),
-                magpie_path: Set(None),
-                default_le_launch: Set(false),
-                default_magpie: Set(false),
-            };
-
-            user.insert(db).await?;
+        if User::find_by_id(1)
+            .select_only()
+            .column(user::Column::Id)
+            .into_tuple::<i32>()
+            .one(db)
+            .await?
+            .is_some()
+        {
+            return Ok(());
         }
+        user::Entity::insert(user::ActiveModel {
+            id: Set(1),
+            default_le_launch: Set(false),
+            default_magpie: Set(false),
+            ..Default::default()
+        })
+        .on_conflict(OnConflict::column(user::Column::Id).do_nothing().to_owned())
+        .exec_without_returning(db)
+        .await?;
 
         Ok(())
     }
@@ -118,14 +118,6 @@ impl SettingsRepository {
             active.default_magpie = Set(false);
         } else if let Some(enabled) = data.default_magpie {
             active.default_magpie = Set(enabled);
-        }
-
-        if let Some(auth) = data.bgm_auth {
-            active.bgm_auth = Set(auth);
-        }
-
-        if let Some(auth) = data.hikarinagi_auth {
-            active.hikarinagi_auth = Set(auth);
         }
 
         if let Some(token) = data.vndb_token {
@@ -204,6 +196,84 @@ impl SettingsRepository {
         }
         transaction.commit().await?;
         Ok(())
+    }
+
+    fn oauth_column(source: OAuthProvider) -> user::Column {
+        match source {
+            OAuthProvider::Bgm => user::Column::BgmAuth,
+            OAuthProvider::Hikarinagi => user::Column::HikarinagiAuth,
+            OAuthProvider::Nextmoe => user::Column::NextmoeAuth,
+        }
+    }
+
+    fn parse_oauth_credentials(text: Option<String>) -> Result<Option<Value>, DbErr> {
+        text.map(|text| {
+            serde_json::from_str(&text).map_err(|_| DbErr::Json("OAuth 凭据不是有效 JSON".into()))
+        })
+        .transpose()
+    }
+
+    pub async fn get_oauth_credentials(
+        db: &DatabaseConnection,
+        source: OAuthProvider,
+    ) -> Result<Option<Value>, DbErr> {
+        let text = user::Entity::find_by_id(1)
+            .select_only()
+            .column(Self::oauth_column(source))
+            .into_tuple::<Option<String>>()
+            .one(db)
+            .await?
+            .flatten();
+        Self::parse_oauth_credentials(text)
+    }
+
+    pub async fn save_oauth_credentials(
+        db: &DatabaseConnection,
+        source: OAuthProvider,
+        auth: Option<&Value>,
+    ) -> Result<(), DbErr> {
+        Self::ensure_user_exists(db).await?;
+        user::Entity::update_many()
+            .col_expr(
+                Self::oauth_column(source),
+                sea_query::Expr::value(auth.map(Value::to_string)),
+            )
+            .filter(user::Column::Id.eq(1))
+            .exec(db)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn update_oauth_credentials(
+        db: &DatabaseConnection,
+        source: OAuthProvider,
+        expected_refresh: &str,
+        patch: &Value,
+    ) -> Result<bool, DbErr> {
+        let column = Self::oauth_column(source).to_string();
+        // 条件判断与局部合并必须在同一条语句完成，保留刷新期间写回的资料。
+        let saved = db.execute_raw(Statement::from_sql_and_values(DbBackend::Sqlite,
+            format!("UPDATE user SET {column} = json_patch({column}, ?) WHERE id = 1 AND json_extract({column}, '$.refresh_token') = ?"),
+            [patch.to_string().into(), expected_refresh.into()])).await?;
+        Ok(saved.rows_affected() != 0)
+    }
+
+    pub async fn update_oauth_profile(
+        db: &DatabaseConnection,
+        source: OAuthProvider,
+        expected_access: &str,
+        patch: &Value,
+    ) -> Result<Option<Value>, DbErr> {
+        let column = Self::oauth_column(source).to_string();
+        // 返回实际合并结果，避免查询期间又发生凭据轮换而返回另一版本。
+        let row = db.query_one_raw(Statement::from_sql_and_values(DbBackend::Sqlite,
+            format!("UPDATE user SET {column} = json_patch({column}, ?) WHERE id = 1 AND json_extract({column}, '$.access_token') = ? RETURNING {column} AS auth"),
+            [patch.to_string().into(), expected_access.into()])).await?;
+        Self::parse_oauth_credentials(
+            row.map(|row| row.try_get("", "auth"))
+                .transpose()?
+                .flatten(),
+        )
     }
 }
 

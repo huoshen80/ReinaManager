@@ -13,7 +13,7 @@
  * - http: 封装的 HTTP 请求工具
  */
 
-import type { BgmAuth, BgmData, GameMetadataDraft } from "@/types";
+import type { BgmData, GameMetadataDraft } from "@/types";
 import { AppError, isApiRateLimitError, isHttpStatus } from "@/utils/errors";
 import { USER_AGENT } from "../constants";
 import {
@@ -364,47 +364,6 @@ export function getBgmAvatarUrl(username?: string | null) {
 	return username
 		? `${BGM_API_BASE_URL}/users/${encodeURIComponent(username)}/avatar?type=large`
 		: undefined;
-}
-
-export async function buildManualBgmAuth(
-	accessToken: string,
-	context: NetworkRequestContext = {},
-): Promise<BgmAuth | null> {
-	if (!accessToken) return null;
-
-	const [tokenStatus, profile] = await Promise.all([
-		fetchBgmTokenStatus(accessToken, context),
-		fetchCurrentUserProfile(accessToken, context),
-	]);
-
-	return {
-		access_token: accessToken,
-		refresh_token: null,
-		expires_at: tokenStatus?.expires ?? null,
-		username: profile.username,
-		nickname: profile.nickname,
-	};
-}
-
-export async function completeBgmAuth(
-	auth: BgmAuth,
-	context: NetworkRequestContext = {},
-): Promise<BgmAuth> {
-	const [tokenStatus, profile] = await Promise.all([
-		auth.expires_at == null
-			? fetchBgmTokenStatus(auth.access_token, context)
-			: Promise.resolve(null),
-		auth.username && auth.nickname
-			? Promise.resolve(null)
-			: fetchCurrentUserProfile(auth.access_token, context),
-	]);
-
-	return {
-		...auth,
-		expires_at: auth.expires_at ?? tokenStatus?.expires ?? null,
-		username: auth.username ?? profile?.username ?? null,
-		nickname: auth.nickname ?? profile?.nickname ?? null,
-	};
 }
 
 /**

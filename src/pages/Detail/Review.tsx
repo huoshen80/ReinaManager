@@ -21,7 +21,7 @@ import { Link as RouterLink } from "react-router-dom";
 import { useUpdateGame } from "@/hooks/queries/useGames";
 import {
 	useAllSettings,
-	useNextmoeAuth,
+	useOAuthSession,
 	useVndbCurrentUserProfile,
 } from "@/hooks/queries/useSettings";
 import { useGameStats } from "@/hooks/queries/useStats";
@@ -320,7 +320,7 @@ export const Review: React.FC<ReviewProps> = ({ selectedGame }) => {
 		data: nextmoeAuth,
 		isLoading: isNextmoeAuthLoading,
 		isError: isNextmoeAuthError,
-	} = useNextmoeAuth();
+	} = useOAuthSession("nextmoe");
 	const {
 		data: vndbProfile,
 		isLoading: isVndbProfileLoading,

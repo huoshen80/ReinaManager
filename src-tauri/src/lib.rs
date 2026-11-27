@@ -28,19 +28,9 @@ use install::{
     TaskRuntimeState, cancel_task, complete_game_install_task, create_game_install_task,
     delete_task, fail_game_install_metadata, list_tasks, pause_task, resume_task, retry_task,
 };
-use oauth::{
-    bgm_auth::{
-        bgm_oauth_cancel_login, bgm_oauth_exchange_code, bgm_oauth_refresh_token,
-        bgm_oauth_start_login,
-    },
-    hikarinagi_auth::{
-        hikarinagi_oauth_cancel_login, hikarinagi_oauth_exchange_code,
-        hikarinagi_oauth_refresh_token, hikarinagi_oauth_start_login,
-    },
-    nextmoe_auth::{
-        nextmoe_oauth_cancel_login, nextmoe_oauth_exchange_code, nextmoe_oauth_get_auth,
-        nextmoe_oauth_logout, nextmoe_oauth_start_login,
-    },
+use oauth::commands::{
+    bgm_oauth_login_token, oauth_cancel_login, oauth_exchange_code, oauth_get_session,
+    oauth_logout, oauth_start_login, oauth_update_profile,
 };
 use tauri::Manager;
 use utils::{
@@ -176,21 +166,13 @@ pub fn run() {
             update_settings,
             update_proxy_config,
             get_system_proxy_status,
-            // BGM OAuth 相关 commands
-            bgm_oauth_start_login,
-            bgm_oauth_cancel_login,
-            bgm_oauth_exchange_code,
-            bgm_oauth_refresh_token,
-            // Hikarinagi OAuth 相关 commands
-            hikarinagi_oauth_start_login,
-            hikarinagi_oauth_cancel_login,
-            hikarinagi_oauth_exchange_code,
-            hikarinagi_oauth_refresh_token,
-            nextmoe_oauth_start_login,
-            nextmoe_oauth_cancel_login,
-            nextmoe_oauth_exchange_code,
-            nextmoe_oauth_get_auth,
-            nextmoe_oauth_logout,
+            oauth_get_session,
+            oauth_logout,
+            oauth_start_login,
+            oauth_cancel_login,
+            oauth_exchange_code,
+            oauth_update_profile,
+            bgm_oauth_login_token,
             // 日志相关 commands（运行时动态调整）
             set_reina_log_level,
             get_reina_log_level,

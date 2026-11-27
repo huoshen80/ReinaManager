@@ -12,45 +12,24 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { fetchCurrentUserProfile } from "@/metadata/api/bgm";
-import { fetchHikarinagiCurrentUserProfile } from "@/metadata/api/hikarinagi";
 import { fetchVndbCurrentUserProfile } from "@/metadata/api/vndb";
-import { remoteQueryOptions } from "@/providers/queryClient";
+import { remoteQueryOptions, settingsKeys } from "@/providers/queryClient";
 import { settingsService } from "@/services/invoke";
-import { withHikarinagiAuth } from "@/services/oauth/hikarinagiAuthSession";
-import { getNextmoeAuth } from "@/services/oauth/nextmoeAuthSession";
+import { fetchBgmProfile } from "@/services/oauth/bgmAuthSession";
+import { fetchHikarinagiProfile } from "@/services/oauth/hikarinagiAuthSession";
+import { fetchNextmoeProfile } from "@/services/oauth/nextmoeAuthSession";
+import { getOAuthSession } from "@/services/oauth/oauthSession";
 import { getNetworkRequestContext } from "@/services/requestContext";
-import type { LogLevel, UpdateSettingsParams } from "@/types";
+import type { LogLevel, OAuthProvider, UpdateSettingsParams } from "@/types";
 import { saveDataKeys } from "./useSavedata";
 
-// ============================================================================
-// Key Factory - 统一的 Query Key 前缀
-// ============================================================================
-
-export const settingsKeys = {
-	all: ["settings"] as const,
-	allSettings: () => [...settingsKeys.all, "allSettings"] as const,
-	bgmCurrentUserProfile: () =>
-		[...settingsKeys.all, "bgmCurrentUserProfile"] as const,
-	bgmCurrentUserProfileByToken: (token: string) =>
-		[...settingsKeys.bgmCurrentUserProfile(), token] as const,
-	hikarinagiCurrentUserProfile: () =>
-		[...settingsKeys.all, "hikarinagiCurrentUserProfile"] as const,
-	hikarinagiCurrentUserProfileByToken: (token: string) =>
-		[...settingsKeys.hikarinagiCurrentUserProfile(), token] as const,
-	vndbCurrentUserProfile: () =>
-		[...settingsKeys.all, "vndbCurrentUserProfile"] as const,
-	vndbCurrentUserProfileByToken: (token: string) =>
-		[...settingsKeys.vndbCurrentUserProfile(), token] as const,
-	logLevel: () => [...settingsKeys.all, "logLevel"] as const,
-	developmentMode: () => [...settingsKeys.all, "developmentMode"] as const,
-	nextmoeAuth: () => [...settingsKeys.all, "nextmoeAuth"] as const,
-};
-
-export function useNextmoeAuth(options?: SettingsQueryOptions) {
+export function useOAuthSession<P extends OAuthProvider>(
+	source: P,
+	options?: SettingsQueryOptions,
+) {
 	return useQuery({
-		queryKey: settingsKeys.nextmoeAuth(),
-		queryFn: () => getNextmoeAuth(),
+		queryKey: settingsKeys.oauthSession(source),
+		queryFn: () => getOAuthSession(source),
 		enabled: options?.enabled,
 		staleTime: 30_000,
 		retry: false,
@@ -69,6 +48,26 @@ type SettingsQueryOptions = {
 	enabled?: boolean;
 };
 
+export function useBgmCurrentUserProfile(token: string) {
+	return useQuery({
+		...bgmCurrentUserProfileQueryOptions(token),
+		enabled: Boolean(token),
+	});
+}
+
+export function useNextmoeCurrentUserProfile(token: string) {
+	return useQuery({
+		queryKey: settingsKeys.oauthProfileByToken("nextmoe", token),
+		queryFn: ({ signal }) =>
+			fetchNextmoeProfile(token, { ...getNetworkRequestContext(), signal }),
+		enabled: Boolean(token),
+		retry: false,
+		...remoteQueryOptions,
+		refetchOnWindowFocus: true,
+		refetchOnReconnect: true,
+	});
+}
+
 // ============================================================================
 // Query Options - 内部复用的查询定义
 // ============================================================================
@@ -82,9 +81,13 @@ function allSettingsQueryOptions() {
 
 function bgmCurrentUserProfileQueryOptions(token: string) {
 	return queryOptions({
-		queryKey: settingsKeys.bgmCurrentUserProfileByToken(token),
-		queryFn: () => fetchCurrentUserProfile(token, getNetworkRequestContext()),
+		queryKey: settingsKeys.oauthProfileByToken("bgm", token),
+		queryFn: ({ signal }) =>
+			fetchBgmProfile(token, { ...getNetworkRequestContext(), signal }),
 		...remoteQueryOptions,
+		retry: false,
+		refetchOnWindowFocus: true,
+		refetchOnReconnect: true,
 	});
 }
 
@@ -146,21 +149,18 @@ export function useVndbCurrentUserProfile(options?: SettingsQueryOptions) {
 export function useHikarinagiCurrentUserProfile(
 	options?: SettingsQueryOptions,
 ) {
-	const { data: settings } = useAllSettings(options);
-	const hasAuth = Boolean(settings?.hikarinagi_auth?.access_token);
+	const { data: auth } = useOAuthSession("hikarinagi", options);
+	const token = auth?.access_token ?? "";
 
 	return useQuery({
-		queryKey: settingsKeys.hikarinagiCurrentUserProfile(),
-		queryFn: () =>
-			withHikarinagiAuth(async (token) => {
-				if (!token) return null;
-				return fetchHikarinagiCurrentUserProfile(
-					token,
-					getNetworkRequestContext(),
-				);
-			}),
-		enabled: (options?.enabled ?? true) && hasAuth,
+		queryKey: settingsKeys.oauthProfileByToken("hikarinagi", token),
+		queryFn: ({ signal }) =>
+			fetchHikarinagiProfile(token, { ...getNetworkRequestContext(), signal }),
+		enabled: (options?.enabled ?? true) && Boolean(token),
 		...remoteQueryOptions,
+		retry: false,
+		refetchOnWindowFocus: true,
+		refetchOnReconnect: true,
 	});
 }
 
@@ -235,14 +235,6 @@ export function useUpdateSettings() {
 					queryKey: settingsKeys.allSettings(),
 				}),
 			];
-
-			if (updates.bgmAuth !== undefined) {
-				invalidations.push(
-					queryClient.invalidateQueries({
-						queryKey: settingsKeys.bgmCurrentUserProfile(),
-					}),
-				);
-			}
 
 			if (updates.vndbToken !== undefined) {
 				invalidations.push(

@@ -7,7 +7,11 @@ import type {
 	BgmAuth,
 	HikarinagiAuth,
 	LogLevel,
-	NextmoeAuth,
+	OAuthCredentialsMap,
+	OAuthExchangeRequest,
+	OAuthProfileUpdate,
+	OAuthProvider,
+	OAuthSnapshot,
 	UpdateSettingsParams,
 } from "@/types";
 import { BaseService } from "./base";
@@ -111,77 +115,50 @@ class SettingsService extends BaseService {
 		return this.invoke<boolean>("get_system_proxy_status");
 	}
 
-	async bgmOAuthStartLogin(): Promise<string> {
-		return this.invoke<string>("bgm_oauth_start_login");
-	}
-
-	async bgmOAuthCancelLogin(): Promise<void> {
-		return this.invoke<void>("bgm_oauth_cancel_login");
-	}
-
-	async bgmOAuthExchangeCode(code: string): Promise<BgmAuth> {
-		return this.invoke<BgmAuth>("bgm_oauth_exchange_code", { code });
-	}
-
-	async bgmOAuthRefreshToken(refreshToken: string): Promise<BgmAuth> {
-		return this.invoke<BgmAuth>("bgm_oauth_refresh_token", { refreshToken });
-	}
-
-	async hikarinagiOAuthStartLogin(): Promise<string> {
-		return this.invoke<string>("hikarinagi_oauth_start_login");
-	}
-
-	async hikarinagiOAuthCancelLogin(): Promise<void> {
-		return this.invoke<void>("hikarinagi_oauth_cancel_login");
-	}
-
-	async hikarinagiOAuthExchangeCode(
-		code: string,
-		codeVerifier: string,
-	): Promise<HikarinagiAuth> {
-		return this.invoke<HikarinagiAuth>("hikarinagi_oauth_exchange_code", {
-			code,
-			codeVerifier,
+	async oauthGetSession<P extends OAuthProvider>(
+		source: P,
+		rejectedAccessToken?: string,
+		expectedGeneration?: number,
+	): Promise<OAuthSnapshot<OAuthCredentialsMap[P]>> {
+		return this.invoke("oauth_get_session", {
+			source,
+			rejectedAccessToken,
+			expectedGeneration,
 		});
 	}
-
-	async hikarinagiOAuthRefreshToken(
-		refreshToken: string,
-	): Promise<HikarinagiAuth> {
-		return this.invoke<HikarinagiAuth>("hikarinagi_oauth_refresh_token", {
-			refreshToken,
-		});
+	async oauthLogout<P extends OAuthProvider>(
+		source: P,
+		generation?: number,
+		accessToken?: string,
+	): Promise<OAuthSnapshot<OAuthCredentialsMap[P]>> {
+		return this.invoke("oauth_logout", { source, generation, accessToken });
 	}
 
-	async nextmoeOauthStartLogin(): Promise<string> {
-		return this.invoke<string>("nextmoe_oauth_start_login");
+	async bgmOAuthLoginToken(
+		accessToken: string,
+	): Promise<OAuthSnapshot<BgmAuth>> {
+		return this.invoke("bgm_oauth_login_token", { accessToken });
 	}
 
-	async nextmoeOauthCancelLogin(): Promise<void> {
-		return this.invoke<void>("nextmoe_oauth_cancel_login");
+	async oauthStartLogin(source: OAuthProvider): Promise<string> {
+		return this.invoke("oauth_start_login", { source });
 	}
 
-	async nextmoeOauthExchangeCode(
-		code: string,
-		codeVerifier: string,
-	): Promise<NextmoeAuth> {
-		return this.invoke<NextmoeAuth>("nextmoe_oauth_exchange_code", {
-			code,
-			codeVerifier,
-		});
+	async oauthCancelLogin(source: OAuthProvider): Promise<void> {
+		return this.invoke("oauth_cancel_login", { source });
 	}
 
-	async nextmoeOauthGetAuth(options?: {
-		forceRefresh?: boolean;
-		expiredAccessToken?: string;
-	}): Promise<NextmoeAuth | null> {
-		return this.invoke<NextmoeAuth | null>("nextmoe_oauth_get_auth", options);
+	async oauthExchangeCode<R extends OAuthExchangeRequest>(
+		request: R,
+	): Promise<OAuthSnapshot<OAuthCredentialsMap[R["source"]]>> {
+		return this.invoke("oauth_exchange_code", { request });
 	}
 
-	async nextmoeOauthLogout(): Promise<void> {
-		return this.invoke<void>("nextmoe_oauth_logout");
+	async oauthUpdateProfile<R extends OAuthProfileUpdate>(
+		request: R,
+	): Promise<OAuthSnapshot<OAuthCredentialsMap[R["source"]]> | null> {
+		return this.invoke("oauth_update_profile", { request });
 	}
 }
 
-// 导出单例
 export const settingsService = new SettingsService();

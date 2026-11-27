@@ -428,11 +428,10 @@ pub async fn update_settings(
     db: State<'_, DatabaseConnection>,
     data: UpdateSettingsData,
 ) -> Result<(), String> {
-    let data = data.cleaned(); // 清洗空字符串
-
+    let data = data.cleaned();
     SettingsRepository::update_settings(&db, data)
         .await
-        .map_err(|e| format!("更新设置失败: {}", e))
+        .map_err(|e| format!("更新设置失败: {e}"))
 }
 
 // ==================== 合集相关 ====================

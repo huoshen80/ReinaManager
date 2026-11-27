@@ -4,6 +4,14 @@ use sea_orm::FromJsonQueryResult;
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OAuthProvider {
+    Bgm,
+    Hikarinagi,
+    Nextmoe,
+}
+
 /// BGM 授权信息。
 ///
 /// 旧手动 token 只有 access_token；OAuth 登录会包含 refresh_token 和 expires_at。

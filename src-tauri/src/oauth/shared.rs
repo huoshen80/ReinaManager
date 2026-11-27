@@ -13,6 +13,50 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 
+pub(super) fn format_oauth_transport_error(error: tauri_plugin_http::reqwest::Error) -> String {
+    let error = error.without_url();
+    let causes = crate::utils::http::format_error_chain(&error);
+    let kind = if error.is_timeout() {
+        "请求超时"
+    } else if error.is_connect() {
+        "连接失败"
+    } else {
+        "传输失败"
+    };
+    if causes.is_empty() {
+        format!("{kind}: {error}")
+    } else {
+        format!("{kind}: {error}; 原因: {causes}")
+    }
+}
+
+pub(super) fn oauth_error_code(body: &str) -> String {
+    // 仅保留标准错误码，避免响应正文中的凭据进入日志或前端。
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("error")
+                .and_then(|value| value.as_str())
+                .filter(|code| {
+                    matches!(
+                        *code,
+                        "invalid_request"
+                            | "invalid_client"
+                            | "invalid_grant"
+                            | "unauthorized_client"
+                            | "unsupported_grant_type"
+                            | "invalid_scope"
+                            | "access_denied"
+                            | "server_error"
+                            | "temporarily_unavailable"
+                    )
+                })
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "unknown_error".to_string())
+}
+
 /// OAuth 回调事件载荷。PKCE verifier 只在本地回调线程和前端之间传递，不写入数据库。
 #[derive(Clone, Debug, Serialize)]
 pub struct OAuthCallbackPayload {

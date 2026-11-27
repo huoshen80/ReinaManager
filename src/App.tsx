@@ -1,3 +1,4 @@
+import { initOAuthSessions } from "@/services/oauth/oauthSession";
 import "./App.css";
 import "@/providers/i18n";
 import { isTauri } from "@tauri-apps/api/core";
@@ -11,17 +12,12 @@ import WindowsHandler from "@/components/Windows";
 import { appRoutes } from "@/providers/router"; // 引入新的统一配置
 import { SnackbarUtilsConfigurator } from "@/providers/snackBar";
 import { ToolpadReactRouterAppProvider } from "@/providers/ToolpadReactRouterAppProvider";
-import { initBgmAuthRefresh } from "@/services/oauth/bgmAuthSession";
-import { initHikarinagiAuthRefresh } from "@/services/oauth/hikarinagiAuthSession";
-import { initNextmoeAuthRefresh } from "@/services/oauth/nextmoeAuthSession";
 
 const App: React.FC = () => {
 	const { t } = useTranslation();
 
 	useEffect(() => {
-		void initBgmAuthRefresh();
-		void initHikarinagiAuthRefresh();
-		return initNextmoeAuthRefresh();
+		return initOAuthSessions();
 	}, []);
 
 	// 从路由配置动态生成导航菜单
