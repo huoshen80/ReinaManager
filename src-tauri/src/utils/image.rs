@@ -1,12 +1,9 @@
 use std::path::Path;
-use std::time::Duration;
 
 use tauri::http::{Response, StatusCode};
 use tauri_plugin_http::reqwest;
 
 use crate::utils::http::{format_error_chain, get_client};
-
-const RETRY_DELAYS_MS: &[u64] = &[100, 300];
 
 pub fn infer_image_extension(url: &str) -> Option<String> {
     let url_without_suffix = url.split(['?', '#']).next().unwrap_or(url);
@@ -69,52 +66,15 @@ pub fn make_status_response(status: StatusCode) -> Response<Vec<u8>> {
 // ==================== 图片代理协议 ====================
 
 async fn send_image_request(url: &str) -> Result<reqwest::Response, StatusCode> {
-    let mut attempt = 0;
-
-    loop {
-        match get_client().get(url).send().await {
-            Ok(response) => return Ok(response),
-            Err(error) => {
-                let retryable = error.is_connect() || error.is_timeout();
-                let Some(delay_ms) = RETRY_DELAYS_MS.get(attempt).copied() else {
-                    log::warn!(
-                        "代理图片请求失败 url={} attempts={} connect={} timeout={} request={} error={} causes={}",
-                        url,
-                        attempt + 1,
-                        error.is_connect(),
-                        error.is_timeout(),
-                        error.is_request(),
-                        error,
-                        format_error_chain(&error)
-                    );
-                    return Err(StatusCode::BAD_GATEWAY);
-                };
-
-                if !retryable {
-                    log::warn!(
-                        "代理图片请求失败 url={} attempts={} connect={} timeout={} request={} error={} causes={}",
-                        url,
-                        attempt + 1,
-                        error.is_connect(),
-                        error.is_timeout(),
-                        error.is_request(),
-                        error,
-                        format_error_chain(&error)
-                    );
-                    return Err(StatusCode::BAD_GATEWAY);
-                }
-
-                attempt += 1;
-                log::debug!(
-                    "代理图片请求重试 url={} attempt={} delay={}ms",
-                    url,
-                    attempt + 1,
-                    delay_ms
-                );
-                tokio::time::sleep(Duration::from_millis(delay_ms)).await;
-            }
-        }
-    }
+    get_client().get(url).send().await.map_err(|error| {
+        log::warn!(
+            "代理图片请求失败 url={} error={} causes={}",
+            url,
+            error,
+            format_error_chain(&error)
+        );
+        StatusCode::BAD_GATEWAY
+    })
 }
 
 async fn fetch_image(url: &str) -> Result<(Vec<u8>, String), StatusCode> {

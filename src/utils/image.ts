@@ -5,6 +5,8 @@ export const BANGUMI_IMAGE_HOST = "lain.bgm.tv";
 export const VNDB_IMAGE_HOST = "t.vndb.org";
 export const BANGUMI_IMAGE_PROXY_PREFIX = "https://imagesp.yurari.moe/bangumi/";
 export const VNDB_IMAGE_PROXY_PREFIX = "https://imagesp.yurari.moe/vndb/";
+const HIKARINAGI_IMAGE_HOST = "images.yurari.moe";
+const IMAGE_MIRROR_HOST = "https://imgproxy.huoshen80.top";
 
 export function getProxyCacheKey(proxyUrl: string): string {
 	let hash = 2166136261;
@@ -58,10 +60,8 @@ export function getBackendProxyImageUrl(
  * 针对外部图片 URL 构建按优先级排序的候选加载列表（用于 WebView2 原生直连与 fallback 重试）。
  *
  * 优先级策略：
- * 1. Bangumi (lain.bgm.tv)：国内直连大概率超时被阻断，因此优先走第三方代理镜像，失败后再尝试原站。
- * 2. VNDB (t.vndb.org)：有有效代理时镜像优先，否则原站优先。
- * 3. 其他 URL：优先直连原站。
- * 4. 若配置了应用内代理且处于 Tauri 环境下，最后追加 reina-image 协议作为 Rust 代理终极兜底。
+ * Bangumi 有代理时优先原站，VNDB 始终优先镜像。
+ * 配置应用代理后，从第一个候选开始就由后端通过代理加载。
  */
 export function getImageCandidates(
 	imageUrl: string | null | undefined,
@@ -89,28 +89,25 @@ export function getImageCandidates(
 
 	if (hostname === BANGUMI_IMAGE_HOST) {
 		const mirrorUrl = `${BANGUMI_IMAGE_PROXY_PREFIX}${imageUrl}`;
-		// 镜像优先 -> 原站
-		candidates.push(mirrorUrl, imageUrl);
+		const secondaryMirrorUrl = `${IMAGE_MIRROR_HOST}/bangumi/${imageUrl}`;
+		if (hasEffectiveProxy) {
+			candidates.push(imageUrl, mirrorUrl, secondaryMirrorUrl);
+		} else {
+			candidates.push(mirrorUrl, secondaryMirrorUrl, imageUrl);
+		}
 	} else if (hostname === VNDB_IMAGE_HOST) {
 		const mirrorUrl = `${VNDB_IMAGE_PROXY_PREFIX}${imageUrl}`;
-		if (hasEffectiveProxy) {
-			// 有代理：镜像优先 -> 原站
-			candidates.push(mirrorUrl, imageUrl);
-		} else {
-			// 无代理：原站优先 -> 镜像
-			candidates.push(imageUrl, mirrorUrl);
-		}
+		candidates.push(mirrorUrl, `${IMAGE_MIRROR_HOST}/vndb/${imageUrl}`, imageUrl);
+	} else if (hostname === HIKARINAGI_IMAGE_HOST) {
+		candidates.push(
+			imageUrl,
+			`${IMAGE_MIRROR_HOST}${parsed.pathname}${parsed.search}`,
+		);
 	} else {
 		candidates.push(imageUrl);
 	}
 
-	// 如果配置了代理，在最后加上后端代理协议兜底
-	if (canUseBackendProxy(parsed, proxyUrl) && proxyUrl) {
-		const proxyProtocolUrl = buildProxyImageUrl(imageUrl, proxyUrl);
-		if (!candidates.includes(proxyProtocolUrl)) {
-			candidates.push(proxyProtocolUrl);
-		}
-	}
-
-	return candidates;
+	return candidates.map(
+		(candidate) => getBackendProxyImageUrl(candidate, proxyUrl) ?? candidate,
+	);
 }

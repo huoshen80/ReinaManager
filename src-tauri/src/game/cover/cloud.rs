@@ -13,6 +13,9 @@ const BANGUMI_IMAGE_HOST: &str = "lain.bgm.tv";
 const VNDB_IMAGE_HOST: &str = "t.vndb.org";
 const BANGUMI_IMAGE_PROXY_PREFIX: &str = "https://imagesp.yurari.moe/bangumi/";
 const VNDB_IMAGE_PROXY_PREFIX: &str = "https://imagesp.yurari.moe/vndb/";
+const HIKARINAGI_IMAGE_HOST: &str = "images.yurari.moe";
+const IMAGE_MIRROR_HOST: &str = "https://imgproxy.huoshen80.top";
+
 pub struct DownloadState {
     semaphore: Semaphore,
     locks: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
@@ -38,33 +41,35 @@ fn build_cover_download_candidates(original_url: &str) -> Vec<String> {
 }
 
 fn build_cover_download_candidates_with_proxy(original_url: &str, has_proxy: bool) -> Vec<String> {
-    let proxy = url::Url::parse(original_url).ok().and_then(|parsed| {
-        if !matches!(parsed.scheme(), "http" | "https") {
-            return None;
-        }
-
-        match parsed.host_str() {
-            Some(BANGUMI_IMAGE_HOST) => Some((BANGUMI_IMAGE_PROXY_PREFIX, true)),
-            Some(VNDB_IMAGE_HOST) => {
-                // 有代理时镜像优先 (proxy_first = true)；无代理时原站优先 (proxy_first = false)
-                Some((VNDB_IMAGE_PROXY_PREFIX, has_proxy))
-            }
-            _ => None,
-        }
-    });
-
     let original = original_url.to_string();
-    if let Some((prefix, proxy_first)) = proxy {
-        let proxy = format!("{prefix}{original_url}");
-        let (first, second) = if proxy_first {
-            (proxy, original)
-        } else {
-            (original, proxy)
-        };
-        return vec![first.clone(), second.clone(), first, second];
+    let Ok(parsed) = url::Url::parse(original_url) else {
+        return vec![original];
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return vec![original];
     }
 
-    vec![original.clone(), original]
+    match parsed.host_str() {
+        Some(BANGUMI_IMAGE_HOST) => {
+            let primary = format!("{BANGUMI_IMAGE_PROXY_PREFIX}{original_url}");
+            let secondary = format!("{IMAGE_MIRROR_HOST}/bangumi/{original_url}");
+            if has_proxy {
+                vec![original, primary, secondary]
+            } else {
+                vec![primary, secondary, original]
+            }
+        }
+        Some(VNDB_IMAGE_HOST) => vec![
+            format!("{VNDB_IMAGE_PROXY_PREFIX}{original_url}"),
+            format!("{IMAGE_MIRROR_HOST}/vndb/{original_url}"),
+            original,
+        ],
+        Some(HIKARINAGI_IMAGE_HOST) => {
+            let path_and_query = &parsed[url::Position::BeforePath..url::Position::AfterQuery];
+            vec![original, format!("{IMAGE_MIRROR_HOST}{path_and_query}")]
+        }
+        _ => vec![original],
+    }
 }
 
 async fn resolve_cover(
@@ -386,7 +391,7 @@ mod tests {
     async fn failed_download_keeps_pending_asset_for_retry() {
         let db = assets::tests::database().await;
         let root = assets::tests::temporary_root();
-        let (url, arrived, release, server) = test_server(2).await;
+        let (url, arrived, release, server) = test_server(1).await;
         let id = register_asset(&db, "bgm", &url).await;
         assert!(resolve_cover(&db, &test_state(), &id, &root).await.is_err());
         assets::clean_unused_covers_at(&db, &root, true)
@@ -405,43 +410,45 @@ mod tests {
     }
 
     #[test]
-    fn download_candidates_follow_proxy_priority_and_retry_order() {
-        for (original, has_proxy, prefix, proxy_first) in [
-            (
-                "https://lain.bgm.tv/cover.jpg",
-                false,
-                BANGUMI_IMAGE_PROXY_PREFIX,
-                true,
-            ),
-            (
-                "https://t.vndb.org/cover.jpg",
-                false,
-                VNDB_IMAGE_PROXY_PREFIX,
-                false,
-            ),
-            (
-                "https://t.vndb.org/cover.jpg",
-                true,
-                VNDB_IMAGE_PROXY_PREFIX,
-                true,
-            ),
-        ] {
-            let proxy = format!("{prefix}{original}");
-            let expected = if proxy_first {
-                vec![proxy.as_str(), original, proxy.as_str(), original]
-            } else {
-                vec![original, proxy.as_str(), original, proxy.as_str()]
-            };
-            let candidates = build_cover_download_candidates_with_proxy(original, has_proxy);
-            assert_eq!(candidates, expected);
+    fn download_candidates_follow_source_priority_without_repeats() {
+        let bgm = "https://lain.bgm.tv/cover.jpg";
+        let vndb = "https://t.vndb.org/cover.jpg";
+        let hikarinagi = "https://images.yurari.moe/covers/cover.webp?v=2";
+        let bgm_primary = "https://imagesp.yurari.moe/bangumi/https://lain.bgm.tv/cover.jpg";
+        let bgm_secondary = "https://imgproxy.huoshen80.top/bangumi/https://lain.bgm.tv/cover.jpg";
+        assert_eq!(
+            build_cover_download_candidates_with_proxy(bgm, false),
+            [bgm_primary, bgm_secondary, bgm]
+        );
+        assert_eq!(
+            build_cover_download_candidates_with_proxy(bgm, true),
+            [bgm, bgm_primary, bgm_secondary]
+        );
+        for has_proxy in [false, true] {
+            assert_eq!(
+                build_cover_download_candidates_with_proxy(vndb, has_proxy),
+                [
+                    "https://imagesp.yurari.moe/vndb/https://t.vndb.org/cover.jpg",
+                    "https://imgproxy.huoshen80.top/vndb/https://t.vndb.org/cover.jpg",
+                    vndb,
+                ]
+            );
+            assert_eq!(
+                build_cover_download_candidates_with_proxy(hikarinagi, has_proxy),
+                [
+                    hikarinagi,
+                    "https://imgproxy.huoshen80.top/covers/cover.webp?v=2"
+                ]
+            );
         }
         for original in [
             "https://example.com/cover.jpg",
             "ftp://lain.bgm.tv/cover.jpg",
-            "not-a-url",
         ] {
-            let candidates = build_cover_download_candidates_with_proxy(original, false);
-            assert_eq!(candidates, vec![original, original]);
+            assert_eq!(
+                build_cover_download_candidates_with_proxy(original, false),
+                [original]
+            );
         }
     }
 }
