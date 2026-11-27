@@ -52,6 +52,7 @@ function buildVndbRateLimitedOptions(
 ): TauriHttpOptions {
 	return {
 		...context,
+		allowRetry: true,
 		headers: {
 			...VNDB_JSON_HEADERS,
 		},
@@ -65,6 +66,7 @@ function buildVndbRateLimitedAuthOptions(
 ): TauriHttpOptions {
 	return {
 		...context,
+		allowRetry: true,
 		headers: {
 			...VNDB_JSON_HEADERS,
 			Authorization: `Token ${token}`,

@@ -167,7 +167,6 @@ async function ymApiRequest<T>(
 						Authorization: `Bearer ${token}`,
 						version: "1",
 					},
-					allowRetry: true, // 允许上层处理重试
 					...context,
 				}),
 			);

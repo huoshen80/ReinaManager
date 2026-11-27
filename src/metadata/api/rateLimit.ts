@@ -122,7 +122,7 @@ export function parseRateLimitSeconds(
 	return Number.isFinite(ms) ? ms : undefined;
 }
 
-function getRetryAfterMs(headers: Headers): number | undefined {
+export function getRetryAfterMs(headers: Headers): number | undefined {
 	const value = headers.get("Retry-After")?.trim();
 	if (!value) return undefined;
 	const secondsMs = parseRateLimitSeconds(value);

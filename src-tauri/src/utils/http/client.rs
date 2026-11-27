@@ -1,4 +1,5 @@
 use serde::Deserialize;
+use std::error::Error as StdError;
 use std::sync::{OnceLock, RwLock};
 use std::time::Duration;
 use tauri_plugin_http::reqwest::{Client, NoProxy, Proxy};
@@ -25,6 +26,16 @@ struct HttpClientState {
 }
 
 static GLOBAL_HTTP_CLIENT: OnceLock<RwLock<HttpClientState>> = OnceLock::new();
+
+pub(crate) fn format_error_chain(error: &tauri_plugin_http::reqwest::Error) -> String {
+    let mut causes = Vec::new();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        causes.push(cause.to_string());
+        source = cause.source();
+    }
+    causes.join(" -> ")
+}
 
 #[tauri::command]
 pub fn update_proxy_config(config: ProxyConfig) -> Result<(), String> {

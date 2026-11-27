@@ -295,13 +295,13 @@ pub async fn nextmoe_oauth_logout(db: State<'_, DatabaseConnection>) -> Result<(
 }
 
 async fn request_token(params: &[(&str, &str)], is_refresh: bool) -> Result<TokenResponse, String> {
-    let response = crate::utils::http::get_client()
-        .post(TOKEN_ENDPOINT)
-        .timeout(Duration::from_secs(30))
-        .form(params)
-        .send()
-        .await
-        .map_err(|_| "请求 Kungal 授权接口失败，请检查网络后重试".to_string())?;
+    let response = crate::utils::http::send_with_connect_retry(|| {
+        crate::utils::http::get_client()
+            .post(TOKEN_ENDPOINT)
+            .form(params)
+    })
+    .await
+    .map_err(|_| "请求 Kungal 授权接口失败，请检查网络后重试".to_string())?;
     let status = response.status();
     let body = response
         .text()

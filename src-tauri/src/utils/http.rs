@@ -1,4 +1,9 @@
 mod client;
+mod retry;
+
+pub use retry::send_with_connect_retry;
+
+pub(crate) use client::format_error_chain;
 
 #[cfg(target_os = "windows")]
 mod windows;

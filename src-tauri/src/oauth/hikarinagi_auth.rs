@@ -144,12 +144,13 @@ pub async fn hikarinagi_oauth_refresh_token(
 }
 
 async fn request_token(params: &[(&str, &str)]) -> Result<HikarinagiTokenResponse, String> {
-    let response = crate::utils::http::get_client()
-        .post(HIKARINAGI_TOKEN_ENDPOINT)
-        .form(params)
-        .send()
-        .await
-        .map_err(|error| format!("请求 Hikarinagi OAuth 接口失败: {error}"))?;
+    let response = crate::utils::http::send_with_connect_retry(|| {
+        crate::utils::http::get_client()
+            .post(HIKARINAGI_TOKEN_ENDPOINT)
+            .form(params)
+    })
+    .await
+    .map_err(|error| format!("请求 Hikarinagi OAuth 接口失败: {error}"))?;
 
     let status = response.status();
     let text = response

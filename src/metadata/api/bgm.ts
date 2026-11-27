@@ -266,6 +266,7 @@ export async function fetchBgmByName(
 			},
 			{
 				...buildBgmRateLimitedOptions(token, context),
+				allowRetry: true,
 				params: { limit },
 			},
 		)
@@ -354,7 +355,7 @@ export async function fetchBgmTokenStatus(
 	const res = await http.post<BgmTokenStatus>(
 		`${BGM_OAUTH_BASE_URL}/token_status`,
 		null,
-		{ ...buildBgmAuthHeaders(token), ...context },
+		{ ...buildBgmAuthHeaders(token), ...context, allowRetry: true },
 	);
 	return res.data;
 }

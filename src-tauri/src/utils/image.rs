@@ -1,11 +1,10 @@
-use std::error::Error as StdError;
 use std::path::Path;
 use std::time::Duration;
 
 use tauri::http::{Response, StatusCode};
 use tauri_plugin_http::reqwest;
 
-use crate::utils::http::get_client;
+use crate::utils::http::{format_error_chain, get_client};
 
 const RETRY_DELAYS_MS: &[u64] = &[100, 300];
 
@@ -68,16 +67,6 @@ pub fn make_status_response(status: StatusCode) -> Response<Vec<u8>> {
 }
 
 // ==================== 图片代理协议 ====================
-
-fn format_error_chain(error: &reqwest::Error) -> String {
-    let mut causes = Vec::new();
-    let mut source = error.source();
-    while let Some(cause) = source {
-        causes.push(cause.to_string());
-        source = cause.source();
-    }
-    causes.join(" -> ")
-}
 
 async fn send_image_request(url: &str) -> Result<reqwest::Response, StatusCode> {
     let mut attempt = 0;

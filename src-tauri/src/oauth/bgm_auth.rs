@@ -137,13 +137,15 @@ fn read_bgm_app_secret() -> Result<String, String> {
 }
 
 async fn request_token(body: &serde_json::Value) -> Result<BgmTokenResponse, String> {
-    let response = crate::utils::http::get_client()
-        .post("https://bgm.tv/oauth/access_token")
-        .header("Content-Type", "application/json")
-        .body(serde_json::to_vec(body).map_err(|e| format!("序列化请求体失败: {}", e))?)
-        .send()
-        .await
-        .map_err(|e| format!("请求 BGM OAuth 接口失败: {}", e))?;
+    let body = serde_json::to_vec(body).map_err(|e| format!("序列化请求体失败: {}", e))?;
+    let response = crate::utils::http::send_with_connect_retry(|| {
+        crate::utils::http::get_client()
+            .post("https://bgm.tv/oauth/access_token")
+            .header("Content-Type", "application/json")
+            .body(body.clone())
+    })
+    .await
+    .map_err(|e| format!("请求 BGM OAuth 接口失败: {}", e))?;
 
     if !response.status().is_success() {
         let status = response.status();

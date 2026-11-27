@@ -16,6 +16,7 @@
  */
 
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
+import { createAbortableRunner } from "@/utils/async";
 import {
 	ApiRateLimitError,
 	AppError,
@@ -25,11 +26,16 @@ import {
 import {
 	type ApiRateLimitedRequestOptions,
 	createApiRateLimitRequest,
+	getRetryAfterMs,
 	handleApiRateLimited,
 	markApiRequestSucceeded,
 	readApiResponseCode,
 	scheduleApiRequest,
 } from "./rateLimit";
+
+// 与 Rust 公共 HTTP 保持相同的次数、退避与总网络预算。
+const REQUEST_BUDGET_MS = 15_000;
+const RETRY_DELAY_MS = 500;
 
 const LOCAL_PROXY_BYPASS =
 	"localhost,127.0.0.0/8,::1,0.0.0.0,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,fc00::/7,fe80::/10,.local";
@@ -37,6 +43,7 @@ const LOCAL_PROXY_BYPASS =
 export interface TauriHttpOptions {
 	headers?: Record<string, string>;
 	params?: Record<string, unknown>;
+	// GET 默认启用；查询型 POST 需显式启用，写操作不能重放。
 	allowRetry?: boolean;
 	rateLimit?: ApiRateLimitedRequestOptions;
 	signal?: AbortSignal;
@@ -100,6 +107,38 @@ async function parseTauriResponse<T>(
 	}
 }
 
+async function waitForHttpRetry(ms: number, signal?: AbortSignal) {
+	const { controller, withAbort } = createAbortableRunner();
+	const onAbort = () => controller.abort();
+	signal?.addEventListener("abort", onAbort, { once: true });
+	if (signal?.aborted) onAbort();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		await withAbort(
+			new Promise<void>((resolve) => {
+				timer = setTimeout(resolve, ms);
+			}),
+		);
+	} finally {
+		clearTimeout(timer);
+		signal?.removeEventListener("abort", onAbort);
+	}
+}
+
+function isTransientHttpError(error: unknown) {
+	if (error instanceof HttpResponseError)
+		return [408, 500, 502, 503, 504].includes(error.status);
+	if (!(error instanceof AppError) || error.code !== "http_transport_failed")
+		return false;
+	// 插件可能只给出笼统的发送失败，读取请求允许在总预算内再试一次。
+	return (
+		!/cancel|aborted|certificate|dns/i.test(error.message) &&
+		/error sending request|error decoding response body|error reading a body|connection reset|unexpected eof|networkerror|failed to fetch|timeout|timed out|tls|handshake/i.test(
+			error.message,
+		)
+	);
+}
+
 async function requestTauriHttp<T>(
 	method: "GET" | "POST" | "PATCH" | "PUT",
 	url: string,
@@ -111,7 +150,7 @@ async function requestTauriHttp<T>(
 		? createApiRateLimitRequest(options.rateLimit)
 		: undefined;
 
-	const fetchResponse = () => {
+	const fetchResponse = (signal: AbortSignal) => {
 		const proxyUrl = options?.proxyUrl?.trim();
 		const proxyOption = proxyUrl
 			? {
@@ -155,14 +194,22 @@ async function requestTauriHttp<T>(
 				method === "GET" || data === undefined
 					? undefined
 					: JSON.stringify(data),
-			signal: options?.signal,
+			signal,
+			connectTimeout: 10000,
 			proxy: proxyOption,
 		});
 	};
 
 	let attempt = 0;
-	const executeAttempt = async (): Promise<TauriHttpResponse<T>> => {
-		const response = await fetchResponse();
+	let transientRetryUsed = false;
+	let remainingBudgetMs = REQUEST_BUDGET_MS;
+	let retryAfterMs = 0;
+	const executeRequest = async (
+		signal: AbortSignal,
+	): Promise<TauriHttpResponse<T>> => {
+		if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+		const response = await fetchResponse(signal);
+		retryAfterMs = getRetryAfterMs(response.headers) ?? 0;
 		let parsedData: T | undefined;
 		let errorBody: unknown;
 		if (response.ok) {
@@ -173,6 +220,7 @@ async function requestTauriHttp<T>(
 		} else {
 			errorBody = await response.json().catch(() => undefined);
 		}
+		if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 		if (rateLimitRequest) {
 			const policy = rateLimitRequest.options;
 			const body = response.ok ? parsedData : errorBody;
@@ -225,6 +273,42 @@ async function requestTauriHttp<T>(
 		};
 	};
 
+	const executeAttempt = async (): Promise<TauriHttpResponse<T>> => {
+		const attemptStartedAt = performance.now();
+		retryAfterMs = 0;
+		const { controller, withAbort } = createAbortableRunner();
+		const onAbort = () => controller.abort();
+		options?.signal?.addEventListener("abort", onAbort, { once: true });
+		if (options?.signal?.aborted) onAbort();
+		let timedOut = false;
+		const timer = setTimeout(() => {
+			timedOut = true;
+			controller.abort();
+		}, remainingBudgetMs);
+		try {
+			return await withAbort(executeRequest(controller.signal));
+		} catch (error) {
+			if (options?.signal?.aborted)
+				throw new DOMException("Aborted", "AbortError");
+			if (timedOut)
+				throw new AppError({
+					code: "http_request_timeout",
+					message: `HTTP request timed out: ${method} ${fullUrl}`,
+					cause: error,
+				});
+			if (error instanceof AppError) throw error;
+			throw new AppError({
+				code: "http_transport_failed",
+				message: toError(error).message,
+				cause: error,
+			});
+		} finally {
+			remainingBudgetMs -= performance.now() - attemptStartedAt;
+			clearTimeout(timer);
+			options?.signal?.removeEventListener("abort", onAbort);
+		}
+	};
+
 	while (true) {
 		try {
 			return rateLimitRequest
@@ -237,6 +321,28 @@ async function requestTauriHttp<T>(
 		} catch (error) {
 			if (error instanceof ApiRateLimitError && error.status === "retrying") {
 				attempt += 1;
+				remainingBudgetMs = REQUEST_BUDGET_MS;
+				continue;
+			}
+			const retryAllowed =
+				method === "GET"
+					? options?.allowRetry !== false
+					: method === "POST" && options?.allowRetry === true;
+			const delayMs = Math.max(RETRY_DELAY_MS, retryAfterMs);
+			if (
+				retryAllowed &&
+				!transientRetryUsed &&
+				!options?.signal?.aborted &&
+				delayMs < remainingBudgetMs &&
+				isTransientHttpError(error)
+			) {
+				transientRetryUsed = true;
+				if (import.meta.env.DEV)
+					console.warn("[TauriHTTP Retry]", method, new URL(fullUrl).hostname, {
+						delayMs,
+					});
+				remainingBudgetMs -= delayMs;
+				await waitForHttpRetry(delayMs, options?.signal);
 				continue;
 			}
 			if (import.meta.env.DEV)
