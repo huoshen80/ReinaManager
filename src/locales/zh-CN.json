@@ -554,9 +554,11 @@
 			"currentSession": "本次游玩 {{time}}",
 			"details": "查看详情",
 			"lastPlayed": "上次游玩：{{time}}",
+			"nextPage": "下一页",
 			"notPlayed": "还没有游玩记录",
 			"notPlayedShort": "未游玩",
 			"playTime": "本周 {{week}} · 总计 {{total}}",
+			"previousPage": "上一页",
 			"recent": "最近玩过",
 			"running": "正在运行"
 		},

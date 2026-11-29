@@ -554,9 +554,11 @@
 			"currentSession": "本次遊玩 {{time}}",
 			"details": "查看詳情",
 			"lastPlayed": "上次遊玩：{{time}}",
+			"nextPage": "下一頁",
 			"notPlayed": "還沒有遊玩記錄",
 			"notPlayedShort": "未遊玩",
 			"playTime": "本週 {{week}} · 總計 {{total}}",
+			"previousPage": "上一頁",
 			"recent": "最近玩過",
 			"running": "正在執行"
 		},

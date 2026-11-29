@@ -246,7 +246,7 @@ export const Home: React.FC = () => {
 	const focusWeekTime = getWeekPlayTime(focusStatsQuery.data?.daily_stats);
 
 	return (
-		<Box className="box-border h-[calc(100dvh-64px)] max-h-[calc(100dvh-64px)] flex flex-col overflow-hidden bg-[var(--mui-palette-background-default)] p-4 min-[1200px]:p-5">
+		<Box className="box-border min-h-0 w-full flex flex-1 flex-col overflow-hidden bg-[var(--mui-palette-background-default)] p-4 min-[1200px]:p-5">
 			<HomeStats
 				totalGames={visibleGames.length}
 				totalPlayTime={totalPlayTime}
@@ -277,7 +277,7 @@ export const Home: React.FC = () => {
 					</Button>
 				</Paper>
 			) : (
-				<Box className="mt-4 min-h-0 flex-1 grid grid-cols-[minmax(0,1.7fr)_minmax(300px,0.9fr)] items-stretch gap-4">
+				<Box className="mt-4 min-h-0 grid flex-1 grid-rows-[minmax(0,1fr)] gap-4 grid-cols-[minmax(0,1.7fr)_minmax(300px,0.9fr)]">
 					<Box className="min-h-0 min-w-0 grid grid-rows-[minmax(0,1fr)_150px] gap-4">
 						<FocusGamePanel
 							game={focusGame}

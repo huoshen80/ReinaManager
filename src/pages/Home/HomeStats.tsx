@@ -77,7 +77,7 @@ export function HomeStats({
 	return (
 		<Paper
 			variant="outlined"
-			className="grid shrink-0 grid-cols-4 overflow-hidden"
+			className="grid shrink-0 grid-cols-2 min-[940px]:grid-cols-4 overflow-hidden"
 		>
 			{stats.map((stat, index) => (
 				<Box

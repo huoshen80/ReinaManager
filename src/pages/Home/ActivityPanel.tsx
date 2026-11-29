@@ -73,7 +73,7 @@ export function ActivityPanel({
 	return (
 		<Paper
 			variant="outlined"
-			className="h-full min-h-0 flex flex-col overflow-hidden p-3 min-[1200px]:p-4"
+			className="h-0 min-h-full flex flex-col overflow-hidden p-3 min-[1200px]:p-4"
 		>
 			<Box className="mb-4 flex items-center gap-2">
 				<HistoryIcon color="primary" />

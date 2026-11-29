@@ -576,9 +576,11 @@
 			"currentSession": "Current session {{time}}",
 			"details": "View Details",
 			"lastPlayed": "Last played: {{time}}",
+			"nextPage": "Next page",
 			"notPlayed": "No play history yet",
 			"notPlayedShort": "Not played",
 			"playTime": "This week {{week}} · {{total}} total",
+			"previousPage": "Previous page",
 			"recent": "Recently Played",
 			"running": "Running"
 		},

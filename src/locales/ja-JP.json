@@ -554,9 +554,11 @@
 			"currentSession": "今回のプレイ {{time}}",
 			"details": "詳細を見る",
 			"lastPlayed": "前回のプレイ：{{time}}",
+			"nextPage": "次のページ",
 			"notPlayed": "プレイ履歴はまだありません",
 			"notPlayedShort": "未プレイ",
 			"playTime": "今週 {{week}} · 合計 {{total}}",
+			"previousPage": "前のページ",
 			"recent": "最近プレイしたゲーム",
 			"running": "実行中"
 		},

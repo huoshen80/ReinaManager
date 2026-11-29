@@ -118,8 +118,7 @@ export function getRecentGames(
 		.filter((game) => lastPlayedMap.has(game.id))
 		.toSorted(
 			(a, b) => (lastPlayedMap.get(b.id) ?? 0) - (lastPlayedMap.get(a.id) ?? 0),
-		)
-		.slice(0, 4);
+		);
 }
 
 export function pickRandomGame(
