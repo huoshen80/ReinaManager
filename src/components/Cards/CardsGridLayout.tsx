@@ -13,7 +13,23 @@ const MAX_COLUMNS = 10;
 export const CARDS_GRID_CLASS =
 	"grid gap-4 [grid-template-columns:repeat(var(--cards-grid-columns),minmax(0,1fr))]";
 
-export function useCardsGridLayout(wrapperRef?: RefObject<HTMLDivElement>) {
+export function getCardsGridColumns(
+	width: number,
+	minCardWidth = MIN_CARD_WIDTH,
+) {
+	return Math.max(
+		1,
+		Math.min(
+			MAX_COLUMNS,
+			Math.floor((width + GRID_GAP) / (minCardWidth + GRID_GAP)),
+		),
+	);
+}
+
+export function useCardsGridLayout(
+	wrapperRef?: RefObject<HTMLDivElement>,
+	minCardWidth = MIN_CARD_WIDTH,
+) {
 	const localRef = useRef<HTMLDivElement>(null);
 	const gridRef = wrapperRef ?? localRef;
 	const [columns, setColumns] = useState<number | null>(null);
@@ -24,15 +40,7 @@ export function useCardsGridLayout(wrapperRef?: RefObject<HTMLDivElement>) {
 
 		const updateColumns = (width: number) => {
 			// 按容器的 CSS 宽度排布，缩放和侧栏变化都应影响列数；间距与 gap-4 一致。
-			setColumns(
-				Math.max(
-					1,
-					Math.min(
-						MAX_COLUMNS,
-						Math.floor((width + GRID_GAP) / (MIN_CARD_WIDTH + GRID_GAP)),
-					),
-				),
-			);
+			setColumns(getCardsGridColumns(width, minCardWidth));
 		};
 
 		updateColumns(container.clientWidth);
@@ -41,7 +49,7 @@ export function useCardsGridLayout(wrapperRef?: RefObject<HTMLDivElement>) {
 		});
 		observer.observe(container);
 		return () => observer.disconnect();
-	}, [gridRef]);
+	}, [gridRef, minCardWidth]);
 
 	const gridStyle = {
 		"--cards-grid-columns": columns ?? 1,

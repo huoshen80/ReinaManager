@@ -1,26 +1,19 @@
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import {
-	type CSSProperties,
-	type MouseEvent,
-	useEffect,
-	useState,
-} from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { VirtuosoGrid } from "react-virtuoso";
+import {
+	CARDS_GRID_CLASS,
+	useCardsGridLayout,
+} from "@/components/Cards/CardsGridLayout";
 import { GameListStateView } from "@/components/GameListStateView";
 import { useVirtuosoGridRestore } from "@/hooks/common/useScrollRestore";
 import { isVirtualCategory } from "@/hooks/features/collections/useVirtualCollections";
 import type { Category } from "@/types/collection";
 import { EntityCard } from "./EntityCard";
 
-const CATEGORY_WIDE_BREAKPOINT = 1200;
-const CATEGORY_GRID_TEMPLATE_COLUMNS = {
-	md: "repeat(3, 1fr)",
-	lg: "repeat(4, 1fr)",
-};
-const DEVELOPER_CATEGORY_GRID_CLASS =
-	"grid gap-4 pb-4 [grid-template-columns:repeat(var(--collection-category-columns),minmax(0,1fr))]";
+const CATEGORY_MIN_WIDTH = 240;
 
 export interface CollectionGroupListItem {
 	id: string;
@@ -79,69 +72,65 @@ function CollectionEmptyState({ message }: { message: string }) {
 	);
 }
 
-function getCategoryColumnCount(): number {
-	return window.innerWidth >= CATEGORY_WIDE_BREAKPOINT ? 4 : 3;
-}
-
-function useCategoryColumnCount(): number {
-	const [columns, setColumns] = useState(() => getCategoryColumnCount());
-
-	useEffect(() => {
-		const onResize = () => setColumns(getCategoryColumnCount());
-		window.addEventListener("resize", onResize);
-		return () => window.removeEventListener("resize", onResize);
-	}, []);
-
-	return columns;
+function CollectionEntityGrid({ children }: { children: ReactNode }) {
+	const { gridRef, gridStyle } = useCardsGridLayout(
+		undefined,
+		CATEGORY_MIN_WIDTH,
+	);
+	return (
+		<div ref={gridRef} className={CARDS_GRID_CLASS} style={gridStyle}>
+			{children}
+		</div>
+	);
 }
 
 interface DeveloperCategoryGridProps {
 	categories: Category[];
-	columns: number;
 	renderCategory: (category: Category) => React.ReactNode;
 	scrollKey: string;
 }
 
 function DeveloperCategoryGrid({
 	categories,
-	columns,
 	renderCategory,
 	scrollKey,
 }: DeveloperCategoryGridProps) {
+	const { columns, gridRef, gridStyle } = useCardsGridLayout(
+		undefined,
+		CATEGORY_MIN_WIDTH,
+	);
 	const { restoreProps, scrollParent, stateChanged, wrapperRef } =
 		useVirtuosoGridRestore({
-			columns,
+			columns: columns ?? 1,
 			itemCount: categories.length,
 			scrollKey,
 		});
 
 	return (
-		<div ref={wrapperRef} className="flex-1 min-h-0">
-			{scrollParent ? (
-				<VirtuosoGrid
-					key={scrollKey}
-					customScrollParent={scrollParent}
-					data={categories}
-					computeItemKey={(index, category) =>
-						category
-							? `category-${category.virtualKey ?? category.id}`
-							: `missing-category-${index}`
-					}
-					listClassName={DEVELOPER_CATEGORY_GRID_CLASS}
-					itemClassName="min-w-0 h-112px"
-					increaseViewportBy={{ top: 400, bottom: 800 }}
-					stateChanged={stateChanged}
-					{...restoreProps}
-					style={
-						{
-							"--collection-category-columns": columns,
-						} as CSSProperties
-					}
-					itemContent={(_, category) =>
-						category ? renderCategory(category) : null
-					}
-				/>
-			) : null}
+		<div ref={gridRef} className="flex-1 min-h-0 min-w-0">
+			<div ref={wrapperRef}>
+				{scrollParent && columns !== null ? (
+					<VirtuosoGrid
+						key={scrollKey}
+						customScrollParent={scrollParent}
+						data={categories}
+						computeItemKey={(index, category) =>
+							category
+								? `category-${category.virtualKey ?? category.id}`
+								: `missing-category-${index}`
+						}
+						listClassName={`${CARDS_GRID_CLASS} pb-4`}
+						itemClassName="min-w-0 h-112px"
+						increaseViewportBy={{ top: 400, bottom: 800 }}
+						stateChanged={stateChanged}
+						{...restoreProps}
+						style={gridStyle}
+						itemContent={(_, category) =>
+							category ? renderCategory(category) : null
+						}
+					/>
+				) : null}
+			</div>
 		</div>
 	);
 }
@@ -166,13 +155,7 @@ export function CollectionGroupView({
 	}
 
 	return (
-		<Box
-			sx={{
-				display: "grid",
-				gridTemplateColumns: CATEGORY_GRID_TEMPLATE_COLUMNS,
-				gap: 2,
-			}}
-		>
+		<CollectionEntityGrid>
 			{groups.map((group) => {
 				const isDefault = group.id.startsWith("default_");
 				return (
@@ -201,7 +184,7 @@ export function CollectionGroupView({
 					/>
 				);
 			})}
-		</Box>
+		</CollectionEntityGrid>
 	);
 }
 
@@ -248,7 +231,6 @@ function DeveloperCategoryView(
 	props: Extract<CollectionCategoryViewProps, { mode: "developer" }>,
 ) {
 	const { t } = useTranslation();
-	const columns = useCategoryColumnCount();
 	const renderCategory = (category: Category) => (
 		<CategoryCard
 			category={category}
@@ -274,7 +256,6 @@ function DeveloperCategoryView(
 		>
 			<DeveloperCategoryGrid
 				categories={props.categories}
-				columns={columns}
 				renderCategory={renderCategory}
 				scrollKey={props.scrollKey}
 			/>
@@ -305,13 +286,7 @@ export function CollectionCategoryView(props: CollectionCategoryViewProps) {
 	}
 
 	return (
-		<Box
-			sx={{
-				display: "grid",
-				gridTemplateColumns: CATEGORY_GRID_TEMPLATE_COLUMNS,
-				gap: 2,
-			}}
-		>
+		<CollectionEntityGrid>
 			{props.categories.map((category) => (
 				<CategoryCard
 					key={category.id}
@@ -321,6 +296,6 @@ export function CollectionCategoryView(props: CollectionCategoryViewProps) {
 					onContextMenu={props.onContextMenu}
 				/>
 			))}
-		</Box>
+		</CollectionEntityGrid>
 	);
 }
