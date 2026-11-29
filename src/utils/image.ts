@@ -97,7 +97,11 @@ export function getImageCandidates(
 		}
 	} else if (hostname === VNDB_IMAGE_HOST) {
 		const mirrorUrl = `${VNDB_IMAGE_PROXY_PREFIX}${imageUrl}`;
-		candidates.push(mirrorUrl, `${IMAGE_MIRROR_HOST}/vndb/${imageUrl}`, imageUrl);
+		candidates.push(
+			mirrorUrl,
+			`${IMAGE_MIRROR_HOST}/vndb/${imageUrl}`,
+			imageUrl,
+		);
 	} else if (hostname === HIKARINAGI_IMAGE_HOST) {
 		candidates.push(
 			imageUrl,

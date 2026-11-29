@@ -15,7 +15,7 @@
 			"!test",
 			"!scripts",
 			"!others",
-			"!.local/frontend-tests"
+			"!!.local"
 		]
 	},
 	"formatter": {

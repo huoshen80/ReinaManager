@@ -1,3 +1,53 @@
+## [0.35.0](https://github.com/huoshen80/ReinaManager/compare/v0.34.0...v0.35.0) (2026-11-29)
+
+<details>
+<summary>查看中文版本</summary>
+
+### ✨ 新功能
+
+- *(metadata)* 为候选结果添加来源页面链接 ([90aad47](https://github.com/huoshen80/ReinaManager/commit/90aad47e55ef2a59f8cceb3cd1cf32064b8a98bc))
+- *(home)* 自适应封面并为最近游戏添加分页 ([5635ced](https://github.com/huoshen80/ReinaManager/commit/5635cedd2d0d68a0bc2b53442ff80035dc8ced50))
+
+### 🐛 Bug 修复
+
+- *(http)* 使用共享预算限制重试 ([54bb928](https://github.com/huoshen80/ReinaManager/commit/54bb928fdfa79aef22d96272573f17867e8d4b10))
+- *(cover)* 统一代理和镜像回退规则 ([2f3211e](https://github.com/huoshen80/ReinaManager/commit/2f3211ee9543cdf3ce6e2880cbc441bf94898fad))
+- *(collection)* 根据可用宽度调整列数 ([75be61a](https://github.com/huoshen80/ReinaManager/commit/75be61a484ab2c02b0499f6f48890307a43c0390))
+- *(detail)* 统一标签页和内容区块间距 ([429cd9e](https://github.com/huoshen80/ReinaManager/commit/429cd9ee6f53d775e2c2e6ba6030f7f455299c39))
+- *(updater)* 使用请求成功的源以下载更新 ([cc53d99](https://github.com/huoshen80/ReinaManager/commit/cc53d9983e208c42c5d744ea1a5a0911ef94d6de))
+
+### 🚜 重构
+
+- *(oauth)* 集中管理会话所有权 ([156fc63](https://github.com/huoshen80/ReinaManager/commit/156fc6365760bf08984cb9b1bfa7fea1ce6e84a0))
+
+### 🧪 测试
+
+- 移除无效断言和测试数据 ([681e4e3](https://github.com/huoshen80/ReinaManager/commit/681e4e312289770e8ce81379b68f401beb522312))
+
+</details>
+
+### ✨ Features
+
+- *(metadata)* Link candidate source pages ([90aad47](https://github.com/huoshen80/ReinaManager/commit/90aad47e55ef2a59f8cceb3cd1cf32064b8a98bc))
+- *(home)* Adapt covers and paginate recent games ([5635ced](https://github.com/huoshen80/ReinaManager/commit/5635cedd2d0d68a0bc2b53442ff80035dc8ced50))
+
+### 🐛 Bug Fixes
+
+- *(http)* Bound retries by a shared budget ([54bb928](https://github.com/huoshen80/ReinaManager/commit/54bb928fdfa79aef22d96272573f17867e8d4b10))
+- *(cover)* Align proxy and mirror fallback rules ([2f3211e](https://github.com/huoshen80/ReinaManager/commit/2f3211ee9543cdf3ce6e2880cbc441bf94898fad))
+- *(collection)* Adapt columns to available width ([75be61a](https://github.com/huoshen80/ReinaManager/commit/75be61a484ab2c02b0499f6f48890307a43c0390))
+- *(detail)* Unify tab and section spacing ([429cd9e](https://github.com/huoshen80/ReinaManager/commit/429cd9ee6f53d775e2c2e6ba6030f7f455299c39))
+- *(updater)* Use the successful source for downloads ([cc53d99](https://github.com/huoshen80/ReinaManager/commit/cc53d9983e208c42c5d744ea1a5a0911ef94d6de))
+
+### 🚜 Refactor
+
+- *(oauth)* Centralize session ownership ([156fc63](https://github.com/huoshen80/ReinaManager/commit/156fc6365760bf08984cb9b1bfa7fea1ce6e84a0))
+
+### 🧪 Testing
+
+- Remove ineffective assertions and fixtures ([681e4e3](https://github.com/huoshen80/ReinaManager/commit/681e4e312289770e8ce81379b68f401beb522312))
+
+
 ## [0.34.0](https://github.com/huoshen80/ReinaManager/compare/v0.33.0...v0.34.0) (2026-11-13)
 
 <details>
