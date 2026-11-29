@@ -69,7 +69,9 @@ const TabPanel = (props: TabPanelProps) => {
 			aria-labelledby={`game-tab-${index}`}
 			{...other}
 		>
-			{value === index && <Box sx={{ pt: 3 }}>{children}</Box>}
+			{value === index && (
+				<Box className={index === 0 ? "pt-6" : "pt-8"}>{children}</Box>
+			)}
 		</div>
 	);
 };
@@ -536,10 +538,7 @@ export const Detail: React.FC = () => {
 						{tabIndex === 1 && (
 							/* 游戏简介 */
 							<Box>
-								<Typography
-									className="mt-1 whitespace-pre-line"
-									component="div"
-								>
+								<Typography className="whitespace-pre-line" component="div">
 									{selectedGame.summary}
 								</Typography>
 							</Box>

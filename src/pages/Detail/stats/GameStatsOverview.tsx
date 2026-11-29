@@ -251,7 +251,7 @@ export const GameStatsOverview: React.FC<GameStatsOverviewProps> = ({
 	return (
 		<>
 			{/* 统计信息卡片 */}
-			<Box className="mb-4">
+			<Box className="mb-6">
 				<div className="grid grid-cols-4 gap-4">
 					{statItems.map((item) => (
 						<Box key={item.title} className="p-4 overflow-hidden">

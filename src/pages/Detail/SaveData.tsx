@@ -338,8 +338,8 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 	};
 
 	return (
-		<Box sx={{ p: 3 }}>
-			<Stack spacing={3}>
+		<Box>
+			<Stack spacing={4}>
 				{/* 备份设置 */}
 				<Card>
 					<CardContent>

@@ -626,14 +626,14 @@ export const Review: React.FC<ReviewProps> = ({ selectedGame }) => {
 	};
 
 	return (
-		<Box sx={{ p: 3 }}>
-			<Stack spacing={3}>
+		<Box>
+			<Stack spacing={4}>
 				<Card>
 					<CardContent>
 						<Typography variant="h6" gutterBottom>
 							{t("pages.Detail.Review.localReview", "本地评价")}
 						</Typography>
-						<Stack spacing={3}>
+						<Stack spacing={4}>
 							<TextField
 								label={t("pages.Detail.Review.myRating", "我的评分")}
 								type="number"
@@ -801,7 +801,7 @@ export const Review: React.FC<ReviewProps> = ({ selectedGame }) => {
 								</Box>
 							</Box>
 						) : null}
-						<Box className="mt-5">
+						<Box className="mt-8">
 							<Button
 								variant="contained"
 								fullWidth

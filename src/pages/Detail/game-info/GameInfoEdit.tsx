@@ -492,7 +492,7 @@ export const GameInfoEdit: React.FC<GameInfoEditProps> = ({
 			/>
 			<CardContent>
 				{/* 封面和基本信息区域 - 放在最上面 */}
-				<Stack direction={{ xs: "column", md: "row" }} spacing={3}>
+				<Stack direction={{ xs: "column", md: "row" }} spacing={4}>
 					{/* 左侧：封面预览和操作 */}
 					<Box className="flex-shrink-0">
 						<SmartImage
@@ -621,7 +621,7 @@ export const GameInfoEdit: React.FC<GameInfoEditProps> = ({
 					</Box>
 
 					{/* 右侧：基本信息 */}
-					<Stack spacing={3} sx={{ flex: 1 }}>
+					<Stack spacing={4} sx={{ flex: 1 }}>
 						{/* 自定义游戏名称 */}
 						<Autocomplete
 							freeSolo
@@ -757,7 +757,7 @@ export const GameInfoEdit: React.FC<GameInfoEditProps> = ({
 				</Stack>
 
 				{/* 简介和标签区域 */}
-				<Stack spacing={3} className="mt-6">
+				<Stack spacing={4} className="mt-8">
 					{/* 简介 - 可从数据源选择并继续编辑 */}
 					<Stack spacing={1}>
 						<Stack

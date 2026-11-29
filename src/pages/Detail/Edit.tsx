@@ -155,7 +155,7 @@ function EditContent({ selectedGame }: { selectedGame: GameData }) {
 	};
 
 	return (
-		<Box sx={{ p: 3 }}>
+		<Box>
 			{/* 游戏更新确认弹窗 */}
 			{metadataUpdate && (
 				<ViewGameBox
@@ -186,7 +186,7 @@ function EditContent({ selectedGame }: { selectedGame: GameData }) {
 
 			<Stack spacing={4}>
 				{/* 第一部分：数据源更新 */}
-				<Accordion>
+				<Accordion disableGutters>
 					<AccordionSummary
 						expandIcon={<ArrowDropDownIcon />}
 						aria-controls="data-source-update-content"

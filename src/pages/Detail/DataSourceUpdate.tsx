@@ -245,7 +245,7 @@ export const DataSourceUpdate: React.FC<DataSourceUpdateProps> = ({
 	};
 
 	return (
-		<Box className="flex flex-col gap-5">
+		<Box className="flex flex-col gap-8">
 			{/* ID 类型选择框 */}
 			<Box className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
 				<FormControl fullWidth disabled={isBusy}>
