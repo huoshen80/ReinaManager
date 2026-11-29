@@ -4,6 +4,15 @@ use serde::Serialize;
 use tauri::{Manager, ResourceId, Webview};
 use tauri_plugin_updater::UpdaterExt;
 
+// 按优先顺序排列；最后一个前缀表示 GitHub 直连。
+const UPDATE_SOURCES: [&str; 3] = [
+    "https://gh.huoshen80.top/",
+    "https://gh.huoshen80.me/",
+    "https://",
+];
+const GITHUB_HOST: &str = "github.com/";
+const UPDATE_MANIFEST_PATH: &str = "huoshen80/ReinaManager/releases/latest/download/latest.json";
+
 /// 保留官方 Update 资源，前端继续复用插件的下载、验签、安装和资源回收。
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -157,54 +166,91 @@ pub async fn check_app_update(
         return Ok(None);
     }
 
-    let mut builder = webview.updater_builder();
-    if let Some(timeout) = timeout {
-        builder = builder.timeout(Duration::from_millis(timeout));
-    }
-    if let Some(proxy) = proxy {
-        builder = builder.proxy(url::Url::parse(&proxy).map_err(|error| error.to_string())?);
-    }
+    let proxy = proxy
+        .map(|proxy| url::Url::parse(&proxy))
+        .transpose()
+        .map_err(|error| error.to_string())?;
 
     #[cfg(target_os = "windows")]
-    {
+    let (target, arguments) = {
         let executable = std::env::current_exe().map_err(|error| error.to_string())?;
         let portable = reina_path::is_portable_mode();
-        let (target, arguments) = windows_update_plan(
+        windows_update_plan(
             tauri::utils::platform::bundle_type(),
             portable,
             std::env::consts::ARCH,
             &executable,
-        )?;
-        // 显式选择类型，避免缺少专用条目时回退到另一种安装器。
-        builder = builder
-            .target(target)
-            .clear_installer_args()
-            .installer_args(arguments);
+        )?
+    };
+
+    let mut last_error = "检查更新失败".to_string();
+    for source in UPDATE_SOURCES {
+        let endpoint = url::Url::parse(&format!("{source}{GITHUB_HOST}{UPDATE_MANIFEST_PATH}"))
+            .map_err(|error| error.to_string())?;
+        // 单独检查以保留成功端点，安装包下载必须使用同一个源。
+        let mut builder = webview
+            .updater_builder()
+            .endpoints(vec![endpoint.clone()])
+            .map_err(|error| error.to_string())?;
+        if let Some(timeout) = timeout {
+            builder = builder.timeout(Duration::from_millis(timeout));
+        }
+        if let Some(proxy) = &proxy {
+            builder = builder.proxy(proxy.clone());
+        }
+        #[cfg(target_os = "windows")]
+        {
+            // 显式选择类型，避免缺少专用条目时回退到另一种安装器。
+            builder = builder
+                .target(target.clone())
+                .clear_installer_args()
+                .installer_args(arguments.clone());
+        }
+        let mut update = match builder
+            .build()
+            .map_err(|error| error.to_string())?
+            .check()
+            .await
+        {
+            Ok(Some(update)) => update,
+            Ok(None) => return Ok(None),
+            Err(error) => {
+                log::warn!("检查更新端点 {endpoint} 失败：{error}");
+                last_error = error.to_string();
+                continue;
+            }
+        };
+        update.download_url = update_download_url(source, &update.download_url)?;
+
+        let metadata = UpdateMetadata {
+            current_version: update.current_version.clone(),
+            version: update.version.clone(),
+            date: update
+                .raw_json
+                .get("pub_date")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+            body: update.body.clone(),
+            raw_json: update.raw_json.clone(),
+            rid: webview.resources_table().add(update),
+        };
+        return Ok(Some(metadata));
     }
+    Err(last_error)
+}
 
-    let update = builder
-        .build()
-        .map_err(|error| error.to_string())?
-        .check()
-        .await
-        .map_err(|error| error.to_string())?;
-    let Some(update) = update else {
-        return Ok(None);
-    };
-
-    let metadata = UpdateMetadata {
-        current_version: update.current_version.clone(),
-        version: update.version.clone(),
-        date: update
-            .raw_json
-            .get("pub_date")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned),
-        body: update.body.clone(),
-        raw_json: update.raw_json.clone(),
-        rid: webview.resources_table().add(update),
-    };
-    Ok(Some(metadata))
+fn update_download_url(source: &str, download: &url::Url) -> Result<url::Url, String> {
+    // 兼容已发布清单中固定的代理前缀，先还原源站地址再应用成功端点。
+    let original = UPDATE_SOURCES
+        .iter()
+        .filter(|prefix| **prefix != "https://")
+        .find_map(|prefix| download.as_str().strip_prefix(prefix))
+        .unwrap_or(download.as_str());
+    let original = original.strip_prefix("https://").unwrap_or(original);
+    if !original.starts_with(GITHUB_HOST) {
+        return Ok(download.clone());
+    }
+    url::Url::parse(&format!("{source}{original}")).map_err(|error| error.to_string())
 }
 
 #[cfg(target_os = "windows")]
