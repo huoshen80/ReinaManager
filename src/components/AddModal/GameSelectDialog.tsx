@@ -11,11 +11,13 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Dialog from "@mui/material/Dialog";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
+import Link from "@mui/material/Link";
 import List from "@mui/material/List";
 import ListItemAvatar from "@mui/material/ListItemAvatar";
 import ListItemButton from "@mui/material/ListItemButton";
 import ListItemText from "@mui/material/ListItemText";
 import Typography from "@mui/material/Typography";
+import { open as openurl } from "@tauri-apps/plugin-shell";
 import { useTranslation } from "react-i18next";
 import { SmartImage } from "@/components/SmartImage";
 import type { SourceCandidate, SourceDisplayFields } from "@/metadata";
@@ -45,6 +47,7 @@ export interface CandidateDisplayInfo {
 	developer: string | null;
 	date: string | null;
 	sourceLabel: string;
+	sourceUrl: string;
 }
 
 function buildCandidateDisplayInfo(
@@ -62,7 +65,31 @@ function buildCandidateDisplayInfo(
 		developer: display.developer || null,
 		date: display.date || null,
 		sourceLabel: `${adapter.label}: ${id}`,
+		sourceUrl: adapter.getExternalUrl(id),
 	};
+}
+
+export function CandidateSourceLink({
+	displayInfo,
+}: {
+	displayInfo: CandidateDisplayInfo;
+}) {
+	const { sourceLabel, sourceUrl } = displayInfo;
+
+	return (
+		<Link
+			component="button"
+			type="button"
+			variant="caption"
+			underline="always"
+			onClick={(event) => {
+				event.stopPropagation();
+				void openurl(sourceUrl);
+			}}
+		>
+			{sourceLabel}
+		</Link>
+	);
 }
 
 /**
@@ -204,13 +231,7 @@ const GameSelectDialog: React.FC<GameSelectDialogProps> = ({
 															{displayInfo.date}
 														</Typography>
 													)}
-													<Typography
-														variant="caption"
-														color="primary"
-														component="span"
-													>
-														{displayInfo.sourceLabel}
-													</Typography>
+													<CandidateSourceLink displayInfo={displayInfo} />
 												</Box>
 											</Box>
 										}

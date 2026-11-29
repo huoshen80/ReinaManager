@@ -22,6 +22,7 @@ import type {
 import { useStore } from "@/store/appStore";
 import type { SourceType } from "@/types";
 import GameSelectDialog, {
+	CandidateSourceLink,
 	extractSourceCandidateDisplayInfo,
 } from "./GameSelectDialog";
 
@@ -224,14 +225,9 @@ const MixedSourceConfirmDialog: React.FC<MixedSourceConfirmDialogProps> = ({
 																	: displayInfo.name}
 															</Typography>
 														)}
-													<Typography
-														variant="caption"
-														color="primary"
-														noWrap
-														display="block"
-													>
-														{displayInfo.sourceLabel}
-													</Typography>
+													<div>
+														<CandidateSourceLink displayInfo={displayInfo} />
+													</div>
 													{displayInfo.date && (
 														<Typography
 															variant="caption"
