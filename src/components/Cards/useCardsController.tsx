@@ -264,6 +264,12 @@ export function useCardsController({
 	);
 
 	return {
+		dragSelection: {
+			enabled: showBatchControls,
+			gameIds,
+			selectedIds: selectedBatchGameIds,
+			onChange: setSelectedBatchGameIds,
+		},
 		controls,
 		getCardProps,
 		closeContextMenu,

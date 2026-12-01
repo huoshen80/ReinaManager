@@ -105,12 +105,17 @@ function RealCategoryGamesView({
 		applyNsfwFilter: false,
 		preferencesScope: "collection",
 	});
-	const { controls, getCardProps, closeContextMenu, showBatchControls } =
-		useCardsController({
-			gameIds: gameList.gameIds,
-			categoryId: realCategoryId,
-			enableSortFieldOverlay: true,
-		});
+	const {
+		controls,
+		getCardProps,
+		closeContextMenu,
+		showBatchControls,
+		dragSelection,
+	} = useCardsController({
+		gameIds: gameList.gameIds,
+		categoryId: realCategoryId,
+		enableSortFieldOverlay: true,
+	});
 	const hasFilters =
 		search.trim().length > 0 || getActiveGameFilterCount(preferences) > 0;
 	const isManualSort = preferences.sortOption === "manual";
@@ -175,6 +180,7 @@ function RealCategoryGamesView({
 					/>
 				) : (
 					<VirtualCardsGridContent
+						dragSelection={dragSelection}
 						gameIds={gameList.gameIds}
 						displayById={gameList.displayById}
 						getCardProps={getCardProps}

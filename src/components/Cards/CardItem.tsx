@@ -144,10 +144,17 @@ export const CardItem = memo(
 			return (
 				<Card
 					ref={ref}
-					className={`group relative min-w-24 max-w-full transition-shadow transition-colors ${isActive ? "ring-2 ring-[--mui-palette-primary-main] shadow-md" : ""}`}
+					data-card-game-id={game.id}
+					className={`group relative min-w-24 max-w-full transition-shadow transition-colors ${!batch && isActive ? "ring-2 ring-[--mui-palette-primary-main] shadow-md" : ""}`}
 					onContextMenu={interaction?.onContextMenu}
 					{...props}
 				>
+					{batch?.selected && (
+						<div
+							aria-hidden="true"
+							className="pointer-events-none absolute inset-0 z-2 rounded-inherit border-3 border-solid border-[--mui-palette-primary-main]"
+						/>
+					)}
 					{batch?.selected && (
 						<Box
 							className="absolute top-1.5 left-1.5 z-2 h-5 w-5 flex items-center justify-center shadow-md"
@@ -183,6 +190,7 @@ export const CardItem = memo(
 					)}
 					<CardActionArea
 						{...handlers}
+						aria-pressed={batch?.selected}
 						// 已识别为拖拽后卸载按下时的涟漪，防止松手后继续播放点击反馈。
 						disableRipple={isDragging || isOverlay}
 						className={`

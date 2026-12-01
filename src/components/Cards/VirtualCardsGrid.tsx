@@ -4,6 +4,10 @@ import { useVirtuosoGridRestore } from "@/hooks/common/useScrollRestore";
 import type { GameData } from "@/types";
 import { GameCardItem } from "./CardItem";
 import { CARDS_GRID_CLASS, useCardsGridLayout } from "./CardsGridLayout";
+import {
+	type CardsDragSelection,
+	CardsSelectionArea,
+} from "./CardsSelectionArea";
 import type { GameCardItemProps } from "./types";
 import { useCardsController } from "./useCardsController";
 
@@ -28,6 +32,7 @@ interface VirtualCardsGridContentProps
 	onGridStateChanged?: (state: GridStateSnapshot, columns: number) => void;
 	/** 拖拽时按实测行高缓冲，避免宽窗口下又挂载完整列表。 */
 	bufferRows?: number;
+	dragSelection?: CardsDragSelection;
 }
 
 /**
@@ -46,7 +51,7 @@ export const VirtualCardsGrid = memo(
 		enableBatchMode = false,
 		enableSortFieldOverlay = false,
 	}: VirtualCardsGridProps) => {
-		const { controls, getCardProps } = useCardsController({
+		const { controls, getCardProps, dragSelection } = useCardsController({
 			gameIds,
 			enableBatchMode,
 			enableSortFieldOverlay,
@@ -55,6 +60,7 @@ export const VirtualCardsGrid = memo(
 			<>
 				{controls}
 				<VirtualCardsGridContent
+					dragSelection={dragSelection}
 					key={scrollRestoreKey ?? "no-scroll-restore"}
 					gameIds={gameIds}
 					displayById={displayById}
@@ -80,6 +86,7 @@ export const VirtualCardsGridContent = memo(
 		renderCard,
 		onGridStateChanged,
 		bufferRows,
+		dragSelection,
 	}: VirtualCardsGridContentProps) => {
 		const [shouldRestoreScroll] = useState(restoreScroll);
 		const [rowHeight, setRowHeight] = useState(0);
@@ -108,42 +115,46 @@ export const VirtualCardsGridContent = memo(
 		);
 
 		return (
-			<div
-				ref={gridRef}
-				className={`flex-1 min-h-0 min-w-0 ${className ?? ""}`}
-			>
-				<div ref={virtuosoWrapperRef}>
-					{scrollParent && columns !== null && (
-						<VirtuosoGrid
-							key={scrollRestoreKey ?? "no-scroll-restore"}
-							customScrollParent={scrollParent}
-							data={gameIds}
-							computeItemKey={(index, gameId) =>
-								gameId === undefined
-									? `missing-game-${index}`
-									: `game-${gameId}`
-							}
-							listClassName={`${CARDS_GRID_CLASS} pb-4`}
-							itemClassName="min-w-0"
-							increaseViewportBy={
-								bufferRows === undefined
-									? { top: 600, bottom: 1200 }
-									: rowHeight * bufferRows
-							}
-							stateChanged={handleStateChanged}
-							{...restoreProps}
-							style={gridStyle}
-							itemContent={(index, gameId) => {
-								if (gameId === undefined) return null;
-								const game = displayById.get(gameId);
-								if (!game) return null;
-								if (renderCard) return renderCard(game, index);
-								return <GameCardItem game={game} getCardProps={getCardProps} />;
-							}}
-						/>
-					)}
+			<CardsSelectionArea selection={dragSelection}>
+				<div
+					ref={gridRef}
+					className={`flex-1 min-h-0 min-w-0 ${className ?? ""}`}
+				>
+					<div ref={virtuosoWrapperRef}>
+						{scrollParent && columns !== null && (
+							<VirtuosoGrid
+								key={scrollRestoreKey ?? "no-scroll-restore"}
+								customScrollParent={scrollParent}
+								data={gameIds}
+								computeItemKey={(index, gameId) =>
+									gameId === undefined
+										? `missing-game-${index}`
+										: `game-${gameId}`
+								}
+								listClassName={`${CARDS_GRID_CLASS} pb-4`}
+								itemClassName="min-w-0"
+								increaseViewportBy={
+									bufferRows === undefined
+										? { top: 600, bottom: 1200 }
+										: rowHeight * bufferRows
+								}
+								stateChanged={handleStateChanged}
+								{...restoreProps}
+								style={gridStyle}
+								itemContent={(index, gameId) => {
+									if (gameId === undefined) return null;
+									const game = displayById.get(gameId);
+									if (!game) return null;
+									if (renderCard) return renderCard(game, index);
+									return (
+										<GameCardItem game={game} getCardProps={getCardProps} />
+									);
+								}}
+							/>
+						)}
+					</div>
 				</div>
-			</div>
+			</CardsSelectionArea>
 		);
 	},
 );
