@@ -119,11 +119,9 @@ function RealCategoryGamesView({
 	const hasFilters =
 		search.trim().length > 0 || getActiveGameFilterCount(preferences) > 0;
 	const isManualSort = preferences.sortOption === "manual";
-	const canDragSort =
-		isManualSort &&
-		!hasFilters &&
-		!gameList.isSearchPending &&
-		!showBatchControls;
+	const useSortableGrid =
+		isManualSort && !hasFilters && !gameList.isSearchPending;
+	const canDragSort = useSortableGrid && !showBatchControls;
 	const dragSort = useDragSort({
 		gameIds: gameList.gameIds,
 		categoryId: realCategoryId,
@@ -169,8 +167,10 @@ function RealCategoryGamesView({
 						: t("pages.Collection.noMatchingGames", "没有找到符合条件的游戏")
 				}
 			>
-				{canDragSort ? (
+				{useSortableGrid ? (
 					<SortableCardsGrid
+						enabled={canDragSort}
+						dragSelection={dragSelection}
 						dragSort={dragSort}
 						displayById={gameList.displayById}
 						getCardProps={getCardProps}

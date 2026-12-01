@@ -23,6 +23,7 @@ import { createPortal } from "react-dom";
 import type { GridStateSnapshot } from "react-virtuoso";
 import type { GameData } from "@/types";
 import { GameCardItem } from "./CardItem";
+import type { CardsDragSelection } from "./CardsSelectionArea";
 import type { GameCardItemProps, SortableCardItemProps } from "./types";
 import type { useDragSort } from "./useDragSort";
 import { VirtualCardsGridContent } from "./VirtualCardsGrid";
@@ -34,6 +35,8 @@ interface SortableCardsGridProps {
 	closeContextMenu: () => void;
 	scrollRestoreKey: string;
 	restoreScroll?: boolean;
+	enabled?: boolean;
+	dragSelection?: CardsDragSelection;
 }
 
 interface GridLayout extends GridStateSnapshot {
@@ -127,6 +130,8 @@ export const SortableCardsGrid = memo(
 		closeContextMenu,
 		scrollRestoreKey,
 		restoreScroll = true,
+		enabled = true,
+		dragSelection,
 	}: SortableCardsGridProps) => {
 		const layoutRef = useRef<GridLayout | null>(null);
 		const overlayRef = useRef<HTMLDivElement>(null);
@@ -141,7 +146,10 @@ export const SortableCardsGrid = memo(
 			handleDragEnd,
 			isSaving,
 		} = dragSort;
-		const isDragSortEnabled = !isSaving;
+		const isDragSortEnabled = enabled && !isSaving;
+		useLayoutEffect(() => {
+			if (!enabled) setLanding(null);
+		}, [enabled]);
 		const handleGridStateChanged = useCallback(
 			(state: GridStateSnapshot, columns: number) => {
 				layoutRef.current = { ...state, columns };
@@ -245,6 +253,7 @@ export const SortableCardsGrid = memo(
 			>
 				<SortableContext items={ids} strategy={sortingStrategy}>
 					<VirtualCardsGridContent
+						dragSelection={dragSelection}
 						// 虚拟窗口重排由列表负责，浏览器的锚点补偿会把落点推走一整行。
 						className="[overflow-anchor:none]"
 						gameIds={ids}
