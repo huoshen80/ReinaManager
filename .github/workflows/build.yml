@@ -193,6 +193,7 @@ jobs:
           }
           New-Item -ItemType Directory -Path $resourcesDataDir -Force | Out-Null
           Copy-Item "src-tauri/target/$target/release/ReinaManager.exe" "$portableRoot/ReinaManager.exe"
+          Copy-Item "src-tauri/target/$target/release/reinacli.exe" "$portableRoot/reinacli.exe"
           # 先压缩以保留空的 resources/data，直接上传目录会丢失便携模式标识目录。
           Compress-Archive -Path "$portableRoot/*" -DestinationPath "$portableRoot-portable.zip" -Force
 

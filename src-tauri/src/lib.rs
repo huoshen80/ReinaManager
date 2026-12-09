@@ -1,4 +1,5 @@
 mod backup;
+mod cli;
 mod database;
 mod entity;
 mod game;
@@ -96,6 +97,7 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            cli::server::get_cli_revision,
             check_app_update,
             inspect_update_installation,
             // 工具类 commands

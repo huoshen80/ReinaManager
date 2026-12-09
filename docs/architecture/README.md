@@ -28,6 +28,8 @@ React 负责界面、用例编排、查询缓存和元数据整合；Rust 负责
 
 本地请求经 `src/services/invoke` 进入 Tauri commands；安装进度、游戏会话和授权结果通过 event 回传。元数据请求经前端 Tauri HTTP 插件发出，OAuth 与安装下载由 Rust 发起。图片协议提供本地封面和远程图片代理，`reinamanager://` 接收安装请求。
 
+独立的 `reinacli` 客户端通过经过鉴权的本机通信调用已运行应用，在主进程内复用业务服务与数据库连接，不自行打开数据库。CLI 写入通过事件通知前端失效相关查询缓存；调用和构建方式见 [`CLI 指南`](../cli.md)。
+
 图中 repository 是常规数据库入口；安装、备份、OAuth 和游戏启动工作流也会直接访问 SeaORM entity。
 
 ## 目录地图
@@ -49,6 +51,7 @@ src-tauri/
 ├── migration/          SeaORM 顺序迁移 crate
 ├── reina-path/         运行环境与标准/便携模式路径
 ├── reina-download/     可暂停、恢复的下载引擎
+├── reinacli/           独立命令行客户端与本机通信契约
 └── capabilities/       Tauri 权限声明
 ```
 

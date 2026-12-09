@@ -204,6 +204,9 @@ async fn initialize_database(
         "启动初始化完成: {startup_context} database_migration=completed {file_migration_summary}"
     );
     app.manage(conn.clone());
+    if let Err(error) = crate::cli::start(app.clone(), conn.clone()).await {
+        log::warn!("CLI 服务启动失败: {error}");
+    }
 
     match recover_interrupted_tasks(&conn).await {
         Ok(task_ids) => resume_pending_tasks(app, &conn, task_ids),

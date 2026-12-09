@@ -9,12 +9,14 @@ import { Outlet } from "react-router-dom";
 import { InstallRequestHandler } from "@/components/InstallRequestHandler";
 import { UiZoom } from "@/components/UiZoom";
 import WindowsHandler from "@/components/Windows";
+import { useCliDataChanges } from "@/hooks/queries/useCliDataChanges";
 import { appRoutes } from "@/providers/router"; // 引入新的统一配置
 import { SnackbarUtilsConfigurator } from "@/providers/snackBar";
 import { ToolpadReactRouterAppProvider } from "@/providers/ToolpadReactRouterAppProvider";
 
 const App: React.FC = () => {
 	const { t } = useTranslation();
+	useCliDataChanges();
 
 	useEffect(() => {
 		return initOAuthSessions();

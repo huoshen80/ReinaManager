@@ -43,7 +43,14 @@ pub async fn find_game_by_id(
     db: State<'_, DatabaseConnection>,
     id: i32,
 ) -> Result<Option<FullGameData>, String> {
-    GamesRepository::find_by_id(&db, id)
+    get_game_data(&db, id).await
+}
+
+pub(crate) async fn get_game_data(
+    db: &DatabaseConnection,
+    id: i32,
+) -> Result<Option<FullGameData>, String> {
+    GamesRepository::find_by_id(db, id)
         .await
         .map_err(|e| format!("查询游戏数据失败: {}", e))
 }
@@ -92,22 +99,63 @@ pub async fn find_game_ids(
 pub async fn update_game(
     db: State<'_, DatabaseConnection>,
     game_id: i32,
-    mut updates: UpdateGameData,
+    updates: UpdateGameData,
+) -> Result<FullGameData, String> {
+    update_game_data(&db, game_id, updates).await
+}
+
+pub(crate) async fn update_game_data(
+    db: &DatabaseConnection,
+    game_id: i32,
+    updates: UpdateGameData,
 ) -> Result<FullGameData, String> {
     let _backup_guard = crate::backup::common::acquire_database_backup_operation_lock().await;
+    persist_game_update(db, game_id, updates).await
+}
+
+/// 字段补丁必须在共用锁内读取和保存，避免覆盖同时发生的资料编辑。
+pub(crate) async fn update_game_fields(
+    db: &DatabaseConnection,
+    game_id: i32,
+    mut updates: UpdateGameData,
+    custom_patch: Option<serde_json::Map<String, serde_json::Value>>,
+) -> Result<FullGameData, String> {
+    let _backup_guard = crate::backup::common::acquire_database_backup_operation_lock().await;
+    if let Some(patch) = custom_patch {
+        let game = get_game_data(db, game_id)
+            .await?
+            .ok_or_else(|| "游戏不存在".to_string())?;
+        let mut custom = serde_json::to_value(game.custom_data.unwrap_or_default())
+            .map_err(|e| format!("读取自定义资料失败: {e}"))?;
+        let object = custom.as_object_mut().ok_or("自定义资料格式无效")?;
+        for (key, value) in patch {
+            object.insert(key, value);
+        }
+        updates.custom_data = Some(Some(
+            serde_json::from_value(custom).map_err(|e| format!("自定义资料格式无效: {e}"))?,
+        ));
+    }
+    persist_game_update(db, game_id, updates).await
+}
+
+async fn persist_game_update(
+    db: &DatabaseConnection,
+    game_id: i32,
+    mut updates: UpdateGameData,
+) -> Result<FullGameData, String> {
     if let Some(path) = updates.custom_cover_path.take() {
         let root = reina_path::get_base_data_dir()?.join("covers");
-        save_game_with_custom_cover(&db, &root, game_id, updates, path.as_deref()).await
+        save_game_with_custom_cover(db, &root, game_id, updates, path.as_deref()).await
     } else {
         let previous = if updates.upsert_sources.is_some() || updates.remove_sources.is_some() {
-            assets::game_asset_paths(&db, game_id as u32, Some("cloud")).await?
+            assets::game_asset_paths(db, game_id as u32, Some("cloud")).await?
         } else {
             Vec::new()
         };
-        let game = GamesRepository::update(&db, game_id, updates)
+        let game = GamesRepository::update(db, game_id, updates)
             .await
             .map_err(|e| format!("更新游戏数据失败: {e}"))?;
-        assets::clean_replaced_files(&db, game_id as u32, previous).await;
+        assets::clean_replaced_files(db, game_id as u32, previous).await;
         Ok(game)
     }
 }
@@ -456,6 +504,16 @@ pub async fn create_collection(
     sort_order: i32,
     icon: Option<String>,
 ) -> Result<crate::entity::collections::Model, String> {
+    create_collection_data(&db, name, parent_id, sort_order, icon).await
+}
+
+pub(crate) async fn create_collection_data(
+    db: &DatabaseConnection,
+    name: String,
+    parent_id: Option<i32>,
+    sort_order: i32,
+    icon: Option<String>,
+) -> Result<crate::entity::collections::Model, String> {
     let data = InsertCollectionData {
         name,
         parent_id,
@@ -464,7 +522,7 @@ pub async fn create_collection(
     }
     .cleaned(); // 清洗空字符串
 
-    CollectionsRepository::create(&db, data)
+    CollectionsRepository::create(db, data)
         .await
         .map_err(|e| format!("创建合集失败: {}", e))
 }
@@ -486,8 +544,16 @@ pub async fn get_root_collections_with_count(
     sort_field: Option<CollectionBackendSortField>,
     sort_order: Option<SortOrder>,
 ) -> Result<Vec<GroupWithCount>, String> {
+    get_root_collection_data(&db, sort_field, sort_order).await
+}
+
+pub(crate) async fn get_root_collection_data(
+    db: &DatabaseConnection,
+    sort_field: Option<CollectionBackendSortField>,
+    sort_order: Option<SortOrder>,
+) -> Result<Vec<GroupWithCount>, String> {
     let sort = validate_collection_sort(sort_field, sort_order)?;
-    CollectionsRepository::get_root_collections_with_count(&db, sort)
+    CollectionsRepository::get_root_collections_with_count(db, sort)
         .await
         .map_err(|e| format!("获取根分组列表失败: {}", e))
 }
@@ -502,17 +568,28 @@ pub async fn update_collection(
     sort_order: Option<i32>,
     icon: Option<Option<String>>,
 ) -> Result<crate::entity::collections::Model, String> {
-    let data = UpdateCollectionData {
-        name,
-        parent_id,
-        sort_order,
-        icon,
-    }
-    .cleaned(); // 清洗空字符串
+    update_collection_data(
+        &db,
+        id,
+        UpdateCollectionData {
+            name,
+            parent_id,
+            sort_order,
+            icon,
+        },
+    )
+    .await
+}
 
-    CollectionsRepository::update(&db, id, data)
+pub(crate) async fn update_collection_data(
+    db: &DatabaseConnection,
+    id: i32,
+    data: UpdateCollectionData,
+) -> Result<crate::entity::collections::Model, String> {
+    let data = data.cleaned();
+    CollectionsRepository::update(db, id, data)
         .await
-        .map_err(|e| format!("更新合集失败: {}", e))
+        .map_err(|e| format!("更新合集失败: {e}"))
 }
 
 /// 删除合集
@@ -531,7 +608,15 @@ pub async fn remove_games_from_collection(
     game_ids: Vec<i32>,
     collection_id: i32,
 ) -> Result<u64, String> {
-    CollectionsRepository::remove_games_from_collection(&db, game_ids, collection_id)
+    remove_collection_game_data(&db, game_ids, collection_id).await
+}
+
+pub(crate) async fn remove_collection_game_data(
+    db: &DatabaseConnection,
+    game_ids: Vec<i32>,
+    collection_id: i32,
+) -> Result<u64, String> {
+    CollectionsRepository::remove_games_from_collection(db, game_ids, collection_id)
         .await
         .map(|result| result.rows_affected)
         .map_err(|e| format!("从合集中批量移除游戏失败: {}", e))
@@ -543,7 +628,14 @@ pub async fn get_games_in_collection(
     db: State<'_, DatabaseConnection>,
     collection_id: i32,
 ) -> Result<Vec<i32>, String> {
-    CollectionsRepository::get_games_in_collection(&db, collection_id)
+    get_collection_game_data(&db, collection_id).await
+}
+
+pub(crate) async fn get_collection_game_data(
+    db: &DatabaseConnection,
+    collection_id: i32,
+) -> Result<Vec<i32>, String> {
+    CollectionsRepository::get_games_in_collection(db, collection_id)
         .await
         .map_err(|e| format!("获取合集中的游戏失败: {}", e))
 }
@@ -566,7 +658,15 @@ pub async fn add_games_to_collections(
     game_ids: Vec<i32>,
     collection_ids: Vec<i32>,
 ) -> Result<(), String> {
-    CollectionsRepository::add_games_to_collections(&db, game_ids, collection_ids)
+    add_collection_game_data(&db, game_ids, collection_ids).await
+}
+
+pub(crate) async fn add_collection_game_data(
+    db: &DatabaseConnection,
+    game_ids: Vec<i32>,
+    collection_ids: Vec<i32>,
+) -> Result<(), String> {
+    CollectionsRepository::add_games_to_collections(db, game_ids, collection_ids)
         .await
         .map_err(|e| format!("批量添加游戏到合集失败: {}", e))
 }
@@ -626,8 +726,17 @@ pub async fn get_categories_with_count(
     sort_field: Option<CollectionBackendSortField>,
     sort_order: Option<SortOrder>,
 ) -> Result<Vec<CategoryWithCount>, String> {
+    get_category_data(&db, group_id, sort_field, sort_order).await
+}
+
+pub(crate) async fn get_category_data(
+    db: &DatabaseConnection,
+    group_id: i32,
+    sort_field: Option<CollectionBackendSortField>,
+    sort_order: Option<SortOrder>,
+) -> Result<Vec<CategoryWithCount>, String> {
     let sort = validate_collection_sort(sort_field, sort_order)?;
-    CollectionsRepository::get_categories_with_count(&db, group_id, sort)
+    CollectionsRepository::get_categories_with_count(db, group_id, sort)
         .await
         .map_err(|e| format!("获取分类列表失败: {}", e))
 }
