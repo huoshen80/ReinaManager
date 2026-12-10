@@ -27,6 +27,19 @@ pub struct Envelope {
     pub request: Request,
 }
 
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GameListOptions {
+    pub statuses: Vec<i32>,
+    pub tags: Vec<String>,
+    pub collection_id: Option<i32>,
+    pub group_id: Option<i32>,
+    pub game_type: Option<String>,
+    pub sort: Option<String>,
+    pub order: Option<String>,
+    pub nsfw: Option<bool>,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
@@ -35,6 +48,24 @@ pub enum Request {
         query: Option<String>,
         limit: u32,
         offset: u32,
+        #[serde(default)]
+        options: GameListOptions,
+    },
+    GameCreate {
+        game: Value,
+    },
+    GamesImport {
+        games: Value,
+    },
+    GamesDelete {
+        ids: Vec<i32>,
+    },
+    GameCollections {
+        id: i32,
+    },
+    GameSetCollections {
+        id: i32,
+        collection_ids: Vec<i32>,
     },
     GameGet {
         id: i32,
@@ -45,6 +76,10 @@ pub enum Request {
     },
     CollectionsList {
         parent_id: Option<i32>,
+        #[serde(default)]
+        sort: Option<String>,
+        #[serde(default)]
+        order: Option<String>,
     },
     CollectionCreate {
         name: String,
@@ -65,6 +100,24 @@ pub enum Request {
         id: i32,
         game_ids: Vec<i32>,
     },
+    CollectionGet {
+        id: i32,
+    },
+    CollectionUpdate {
+        id: i32,
+        updates: Value,
+    },
+    CollectionDelete {
+        id: i32,
+    },
+    CollectionSetGames {
+        id: i32,
+        game_ids: Vec<i32>,
+    },
+    CollectionReorder {
+        id: i32,
+        game_ids: Vec<i32>,
+    },
 }
 
 impl Request {
@@ -72,10 +125,18 @@ impl Request {
         matches!(
             self,
             Self::GameUpdate { .. }
+                | Self::GameCreate { .. }
+                | Self::GamesImport { .. }
+                | Self::GamesDelete { .. }
+                | Self::GameSetCollections { .. }
                 | Self::CollectionCreate { .. }
                 | Self::CollectionRename { .. }
                 | Self::CollectionAdd { .. }
                 | Self::CollectionRemove { .. }
+                | Self::CollectionUpdate { .. }
+                | Self::CollectionDelete { .. }
+                | Self::CollectionSetGames { .. }
+                | Self::CollectionReorder { .. }
         )
     }
 }

@@ -2,7 +2,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useEffect } from "react";
+import { collectionService } from "@/services/invoke/collectionService";
 import { settingsService } from "@/services/invoke/settingsService";
+import { useStore } from "@/store/appStore";
 import { collectionKeys } from "./useCollections";
 import { gameKeys } from "./useGames";
 import { statsKeys } from "./useStats";
@@ -19,6 +21,40 @@ export function useCliDataChanges() {
 		let syncing = false;
 		let pending = false;
 		const queryKeys = [gameKeys.all, collectionKeys.all, statsKeys.all];
+		const synchronizeCollectionNavigation = async () => {
+			const { currentGroupId, selectedCategory } = useStore.getState();
+			if (!currentGroupId || currentGroupId.startsWith("default_")) return;
+			const readCollection = (id: number) =>
+				queryClient.fetchQuery({
+					queryKey: collectionKeys.detail(id),
+					queryFn: () => collectionService.getCollection(id),
+				});
+			const [group, category] = await Promise.all([
+				readCollection(Number(currentGroupId)),
+				selectedCategory?.type === "real"
+					? readCollection(selectedCategory.id)
+					: null,
+			]);
+			if (disposed) return;
+			useStore.setState((state) => {
+				// 等待查询期间用户可能已经切换页面，不能用旧选择覆盖新导航。
+				if (
+					state.currentGroupId !== currentGroupId ||
+					state.selectedCategory !== selectedCategory
+				)
+					return state;
+				if (category?.parent_id != null) {
+					const parentId = String(category.parent_id);
+					return parentId === currentGroupId
+						? state
+						: { currentGroupId: parentId };
+				}
+				if (!group) return { currentGroupId: null, selectedCategory: null };
+				if (selectedCategory?.type === "real")
+					return { selectedCategory: null };
+				return state;
+			});
+		};
 		const synchronize = async () => {
 			pending = true;
 			if (disposed || syncing) return;
@@ -45,6 +81,8 @@ export function useCliDataChanges() {
 							),
 						),
 					);
+					if (disposed) return;
+					await synchronizeCollectionNavigation();
 					lastRevision = revision;
 				}
 			} catch (error) {

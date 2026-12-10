@@ -1,4 +1,7 @@
+mod catalog;
 mod dispatch;
+#[cfg(test)]
+mod management_tests;
 pub(crate) mod server;
 #[cfg(test)]
 mod tests;

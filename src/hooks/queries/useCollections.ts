@@ -16,6 +16,7 @@ import {
 
 export const collectionKeys = {
 	all: ["collections"] as const,
+	detail: (id: number) => [...collectionKeys.all, "detail", id] as const,
 	groups: () => [...collectionKeys.all, "groups"] as const,
 	groupList: (sortField?: CollectionBackendSortField, sortOrder?: SortOrder) =>
 		[

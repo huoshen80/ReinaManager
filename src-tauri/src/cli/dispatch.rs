@@ -1,11 +1,8 @@
-use std::collections::BTreeMap;
-
 use reinacli::Request;
-use sea_orm::{ConnectionTrait, DatabaseConnection, EntityTrait, Statement};
+use sea_orm::DatabaseConnection;
 use serde_json::{Map, Value, json};
 
-use crate::database::dto::{UpdateCollectionData, UpdateGameData};
-use crate::database::repository::games_repository::GamesRepository;
+use crate::database::dto::{InsertGameData, UpdateCollectionData, UpdateGameData};
 use crate::database::service;
 use crate::entity::collections;
 
@@ -18,7 +15,42 @@ pub(super) async fn execute(db: &DatabaseConnection, request: Request) -> Result
             query,
             limit,
             offset,
-        } => list_games(db, query, limit, offset).await,
+            options,
+        } => super::catalog::list_games(db, query, limit, offset, options).await,
+        Request::GameCreate { game } => {
+            encode(service::insert_game_data(db, parse_game(game)?).await?)
+        }
+        Request::GamesImport { games } => {
+            let games = games.as_array().ok_or("批量新增内容必须是 JSON 数组")?;
+            if games.is_empty() || games.len() > 100 {
+                return Err("每次批量新增需要 1 至 100 个游戏".into());
+            }
+            let games = games
+                .iter()
+                .cloned()
+                .map(parse_game)
+                .collect::<Result<Vec<_>, _>>()?;
+            encode(service::insert_games_data(db, games).await?)
+        }
+        Request::GamesDelete { ids } => {
+            validate_game_ids(db, &ids, false).await?;
+            Ok(json!({"deleted": service::delete_games_data(db, ids).await?}))
+        }
+        Request::GameCollections { id } => {
+            validate_game_ids(db, &[id], false).await?;
+            encode(service::get_game_collection_ids_data(db, id).await?)
+        }
+        Request::GameSetCollections { id, collection_ids } => {
+            validate_game_ids(db, &[id], false).await?;
+            if collection_ids.len() > 100 {
+                return Err("每次最多设置 100 个分类".into());
+            }
+            for collection_id in &collection_ids {
+                category(db, *collection_id).await?;
+            }
+            service::set_game_collections_data(db, id, collection_ids).await?;
+            Ok(json!({"game_id": id}))
+        }
         Request::GameGet { id } => {
             positive_id(id)?;
             encode(service::get_game_data(db, id).await?.ok_or("游戏不存在")?)
@@ -28,15 +60,25 @@ pub(super) async fn execute(db: &DatabaseConnection, request: Request) -> Result
             let (updates, custom_patch) = parse_updates(updates)?;
             encode(service::update_game_fields(db, id, updates, custom_patch).await?)
         }
-        Request::CollectionsList { parent_id } => {
+        Request::CollectionsList {
+            parent_id,
+            sort,
+            order,
+        } => {
+            let sort = sort
+                .map(|s| serde_json::from_value(json!(s)).map_err(|_| "无效的收藏排序字段"))
+                .transpose()?;
+            let order = order
+                .map(|s| serde_json::from_value(json!(s)).map_err(|_| "无效的排序方向"))
+                .transpose()?;
             if let Some(id) = parent_id {
                 let parent = collection(db, id).await?;
                 if parent.parent_id.is_some() {
                     return Err("只能列出根分组下的分类".into());
                 }
-                encode(service::get_category_data(db, id, None, None).await?)
+                encode(service::get_category_data(db, id, sort, order).await?)
             } else {
-                encode(service::get_root_collection_data(db, None, None).await?)
+                encode(service::get_root_collection_data(db, sort, order).await?)
             }
         }
         Request::CollectionCreate { name, parent_id } => {
@@ -79,6 +121,66 @@ pub(super) async fn execute(db: &DatabaseConnection, request: Request) -> Result
             let removed = service::remove_collection_game_data(db, game_ids, id).await?;
             Ok(json!({"collection_id": id, "removed": removed}))
         }
+        Request::CollectionGet { id } => encode(collection(db, id).await?),
+        Request::CollectionUpdate { id, updates } => {
+            let existing = collection(db, id).await?;
+            let updates = updates.as_object().ok_or("收藏更新必须是 JSON 对象")?;
+            if updates.is_empty() {
+                return Err("收藏更新不能为空".into());
+            }
+            for key in updates.keys() {
+                if !matches!(key.as_str(), "name" | "parent_id" | "icon") {
+                    return Err(format!("不支持修改收藏字段: {key}"));
+                }
+            }
+            if let Some(name) = updates.get("name") {
+                collection_name(name.as_str().ok_or("name 必须是字符串")?)?;
+            }
+            if let Some(parent) = updates.get("parent_id") {
+                let parent_id = parent
+                    .as_i64()
+                    .and_then(|v| i32::try_from(v).ok())
+                    .ok_or("只能把分类移动到已有根分组，parent_id 必须为正整数")?;
+                if existing.parent_id.is_none() || parent_id == id {
+                    return Err("只允许分类在根分组之间移动".into());
+                }
+                if collection(db, parent_id).await?.parent_id.is_some() {
+                    return Err("目标父级必须是根分组".into());
+                }
+            }
+            if let Some(icon) = updates.get("icon") {
+                validate_text(icon, "icon", 1000)?;
+            }
+            let data = UpdateCollectionData {
+                name: updates
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                parent_id: updates
+                    .get("parent_id")
+                    .map(|v| Some(v.as_i64().unwrap() as i32)),
+                // 分组和分类暂未开放手动排序，CLI 与前端一样不更新此字段。
+                sort_order: None,
+                icon: updates.get("icon").map(|v| v.as_str().map(str::to_string)),
+            };
+            encode(service::update_collection_data(db, id, data).await?)
+        }
+        Request::CollectionDelete { id } => {
+            collection(db, id).await?;
+            Ok(json!({"deleted": service::delete_collection_data(db, id).await?}))
+        }
+        Request::CollectionSetGames { id, game_ids } => {
+            category(db, id).await?;
+            validate_game_ids(db, &game_ids, true).await?;
+            service::update_category_games_data(db, game_ids, id).await?;
+            Ok(json!({"collection_id": id}))
+        }
+        Request::CollectionReorder { id, game_ids } => {
+            category(db, id).await?;
+            // 仓储在事务内验证完整成员集合，不能把筛选子集当成全部顺序。
+            service::reorder_category_games_data(db, game_ids, id).await?;
+            Ok(json!({"collection_id": id}))
+        }
     }
 }
 
@@ -102,10 +204,8 @@ fn collection_name(name: &str) -> Result<(), String> {
 
 async fn collection(db: &DatabaseConnection, id: i32) -> Result<collections::Model, String> {
     positive_id(id)?;
-    collections::Entity::find_by_id(id)
-        .one(db)
-        .await
-        .map_err(|e| format!("查询合集失败: {e}"))?
+    service::get_collection_data(db, id)
+        .await?
         .ok_or_else(|| "合集不存在".into())
 }
 
@@ -122,8 +222,17 @@ async fn validate_members(
     game_ids: &[i32],
 ) -> Result<(), String> {
     category(db, id).await?;
-    if game_ids.is_empty() || game_ids.len() > 100 {
-        return Err("每次操作需要提供 1 至 100 个游戏 ID".into());
+    validate_game_ids(db, game_ids, false).await
+}
+
+async fn validate_game_ids(
+    db: &DatabaseConnection,
+    game_ids: &[i32],
+    allow_empty: bool,
+) -> Result<(), String> {
+    let maximum = if allow_empty { 10000 } else { 100 };
+    if (!allow_empty && game_ids.is_empty()) || game_ids.len() > maximum {
+        return Err(format!("游戏 ID 列表数量无效，最多允许 {maximum} 项"));
     }
     for game_id in game_ids {
         positive_id(*game_id)?;
@@ -134,7 +243,57 @@ async fn validate_members(
     Ok(())
 }
 
-/// 对外只接受字段补丁，不允许借通用 DTO 清空其它个人资料或修改来源快照。
+fn parse_game(value: Value) -> Result<InsertGameData, String> {
+    let mut object = value
+        .as_object()
+        .cloned()
+        .ok_or("新增游戏必须是 JSON 对象")?;
+    for key in object.keys() {
+        if !matches!(
+            key.as_str(),
+            "id_type"
+                | "date"
+                | "localpath"
+                | "executable"
+                | "launch_type"
+                | "steam_launch_id"
+                | "savepath"
+                | "autosave"
+                | "maxbackups"
+                | "clear"
+                | "le_launch"
+                | "magpie"
+                | "custom_data"
+                | "sources"
+        ) {
+            return Err(format!("不支持的新增字段: {key}"));
+        }
+    }
+    object.entry("id_type").or_insert(json!("custom"));
+    object.entry("clear").or_insert(json!(1));
+    let mut validation = object.clone();
+    if validation.get("custom_data").is_some_and(Value::is_null) {
+        validation.remove("custom_data");
+    }
+    if let Some(sources) = validation.remove("sources") {
+        validation.insert("upsert_sources".into(), sources);
+    }
+    parse_updates(Value::Object(validation))?;
+    let game: InsertGameData = serde_json::from_value(Value::Object(object))
+        .map_err(|e| format!("新增游戏格式无效: {e}"))?;
+    if game
+        .custom_data
+        .as_ref()
+        .and_then(|c| c.name.as_ref())
+        .is_none_or(|n| n.trim().is_empty())
+        && game.sources.is_empty()
+    {
+        return Err("新增游戏需要自定义名称或来源元数据".into());
+    }
+    Ok(game)
+}
+
+/// 保留字段补丁语义，复用通用 DTO 和 service 处理来源、封面与运行配置。
 fn parse_updates(value: Value) -> Result<(UpdateGameData, Option<Map<String, Value>>), String> {
     let mut object = value
         .as_object()
@@ -146,7 +305,23 @@ fn parse_updates(value: Value) -> Result<(UpdateGameData, Option<Map<String, Val
     for key in object.keys() {
         if !matches!(
             key.as_str(),
-            "custom_data" | "clear" | "localpath" | "executable"
+            "custom_data"
+                | "clear"
+                | "localpath"
+                | "executable"
+                | "custom_cover_path"
+                | "id_type"
+                | "date"
+                | "launch_type"
+                | "steam_launch_id"
+                | "savepath"
+                | "autosave"
+                | "maxbackups"
+                | "le_launch"
+                | "magpie"
+                | "refresh_source_covers"
+                | "upsert_sources"
+                | "remove_sources"
         ) {
             return Err(format!("不支持修改字段: {key}"));
         }
@@ -157,7 +332,16 @@ fn parse_updates(value: Value) -> Result<(UpdateGameData, Option<Map<String, Val
     {
         return Err("游玩状态必须是 1 至 5 或 null".into());
     }
-    for field in ["localpath", "executable"] {
+    for field in [
+        "localpath",
+        "executable",
+        "savepath",
+        "steam_launch_id",
+        "custom_cover_path",
+        "id_type",
+        "date",
+        "launch_type",
+    ] {
         if let Some(value) = object.get(field) {
             validate_text(value, field, 4096)?;
         }
@@ -175,7 +359,22 @@ fn parse_updates(value: Value) -> Result<(UpdateGameData, Option<Map<String, Val
             for (key, value) in &patch {
                 match key.as_str() {
                     "name" | "developer" => validate_text(value, key, 1000)?,
-                    "summary" => validate_text(value, key, 16000)?,
+                    "summary" | "user_review" => validate_text(value, key, 16000)?,
+                    "nsfw" if value.is_null() || value.is_boolean() => {}
+                    "user_rating"
+                        if value.is_null()
+                            || value
+                                .as_f64()
+                                .is_some_and(|rating| (0.0..=10.0).contains(&rating)) => {}
+                    "cover_source" => {
+                        validate_text(value, key, 30)?;
+                        if !value.is_null() {
+                            serde_json::from_value::<crate::entity::custom_data::SourceType>(
+                                value.clone(),
+                            )
+                            .map_err(|_| "封面来源无效".to_string())?;
+                        }
+                    }
                     "aliases" | "tags" => {
                         if !value.is_null() {
                             let values = value
@@ -198,8 +397,32 @@ fn parse_updates(value: Value) -> Result<(UpdateGameData, Option<Map<String, Val
             Ok(patch)
         })
         .transpose()?;
-    let updates = serde_json::from_value(Value::Object(object))
+    let updates: UpdateGameData = serde_json::from_value(Value::Object(object))
         .map_err(|e| format!("更新字段格式无效: {e}"))?;
+    // 来源快照由调用方提供；错误的展示字段类型会让 GUI 全库索引构建失败。
+    for source in updates.upsert_sources.iter().flatten() {
+        let Some(data) = &source.data else { continue };
+        let fields = data.as_object().ok_or("来源元数据必须是 JSON 对象")?;
+        for (field, value) in fields {
+            if value.is_null() {
+                continue;
+            }
+            let valid = match field.as_str() {
+                "image" | "name" | "name_cn" | "summary" | "developer" | "date" => {
+                    value.is_string()
+                }
+                "tags" | "aliases" | "all_titles" => value
+                    .as_array()
+                    .is_some_and(|values| values.iter().all(Value::is_string)),
+                "rank" | "score" | "average_hours" => value.is_number(),
+                "nsfw" => value.is_boolean(),
+                _ => true,
+            };
+            if !valid {
+                return Err(format!("来源 {} 的字段 {field} 类型无效", source.source));
+            }
+        }
+    }
     Ok((updates, patch))
 }
 
@@ -214,115 +437,4 @@ fn validate_text(value: &Value, field: &str, max: usize) -> Result<(), String> {
         return Err(format!("{field} 过长或包含无效字符"));
     }
     Ok(())
-}
-
-#[derive(Default)]
-struct CatalogGame {
-    status: Option<i32>,
-    custom_name: Option<String>,
-    names: Vec<(usize, u8, String)>,
-    aliases: Vec<String>,
-}
-
-async fn list_games(
-    db: &DatabaseConnection,
-    query: Option<String>,
-    limit: u32,
-    offset: u32,
-) -> Result<Value, String> {
-    if !(1..=100).contains(&limit) || offset > 1_000_000 {
-        return Err("limit 必须是 1 至 100，offset 不能超过 1000000".into());
-    }
-    let query = query.unwrap_or_default().trim().to_lowercase();
-    if query.chars().count() > 256 {
-        return Err("搜索词不能超过 256 字符".into());
-    }
-    // 只加载检索投影，避免简介、路径和来源完整快照进入全库列表。
-    let rows = db
-        .query_all_raw(Statement::from_string(
-            db.get_database_backend(),
-            r#"
-        SELECT g.id, g.clear, json_extract(g.custom_data, '$.name') AS custom_name,
-            json_extract(g.custom_data, '$.aliases') AS custom_aliases, s.source,
-            json_extract(s.data, '$.name') AS source_name,
-            json_extract(s.data, '$.name_cn') AS source_name_cn,
-            json_extract(s.data, '$.aliases') AS source_aliases
-        FROM games g LEFT JOIN game_sources s ON s.game_id = g.id
-        ORDER BY g.id ASC, s.source ASC
-    "#,
-        ))
-        .await
-        .map_err(|e| format!("查询游戏目录失败: {e}"))?;
-    let mut games: BTreeMap<i32, CatalogGame> = BTreeMap::new();
-    for row in rows {
-        let id: i32 = row.try_get("", "id").map_err(|e| e.to_string())?;
-        let game = games.entry(id).or_default();
-        game.status = row.try_get("", "clear").map_err(|e| e.to_string())?;
-        game.custom_name = row
-            .try_get::<Option<String>>("", "custom_name")
-            .map_err(|e| e.to_string())?
-            .filter(|name| !name.trim().is_empty());
-        for field in ["custom_aliases", "source_aliases"] {
-            if let Some(raw) = row
-                .try_get::<Option<String>>("", field)
-                .map_err(|e| e.to_string())?
-                && let Ok(Value::Array(values)) = serde_json::from_str::<Value>(&raw)
-            {
-                game.aliases.extend(
-                    values
-                        .into_iter()
-                        .filter_map(|v| v.as_str().map(str::to_string)),
-                );
-            }
-        }
-        let source = row
-            .try_get::<Option<String>>("", "source")
-            .map_err(|e| e.to_string())?;
-        if let Some(source) = source {
-            let priority = GamesRepository::MIXED_BASIC_SOURCE_PRIORITY
-                .iter()
-                .position(|s| *s == source)
-                .unwrap_or(usize::MAX);
-            for field in ["source_name_cn", "source_name"] {
-                if let Some(name) = row
-                    .try_get::<Option<String>>("", field)
-                    .map_err(|e| e.to_string())?
-                    .filter(|name| !name.trim().is_empty())
-                {
-                    game.names
-                        .push((priority, u8::from(field == "source_name"), name));
-                }
-            }
-        }
-    }
-    let mut matches = Vec::new();
-    for (id, mut game) in games {
-        game.names.sort_by_key(|entry| (entry.1, entry.0));
-        let names = game
-            .custom_name
-            .iter()
-            .chain(game.names.iter().map(|v| &v.2));
-        if !query.is_empty()
-            && !names
-                .chain(game.aliases.iter())
-                .any(|v| v.to_lowercase().contains(&query))
-        {
-            continue;
-        }
-        let name = game
-            .custom_name
-            .or_else(|| game.names.first().map(|v| v.2.clone()));
-        matches.push(json!({"id": id, "name": name, "clear": game.status}));
-    }
-    let total = matches.len();
-    let items = matches
-        .into_iter()
-        .skip(offset as usize)
-        .take(limit as usize)
-        .collect::<Vec<_>>();
-    let next = offset as usize + items.len();
-    Ok(
-        json!({"items": items, "total": total, "limit": limit, "offset": offset,
-        "next_offset": if next < total { Some(next) } else { None }}),
-    )
 }

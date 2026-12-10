@@ -6,6 +6,7 @@
 import type {
 	CollectionBackendSortField,
 	CollectionCategory,
+	CollectionDetails,
 	CollectionGroup,
 	CollectionGroupWithCount,
 } from "@/types/collection";
@@ -13,6 +14,10 @@ import { BaseService } from "./base";
 import type { SortOrder } from "./types";
 
 class CollectionService extends BaseService {
+	async getCollection(id: number): Promise<CollectionDetails | null> {
+		return this.invoke<CollectionDetails | null>("get_collection", { id });
+	}
+
 	/**
 	 * 创建合集
 	 */

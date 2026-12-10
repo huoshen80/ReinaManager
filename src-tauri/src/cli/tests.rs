@@ -24,7 +24,11 @@ async fn profile_patch_preserves_unprovided_personal_fields_and_sources() {
                 nsfw: Some(true),
                 ..Default::default()
             }),
-            vec![],
+            vec![UpsertGameSourceData {
+                source: "bgm".into(),
+                external_id: Some("1".into()),
+                data: Some(json!({"name":"来源名称"})),
+            }],
         ),
     )
     .await
@@ -46,17 +50,26 @@ async fn profile_patch_preserves_unprovided_personal_fields_and_sources() {
     assert_eq!(result["custom_data"]["user_review"], "个人评价");
     assert_eq!(result["custom_data"]["nsfw"], true);
     assert_eq!(result["clear"], 3);
+    assert_eq!(
+        result["sources"],
+        serde_json::to_value(&game.sources).unwrap()
+    );
     let cleared = execute(
         &db,
         Request::GameUpdate {
             id: game.id,
-            updates: json!({"custom_data": {"name": null}}),
+            updates: json!({"custom_data": {"name": null, "user_rating":9.0, "nsfw":false}}),
         },
     )
     .await
     .unwrap();
     assert!(cleared["custom_data"]["name"].is_null());
     assert_eq!(cleared["custom_data"]["aliases"], json!(["别名"]));
+    assert_eq!(cleared["custom_data"]["tags"], json!(["保留标签"]));
+    assert_eq!(cleared["custom_data"]["user_review"], "个人评价");
+    assert_eq!(cleared["custom_data"]["user_rating"], 9.0);
+    assert_eq!(cleared["custom_data"]["nsfw"], false);
+    assert_eq!(cleared["sources"], result["sources"]);
     assert_eq!(cleared["clear"], 3);
 }
 
@@ -69,9 +82,9 @@ async fn rejected_updates_do_not_write_any_fields() {
     for updates in [
         json!({}),
         json!({"custom_data": null}),
-        json!({"custom_data": {"name":"不应保存", "user_rating": 9}}),
+        json!({"custom_data": {"name":"不应保存", "user_rating": 11}}),
         json!({"clear": 6, "custom_data": {"name":"不应保存"}}),
-        json!({"upsert_sources": []}),
+        json!({"sources": []}),
         json!({"custom_data": {"aliases": [42]}}),
         json!({"executable": "../wrong.exe"}),
     ] {
@@ -119,6 +132,7 @@ async fn catalog_search_is_unicode_aware_stable_and_excludes_private_details() {
     let page = execute(
         &db,
         Request::GamesList {
+            options: Default::default(),
             query: Some("äster".into()),
             limit: 1,
             offset: 0,
@@ -135,6 +149,7 @@ async fn catalog_search_is_unicode_aware_stable_and_excludes_private_details() {
     let next = execute(
         &db,
         Request::GamesList {
+            options: Default::default(),
             query: Some("ÄSTER".into()),
             limit: 1,
             offset: 1,
@@ -147,6 +162,7 @@ async fn catalog_search_is_unicode_aware_stable_and_excludes_private_details() {
     let aliases = execute(
         &db,
         Request::GamesList {
+            options: Default::default(),
             query: Some("夢の別名".into()),
             limit: 20,
             offset: 0,
@@ -156,13 +172,28 @@ async fn catalog_search_is_unicode_aware_stable_and_excludes_private_details() {
     .unwrap();
     assert_eq!(aliases["total"], 1);
     assert!(!page.to_string().contains("SECRET"));
+    let all = execute(
+        &db,
+        Request::GamesList {
+            options: Default::default(),
+            query: Some("äster".into()),
+            limit: 0,
+            offset: 0,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(all["items"].as_array().unwrap().len(), 2);
+    assert_eq!(all["items"][1]["id"], second.id);
+    assert!(all["next_offset"].is_null());
     assert!(
         execute(
             &db,
             Request::GamesList {
+                options: Default::default(),
                 query: None,
                 limit: 0,
-                offset: 0
+                offset: 1
             }
         )
         .await
@@ -297,8 +328,15 @@ async fn collection_operations_validate_groups_and_preserve_other_memberships() 
             .unwrap(),
         json!([game.id])
     );
-    let roots = execute(&db, Request::CollectionsList { parent_id: None })
-        .await
-        .unwrap();
+    let roots = execute(
+        &db,
+        Request::CollectionsList {
+            parent_id: None,
+            sort: None,
+            order: None,
+        },
+    )
+    .await
+    .unwrap();
     assert_eq!(roots[0]["game_count"], 1);
 }

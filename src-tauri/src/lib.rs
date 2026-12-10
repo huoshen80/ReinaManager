@@ -187,6 +187,7 @@ pub fn run() {
             create_collection,
             find_root_collections,
             get_root_collections_with_count,
+            get_collection,
             update_collection,
             delete_collection,
             remove_games_from_collection,

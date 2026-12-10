@@ -82,6 +82,16 @@ async fn transport_authenticates_before_writing_and_reports_committed_data() {
         matches!(call(port,"secret",Request::GameGet{id:game.id}).await, Response::Ok {data} if data["custom_data"]["name"] == "CLI 新名称")
     );
     assert_eq!(changes.load(Ordering::SeqCst), 1);
+    let created = call(
+        port,
+        "secret",
+        Request::GameCreate {
+            game: json!({"custom_data":{"name":"新游戏"}}),
+        },
+    )
+    .await;
+    assert!(matches!(created, Response::Ok {data} if data["custom_data"]["name"] == "新游戏"));
+    assert_eq!(changes.load(Ordering::SeqCst), 2);
     // 超大帧和浏览器 HTTP 请求必须在反序列化与业务执行之前被丢弃。
     for size in [MAX_REQUEST_BYTES as u32 + 1, u32::from_be_bytes(*b"POST")] {
         let mut stream = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
