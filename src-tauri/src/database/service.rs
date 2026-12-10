@@ -24,7 +24,14 @@ pub async fn insert_game(
     db: State<'_, DatabaseConnection>,
     game: InsertGameData,
 ) -> Result<FullGameData, String> {
-    GamesRepository::insert(&db, game)
+    insert_game_data(&db, game).await
+}
+
+pub(crate) async fn insert_game_data(
+    db: &DatabaseConnection,
+    game: InsertGameData,
+) -> Result<FullGameData, String> {
+    GamesRepository::insert(db, game)
         .await
         .map_err(|e| format!("插入游戏数据失败: {}", e))
 }
@@ -34,7 +41,14 @@ pub async fn insert_games_batch(
     db: State<'_, DatabaseConnection>,
     games: Vec<InsertGameData>,
 ) -> Result<BatchOperationResult, String> {
-    Ok(GamesRepository::insert_batch(&db, games).await)
+    insert_games_data(&db, games).await
+}
+
+pub(crate) async fn insert_games_data(
+    db: &DatabaseConnection,
+    games: Vec<InsertGameData>,
+) -> Result<BatchOperationResult, String> {
+    Ok(GamesRepository::insert_batch(db, games).await)
 }
 
 /// 根据 ID 查询游戏数据
@@ -82,8 +96,27 @@ pub async fn find_game_ids(
     language: Option<String>,
     name_preferences: Option<NameDisplayPreferences>,
 ) -> Result<Vec<i32>, String> {
-    GamesRepository::find_ids_with_name_preferences(
+    find_game_ids_data(
         &db,
+        game_type,
+        sort_option,
+        sort_order,
+        language,
+        name_preferences,
+    )
+    .await
+}
+
+pub(crate) async fn find_game_ids_data(
+    db: &DatabaseConnection,
+    game_type: GameType,
+    sort_option: SortOption,
+    sort_order: SortOrder,
+    language: Option<String>,
+    name_preferences: Option<NameDisplayPreferences>,
+) -> Result<Vec<i32>, String> {
+    GamesRepository::find_ids_with_name_preferences(
+        db,
         game_type,
         sort_option,
         sort_order,
@@ -244,21 +277,28 @@ pub async fn delete_games_batch(
     db: State<'_, DatabaseConnection>,
     ids: Vec<i32>,
 ) -> Result<u64, String> {
+    delete_games_data(&db, ids).await
+}
+
+pub(crate) async fn delete_games_data(
+    db: &DatabaseConnection,
+    ids: Vec<i32>,
+) -> Result<u64, String> {
     let _backup_guard = crate::backup::common::acquire_database_backup_operation_lock().await;
     let mut previous_files = Vec::new();
     for id in &ids {
         previous_files.push((
             *id,
-            crate::game::cover::assets::game_asset_paths(&db, *id as u32, None).await?,
+            crate::game::cover::assets::game_asset_paths(db, *id as u32, None).await?,
         ));
     }
-    let rows_affected = GamesRepository::delete_many(&db, ids.clone())
+    let rows_affected = GamesRepository::delete_many(db, ids.clone())
         .await
         .map(|result| result.rows_affected)
         .map_err(|e| format!("批量删除游戏失败: {}", e))?;
     let requested_count = ids.len();
     for (id, files) in previous_files {
-        crate::game::cover::assets::clean_replaced_files(&db, id as u32, files).await;
+        crate::game::cover::assets::clean_replaced_files(db, id as u32, files).await;
     }
 
     for game_id in ids {
@@ -558,6 +598,23 @@ pub(crate) async fn get_root_collection_data(
         .map_err(|e| format!("获取根分组列表失败: {}", e))
 }
 
+#[tauri::command]
+pub async fn get_collection(
+    db: State<'_, DatabaseConnection>,
+    id: i32,
+) -> Result<Option<crate::entity::collections::Model>, String> {
+    get_collection_data(&db, id).await
+}
+
+pub(crate) async fn get_collection_data(
+    db: &DatabaseConnection,
+    id: i32,
+) -> Result<Option<crate::entity::collections::Model>, String> {
+    CollectionsRepository::find_by_id(db, id)
+        .await
+        .map_err(|e| format!("查询合集失败: {e}"))
+}
+
 /// 更新合集
 #[tauri::command]
 pub async fn update_collection(
@@ -595,7 +652,14 @@ pub(crate) async fn update_collection_data(
 /// 删除合集
 #[tauri::command]
 pub async fn delete_collection(db: State<'_, DatabaseConnection>, id: i32) -> Result<u64, String> {
-    CollectionsRepository::delete(&db, id)
+    delete_collection_data(&db, id).await
+}
+
+pub(crate) async fn delete_collection_data(
+    db: &DatabaseConnection,
+    id: i32,
+) -> Result<u64, String> {
+    CollectionsRepository::delete(db, id)
         .await
         .map(|result| result.rows_affected)
         .map_err(|e| format!("删除合集失败: {}", e))
@@ -646,7 +710,14 @@ pub async fn get_game_collection_ids(
     db: State<'_, DatabaseConnection>,
     game_id: i32,
 ) -> Result<Vec<i32>, String> {
-    CollectionsRepository::get_game_collection_ids(&db, game_id)
+    get_game_collection_ids_data(&db, game_id).await
+}
+
+pub(crate) async fn get_game_collection_ids_data(
+    db: &DatabaseConnection,
+    game_id: i32,
+) -> Result<Vec<i32>, String> {
+    CollectionsRepository::get_game_collection_ids(db, game_id)
         .await
         .map_err(|e| format!("获取游戏所在合集失败: {}", e))
 }
@@ -678,7 +749,15 @@ pub async fn set_game_collections(
     game_id: i32,
     collection_ids: Vec<i32>,
 ) -> Result<(), String> {
-    CollectionsRepository::set_game_collections(&db, game_id, collection_ids)
+    set_game_collections_data(&db, game_id, collection_ids).await
+}
+
+pub(crate) async fn set_game_collections_data(
+    db: &DatabaseConnection,
+    game_id: i32,
+    collection_ids: Vec<i32>,
+) -> Result<(), String> {
+    CollectionsRepository::set_game_collections(db, game_id, collection_ids)
         .await
         .map_err(|e| format!("设置游戏合集失败: {}", e))
 }
@@ -690,7 +769,15 @@ pub async fn update_category_games(
     game_ids: Vec<i32>,
     collection_id: i32,
 ) -> Result<(), String> {
-    CollectionsRepository::update_category_games(&db, game_ids, collection_id)
+    update_category_games_data(&db, game_ids, collection_id).await
+}
+
+pub(crate) async fn update_category_games_data(
+    db: &DatabaseConnection,
+    game_ids: Vec<i32>,
+    collection_id: i32,
+) -> Result<(), String> {
+    CollectionsRepository::update_category_games(db, game_ids, collection_id)
         .await
         .map_err(|e| format!("批量更新分类游戏失败: {}", e))
 }
@@ -702,7 +789,15 @@ pub async fn reorder_category_games(
     ordered_game_ids: Vec<i32>,
     collection_id: i32,
 ) -> Result<(), String> {
-    CollectionsRepository::reorder_category_games(&db, ordered_game_ids, collection_id)
+    reorder_category_games_data(&db, ordered_game_ids, collection_id).await
+}
+
+pub(crate) async fn reorder_category_games_data(
+    db: &DatabaseConnection,
+    ordered_game_ids: Vec<i32>,
+    collection_id: i32,
+) -> Result<(), String> {
+    CollectionsRepository::reorder_category_games(db, ordered_game_ids, collection_id)
         .await
         .map_err(|e| format!("调整分类游戏顺序失败: {}", e))
 }
