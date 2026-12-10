@@ -5,6 +5,8 @@
 	"type": "module",
 	"scripts": {
 		"dev": "vite",
+		"dev:headless": "tauri dev -- -- --headless",
+		"dev:cli": "cargo run --manifest-path src-tauri/Cargo.toml -p reinacli -- --dev",
 		"build": "tsc -b && vite build",
 		"build:cli": "node scripts/build-cli.mjs",
 		"preview": "vite preview",

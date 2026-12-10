@@ -4,27 +4,85 @@ use crate::{
 };
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
-/// 每次调用独立连接，写操作不会自动重试，避免回包丢失后重复应用。
-pub fn send_request(request: Request) -> Result<Response, String> {
-    let file = std::fs::File::open(endpoint_path()?).map_err(|_| {
-        "找不到运行中的 ReinaManager，请先启动主程序；开发版需使用 --dev".to_string()
-    })?;
+fn connect() -> Result<(TcpStream, Endpoint), String> {
+    let file = std::fs::File::open(endpoint_path()?).map_err(|e| e.to_string())?;
     let endpoint: Endpoint = serde_json::from_reader(file.take(4096))
         .map_err(|_| "CLI 连接信息无效，请重启 ReinaManager".to_string())?;
     if endpoint.version != PROTOCOL_VERSION || endpoint.port == 0 || endpoint.token.len() != 64 {
-        return Err(
-            "CLI 协议版本不匹配或连接信息无效，请使用同一安装包中的主程序和 reinacli".into(),
-        );
+        return Err("CLI 协议版本不匹配或连接信息无效，请使用配套客户端".into());
     }
-    let mut stream = TcpStream::connect_timeout(
+    let stream = TcpStream::connect_timeout(
         &SocketAddr::from((Ipv4Addr::LOCALHOST, endpoint.port)),
-        Duration::from_secs(3),
+        Duration::from_millis(500),
     )
-    .map_err(|_| {
-        "无法连接 ReinaManager，请确认主程序已经启动且未进入数据库恢复或退出流程".to_string()
-    })?;
+    .map_err(|e| e.to_string())?;
+    Ok((stream, endpoint))
+}
+
+fn connect_or_start() -> Result<(TcpStream, Endpoint), String> {
+    if let Ok(connection) = connect() {
+        return Ok(connection);
+    }
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    let parent = executable.parent().ok_or("无法确定客户端所在目录")?;
+    let main = parent.join(if cfg!(windows) {
+        "ReinaManager.exe"
+    } else {
+        "ReinaManager"
+    });
+    if !main.is_file() {
+        return Err("找不到同目录的 ReinaManager 主程序，请保留配套文件或先手动启动主程序".into());
+    }
+    let mut command = Command::new(main);
+    command
+        .arg("--headless")
+        .arg(if reina_path::runtime_environment().is_development() {
+            "--cli-dev"
+        } else {
+            "--cli-production"
+        })
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW：后台唤醒不弹出控制台。
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("启动 ReinaManager 后台失败: {e}"))?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Ok(connection) = connect() {
+            // 后台是常驻进程，回收句柄由独立线程负责，不阻塞本次命令。
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            return Ok(connection);
+        }
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())?
+            && !status.success()
+        {
+            return Err(format!(
+                "ReinaManager 后台启动失败（{status}），请检查配套版本、--dev 选项和主程序日志"
+            ));
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(
+                "等待 ReinaManager 后台就绪超时，请检查主程序日志；后台可能仍在迁移数据".into(),
+            );
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// 每次调用独立连接，写操作不会自动重试，避免回包丢失后重复应用。
+pub fn send_request(request: Request) -> Result<Response, String> {
+    let (mut stream, endpoint) = connect_or_start()?;
     let timeout = Some(Duration::from_secs(30));
     stream
         .set_read_timeout(timeout)

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 #[command(
     name = "reinacli",
     version,
-    about = "ReinaManager 本地命令行客户端（主程序需要保持运行，结果以 JSON 输出）"
+    about = "ReinaManager 本地命令行客户端（按需启动无窗口后台，结果以 JSON 输出）"
 )]
 pub struct Arguments {
     /// 连接开发版，默认连接正式版（含便携版）。
