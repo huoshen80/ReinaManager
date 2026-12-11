@@ -37,8 +37,9 @@ try {
 		process.env.TAURI_ENV_TARGET_TRIPLE ||
 		process.env.CARGO_BUILD_TARGET ||
 		run("rustc", ["--print", "host-tuple"]).trim();
-	const debug =
-		process.argv.includes("--debug") || process.env.TAURI_ENV_DEBUG === "true";
+	// 打包时的调试优化配置独立于 Tauri 开发实例使用的数据目录。
+	const development = process.argv.includes("--debug");
+	const debug = development || process.env.TAURI_ENV_DEBUG === "true";
 	const output = run("cargo", [
 		"build",
 		"--locked",
@@ -47,6 +48,7 @@ try {
 		"--target",
 		target,
 		...(debug ? [] : ["--release"]),
+		...(development ? ["--features", "dev-client"] : []),
 		"--message-format=json-render-diagnostics",
 	]);
 	// 使用 Cargo 报告的产物路径，兼容自定义 target-dir 和交叉编译。

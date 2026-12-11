@@ -68,7 +68,7 @@ fn connect_or_start() -> Result<(TcpStream, Endpoint), String> {
             && !status.success()
         {
             return Err(format!(
-                "ReinaManager 后台启动失败（{status}），请检查配套版本、--dev 选项和主程序日志"
+                "ReinaManager 后台启动失败（{status}），请检查配套版本和主程序日志"
             ));
         }
         if std::time::Instant::now() >= deadline {

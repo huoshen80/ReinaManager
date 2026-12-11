@@ -1,7 +1,22 @@
-use clap::{Parser, Subcommand};
+use clap::{ArgGroup, CommandFactory, FromArgMatches, Parser, Subcommand};
 use reinacli::{GameListOptions, MAX_REQUEST_BYTES, MetadataOperation, Request};
+use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::io::Read;
 use std::path::PathBuf;
+
+const SEARCH_SOURCES: [&str; 8] = [
+    "mixed",
+    "bgm",
+    "vndb",
+    "hikarinagi",
+    "ymgal",
+    "kun",
+    "dlsite",
+    "erogamescape",
+];
+const DEFAULT_SOURCE: &str = "mixed";
+const DEFAULT_SEARCH_LIMIT: u32 = 10;
 
 #[derive(Parser)]
 #[command(
@@ -10,9 +25,6 @@ use std::path::PathBuf;
     about = "ReinaManager 本地命令行客户端（按需启动无窗口后台，支持 --json）"
 )]
 pub struct Arguments {
-    /// 连接开发版，默认连接正式版（含便携版）。
-    #[arg(long, global = true)]
-    pub dev: bool,
     /// 以 JSON 输出结果和错误，适合脚本和 Agent。
     #[arg(long, global = true)]
     pub json: bool,
@@ -24,6 +36,27 @@ pub struct Arguments {
 enum Command {
     /// 检查主程序连接和协议版本。
     Ping,
+    /// 只读搜索在线候选，或按来源 ID 预览可匹配的作品详情。
+    #[command(
+        group(ArgGroup::new("lookup").args(["query", "external_id"]).required(true)),
+        after_long_help = "示例\n  reinacli search \"<作品名称>\" --source vndb\n  reinacli search --source vndb --id <来源作品ID> --json"
+    )]
+    Search {
+        /// 作品名称或关键词。
+        #[arg(value_name = "NAME")]
+        query: Option<String>,
+        /// 数据源。按名称搜索默认使用应用设置中的 Mixed。
+        #[arg(long, value_parser = SEARCH_SOURCES)]
+        source: Option<String>,
+        /// 来源作品 ID，需同时指定单一来源。
+        #[arg(long = "id", value_name = "EXTERNAL_ID", requires = "source")]
+        external_id: Option<String>,
+        /// 名称搜索时每个来源的最大候选数，默认 10。
+        #[arg(long, conflicts_with = "external_id", value_parser = clap::value_parser!(u32).range(1..=20))]
+        limit: Option<u32>,
+    },
+    /// 输出面向 Agent 的英文使用指南，无需连接主程序。
+    Guide,
     /// 搜索、预览和匹配远端游戏元数据。
     Metadata {
         #[command(subcommand)]
@@ -45,27 +78,33 @@ enum Command {
 enum Metadata {
     /// 按名称搜索候选，默认查询设置中启用的 Mixed 来源。
     Search {
+        /// 作品名称或关键词。
         query: String,
         /// 数据源：mixed、bgm、vndb、hikarinagi、ymgal、kun、dlsite、erogamescape。
-        #[arg(long, default_value = "mixed")]
+        #[arg(long, default_value = DEFAULT_SOURCE)]
         source: String,
         /// 每个来源的最大候选数。
-        #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u32).range(1..=20))]
+        #[arg(long, default_value_t = DEFAULT_SEARCH_LIMIT, value_parser = clap::value_parser!(u32).range(1..=20))]
         limit: u32,
     },
     /// 按明确的来源作品 ID 预览元数据。
     Get {
+        /// 单一在线数据源。
         #[arg(long)]
         source: String,
+        /// 来源作品 ID。
         #[arg(long = "id")]
         external_id: String,
     },
     /// 将明确选定的来源作品写入本地游戏，并将该来源用于显示。
     Match {
+        /// 本地库中已有的游戏 ID。
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         game_id: i32,
+        /// 单一在线数据源。
         #[arg(long)]
         source: String,
+        /// 来源作品 ID，可先用 search --id 预览。
         #[arg(long = "id")]
         external_id: String,
     },
@@ -75,6 +114,7 @@ enum Metadata {
 enum Games {
     /// 按名称或别名查询，支持筛选排序，默认按游戏 ID 升序分页。
     List {
+        /// 本地游戏名称或别名。
         #[arg(long)]
         query: Option<String>,
         /// 每页数量，0 表示全部；默认 20，分页时最多 100。
@@ -91,8 +131,10 @@ enum Games {
         /// 可重复传入；多个标签必须全部满足（AND）。
         #[arg(long, action = clap::ArgAction::Append)]
         tag: Vec<String>,
+        /// 按分类 ID 限定结果。
         #[arg(long, value_parser = clap::value_parser!(i32).range(1..), conflicts_with = "group")]
         collection: Option<i32>,
+        /// 按根分组 ID 限定结果。
         #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
         group: Option<i32>,
         #[arg(long = "type", value_parser = ["all", "local", "online", "iscustom"])]
@@ -107,11 +149,13 @@ enum Games {
     },
     /// 从 JSON 对象新增游戏，不执行在线元数据识别。
     Create {
+        /// 包含单个游戏对象的 UTF-8 JSON 文件。
         #[arg(long)]
         file: PathBuf,
     },
     /// 从 JSON 数组批量新增，逐项返回成功与失败结果。
     Import {
+        /// 包含游戏对象数组的 UTF-8 JSON 文件。
         #[arg(long)]
         file: PathBuf,
     },
@@ -139,8 +183,10 @@ enum Games {
     },
     /// 应用游戏更新 JSON；custom_data 按字段合并，未提供字段保留。
     Update {
+        /// 本地游戏 ID。
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
+        /// 包含待修改字段的 UTF-8 JSON 文件。
         #[arg(long)]
         file: PathBuf,
     },
@@ -155,8 +201,10 @@ enum Collections {
     },
     /// 更新 name、parent_id、icon；使用 JSON 字段补丁。
     Update {
+        /// 分组或分类 ID。
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
+        /// 包含待修改字段的 UTF-8 JSON 文件。
         #[arg(long)]
         file: PathBuf,
     },
@@ -229,9 +277,59 @@ enum Collections {
 }
 
 impl Arguments {
-    pub fn request(self) -> Result<Request, String> {
-        Ok(match self.command {
+    pub fn parse_cli(raw: impl IntoIterator<Item = OsString>) -> Result<Self, clap::Error> {
+        let command = Self::command();
+        let mut inventory = String::from("子命令一览");
+        for group in command
+            .get_subcommands()
+            .filter(|command| command.has_subcommands())
+        {
+            let names = group
+                .get_subcommands()
+                .map(clap::Command::get_name)
+                .collect::<Vec<_>>();
+            write!(inventory, "\n  {}  {}", group.get_name(), names.join(", "))
+                .expect("字符串写入不会失败");
+        }
+        let mut command = command.after_help(inventory);
+        let parsed = Self::from_arg_matches_mut(&mut command.try_get_matches_from_mut(raw)?)?;
+        if let Command::Search {
+            source: Some(source),
+            external_id: Some(_),
+            ..
+        } = &parsed.command
+            && source == DEFAULT_SOURCE
+        {
+            return Err(command.error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "按 ID 预览时需要指定单一来源",
+            ));
+        }
+        Ok(parsed)
+    }
+
+    pub fn request(self) -> Result<Option<Request>, String> {
+        let request = match self.command {
             Command::Ping => Request::Ping,
+            Command::Guide => return Ok(None),
+            Command::Search {
+                query,
+                source,
+                external_id,
+                limit,
+            } => Request::Metadata {
+                operation: match external_id {
+                    Some(external_id) => MetadataOperation::Get {
+                        source: source.expect("按 ID 预览要求指定来源"),
+                        external_id,
+                    },
+                    None => MetadataOperation::Search {
+                        query: query.expect("名称搜索要求关键词"),
+                        source: source.unwrap_or_else(|| DEFAULT_SOURCE.into()),
+                        limit: limit.unwrap_or(DEFAULT_SEARCH_LIMIT),
+                    },
+                },
+            },
             Command::Metadata { command } => Request::Metadata {
                 operation: match command {
                     Metadata::Search {
@@ -356,7 +454,8 @@ impl Arguments {
                 Collections::Add { id, game_ids } => Request::CollectionAdd { id, game_ids },
                 Collections::Remove { id, game_ids } => Request::CollectionRemove { id, game_ids },
             },
-        })
+        };
+        Ok(Some(request))
     }
 }
 
@@ -375,6 +474,98 @@ fn read_json(path: PathBuf) -> Result<serde_json::Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::error::ErrorKind;
+
+    fn parse(args: &[&str]) -> Result<Arguments, clap::Error> {
+        Arguments::parse_cli(
+            std::iter::once("reinacli")
+                .chain(args.iter().copied())
+                .map(OsString::from),
+        )
+    }
+
+    #[test]
+    fn standalone_search_uses_only_read_only_metadata_operations() {
+        let name = parse(&["search", "CLANNAD"])
+            .unwrap()
+            .request()
+            .unwrap()
+            .unwrap();
+        assert!(!name.is_mutation());
+        assert!(
+            matches!(name, Request::Metadata { operation: MetadataOperation::Search { query, source, limit: 10 } } if query == "CLANNAD" && source == "mixed")
+        );
+        let id = parse(&["search", "--source", "vndb", "--id", "v4"])
+            .unwrap()
+            .request()
+            .unwrap()
+            .unwrap();
+        assert!(!id.is_mutation());
+        assert!(
+            matches!(id, Request::Metadata { operation: MetadataOperation::Get { source, external_id } } if source == "vndb" && external_id == "v4")
+        );
+        for invalid in [
+            &["search"][..],
+            &["search", "--id", "v4"],
+            &["search", "--source", "mixed", "--id", "v4"],
+            &["search", "--source", "vndb", "--id", "v4", "CLANNAD"],
+            &["search", "--source", "vndb", "--id", "v4", "--limit", "3"],
+        ] {
+            assert!(parse(invalid).is_err(), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn help_catalog_covers_every_supported_command_and_subcommand() {
+        let root = parse(&["help"]).err().unwrap();
+        assert_eq!(root.kind(), ErrorKind::DisplayHelp);
+        let root = root.to_string();
+        assert!(!root.contains("--dev"));
+        let (_, inventory) = root.split_once("子命令一览").unwrap();
+        for group in Arguments::command().get_subcommands() {
+            let group_name = group.get_name();
+            assert!(root.contains(group_name));
+            let help = parse(&["help", group_name]).err().unwrap();
+            assert_eq!(help.kind(), ErrorKind::DisplayHelp);
+            for leaf in group.get_subcommands() {
+                let name = leaf.get_name();
+                let catalog = inventory
+                    .lines()
+                    .find(|line| line.trim_start().starts_with(&format!("{group_name}  ")))
+                    .unwrap();
+                assert!(
+                    catalog
+                        .split(|c: char| c == ',' || c.is_ascii_whitespace())
+                        .any(|part| part == name)
+                );
+                for args in [["help", group_name, name], [group_name, name, "--help"]] {
+                    let help = parse(&args).err().unwrap();
+                    assert_eq!(help.kind(), ErrorKind::DisplayHelp);
+                    assert!(
+                        help.to_string()
+                            .contains(&format!("reinacli {group_name} {name}"))
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            parse(&["help", "help"]).err().unwrap().kind(),
+            ErrorKind::DisplayHelp
+        );
+        assert!(parse(&["guide"]).unwrap().request().unwrap().is_none());
+    }
+
+    #[test]
+    fn runtime_environment_is_not_a_cli_option() {
+        assert_eq!(
+            parse(&["--dev", "ping"]).err().unwrap().kind(),
+            ErrorKind::UnknownArgument
+        );
+        assert_eq!(
+            parse(&["ping", "--dev"]).err().unwrap().kind(),
+            ErrorKind::UnknownArgument
+        );
+    }
 
     #[test]
     fn existing_filters_and_empty_membership_commands_map_to_explicit_requests() {
@@ -397,6 +588,7 @@ mod tests {
         ])
         .unwrap()
         .request()
+        .unwrap()
         .unwrap();
         let Request::GamesList { options, .. } = filters else {
             panic!("应为游戏列表请求")
@@ -405,14 +597,14 @@ mod tests {
         assert_eq!(options.tags, vec!["剧情", "悬疑"]);
         assert_eq!(options.collection_id, Some(9));
         assert!(
-            matches!(Arguments::try_parse_from(["reinacli", "collections", "set-games", "9"]).unwrap().request().unwrap(), Request::CollectionSetGames { game_ids, .. } if game_ids.is_empty())
+            matches!(Arguments::try_parse_from(["reinacli", "collections", "set-games", "9"]).unwrap().request().unwrap().unwrap(), Request::CollectionSetGames { game_ids, .. } if game_ids.is_empty())
         );
         assert!(
-            matches!(Arguments::try_parse_from(["reinacli", "games", "set-collections", "7"]).unwrap().request().unwrap(), Request::GameSetCollections { collection_ids, .. } if collection_ids.is_empty())
+            matches!(Arguments::try_parse_from(["reinacli", "games", "set-collections", "7"]).unwrap().request().unwrap().unwrap(), Request::GameSetCollections { collection_ids, .. } if collection_ids.is_empty())
         );
         assert!(Arguments::try_parse_from(["reinacli", "games", "delete"]).is_err());
         assert!(
-            matches!(Arguments::try_parse_from(["reinacli", "collections", "list", "--sort", "game_count"]).unwrap().request().unwrap(), Request::CollectionsList { sort: Some(_), order: Some(order), .. } if order == "asc")
+            matches!(Arguments::try_parse_from(["reinacli", "collections", "list", "--sort", "game_count"]).unwrap().request().unwrap().unwrap(), Request::CollectionsList { sort: Some(_), order: Some(order), .. } if order == "asc")
         );
     }
 
@@ -422,7 +614,11 @@ mod tests {
             vec!["reinacli", "games", "list", "--all"],
             vec!["reinacli", "games", "list", "--limit", "0"],
         ] {
-            let request = Arguments::try_parse_from(args).unwrap().request().unwrap();
+            let request = Arguments::try_parse_from(args)
+                .unwrap()
+                .request()
+                .unwrap()
+                .unwrap();
             assert!(matches!(
                 request,
                 Request::GamesList {
@@ -448,6 +644,7 @@ mod tests {
             Arguments::try_parse_from(["reinacli", "games", "list"])
                 .unwrap()
                 .request()
+                .unwrap()
                 .unwrap(),
             Request::GamesList { limit: 20, .. }
         ));
@@ -462,7 +659,7 @@ mod tests {
             let arguments = Arguments::try_parse_from(args).unwrap();
             assert!(arguments.json);
             assert!(matches!(
-                arguments.request().unwrap(),
+                arguments.request().unwrap().unwrap(),
                 Request::GameGet { id: 7 }
             ));
         }

@@ -1,6 +1,15 @@
 use reinacli::{MetadataOperation, Request, Response};
 use serde_json::Value;
 
+pub fn guide(json: bool) -> String {
+    let guide = include_str!("guide.md").trim_end();
+    if json {
+        serde_json::json!({ "guide": guide }).to_string()
+    } else {
+        guide.into()
+    }
+}
+
 pub fn error(json: bool, code: &str, message: &str) -> String {
     if json {
         serde_json::to_string(&Response::error(code, message)).expect("错误可序列化")
@@ -244,6 +253,15 @@ fn text(value: &Value) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn agent_guide_has_the_same_content_in_text_and_json() {
+        let text = guide(false);
+        let machine: Value = serde_json::from_str(&guide(true)).unwrap();
+        assert_eq!(machine["guide"], text);
+        assert!(text.contains("reinacli search --source vndb --id <external-id> --json"));
+        assert!(text.contains("reinacli metadata match <game-id>"));
+    }
 
     #[test]
     fn unmarked_games_have_no_status_and_all_results_have_no_paging_footer() {

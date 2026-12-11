@@ -4,7 +4,7 @@
 
 ## 后台与界面启动
 
-`ReinaManager --headless` 启动后可处理数据库和在线元数据命令。搜索、详情与匹配使用和桌面端相同的 Rust 来源实现，后台全程无需创建 WebView。
+`ReinaManager --headless` 启动后可处理数据库和在线元数据命令。CLI 命令全程无需创建 WebView，搜索、详情与匹配使用和桌面端相同的 Rust 来源实现。`help`、`--help` 和 `guide` 在客户端本地执行。
 
 后台常驻后，用户正常打开 ReinaManager 时，单实例机制会让原进程创建并显示主窗口，复用已有数据库连接；再次执行 CLI 或启动 `--headless` 不会弹出界面。需要结束后台时，可以正常打开界面后使用应用退出功能。
 
@@ -15,7 +15,9 @@
 Windows 安装版与便携版的 `reinacli.exe` 位于主程序同级。可以使用绝对路径调用，或自行将所在目录加入 PATH。便携版应保留与主程序配套的客户端，不单独移动 EXE。
 
 ```powershell
-.\reinacli.exe --help
+.\reinacli.exe help
+.\reinacli.exe help games update
+.\reinacli.exe guide
 .\reinacli.exe ping
 .\reinacli.exe games list --query "游戏名" --limit 20
 .\reinacli.exe games list --json
@@ -44,15 +46,15 @@ reinacli games list --nsfw false --all --json
 ## 搜索和匹配在线元数据
 
 ```text
-reinacli metadata search "CLANNAD" --source vndb --limit 5
-reinacli metadata search "CLANNAD" --json
-reinacli metadata get --source vndb --id v4 --json
+reinacli search "CLANNAD" --source vndb --limit 5
+reinacli search "CLANNAD" --json
+reinacli search --source vndb --id v4 --json
 reinacli metadata match 123 --source vndb --id v4
 ```
 
 名称搜索默认使用应用设置中启用的 Mixed 来源，按来源返回候选及其作品 ID。指定单一来源时即使关键词为数字也按名称搜索。Mixed 查询有部分失败时会返回已取得的候选及失败来源。来源名称沿用应用的元数据来源键，账号与代理设置也沿用应用配置。
 
-`metadata get` 按来源作品 ID 预览详情。`metadata match` 的位置参数是本地游戏 ID，`--id` 是候选作品 ID。匹配时将明确选定的来源写入游戏并用于显示，保留其他来源、自定义字段和本地路径。
+顶层 `search` 按名称返回候选，带 `--source` 和 `--id` 时预览指定作品详情。两个入口分别复用 `metadata search` 和 `metadata get`，都走只读查询。`metadata match` 的位置参数是本地游戏 ID，`--id` 是候选作品 ID。匹配成功后将选定的来源写入游戏并用于显示，保留其他来源、自定义字段和本地路径；失败时返回错误。
 
 来源选择、剧透等级、语言与代理使用桌面端上次保存的设置。首次使用时采用应用默认值。后台仍由 ReinaManager 的 Tauri 进程托管，运行环境要求与该进程一致。
 
@@ -121,6 +123,8 @@ reinacli collections delete 9
 
 ## Agent 和脚本
 
+- `reinacli help` 列出完整命令树。`reinacli help <命令> [子命令]` 和各级命令的 `--help` 显示具体用法。
+- `reinacli guide` 输出面向 Agent 的英文指南，介绍查询、预览、写入和回读流程。`reinacli guide --json` 将同一份指南放在 `guide` 字段中。
 - Agent 和脚本应显式传入 `--json`；默认展示内容不作为解析契约。既有 JSON 调用需要补充此参数。
 - 成功结果写入 stdout，退出码为 `0`；`--json` 保留完整业务数据结构。
 - 执行、连接或文件输入失败时，错误写入 stderr，退出码为 `1`；`--json` 返回包含 `status`、`code` 和 `message` 的错误对象。
@@ -144,18 +148,18 @@ pnpm dev:cli games list --json
 
 验证同一后台启用 GUI 时，执行 `Start-Process .\src-tauri\target\debug\ReinaManager.exe`，Vite 已由第一个终端提供。结束后在第一个终端按 Ctrl+C 停止开发会话。
 
-CLI 默认连接正式版，含便携版。开发版使用单独的连接信息，必须显式添加 `--dev`，不会回退连接正式版。自动启动时会核对主程序构建环境，防止错配文件打开另一份数据库；客户端旁边没有主程序时，需先构建并启动对应主程序。
+发行客户端连接正式版，含便携版。`pnpm dev:cli` 和 Tauri 开发钩子构建的客户端连接独立的开发实例。自动启动时会核对主程序构建环境，防止错配文件打开另一份数据库；客户端旁边没有主程序时，需先构建并启动对应主程序。
 
 修改后端后需让 Tauri dev 完成重新编译并重启后台，才能使用新增命令；单独的 `dev:cli` 只编译客户端，不更新或替换已运行的主程序。
 
 ```text
-cargo run --manifest-path src-tauri/Cargo.toml -p reinacli -- --dev ping
+cargo run --manifest-path src-tauri/Cargo.toml -p reinacli --features dev-client -- ping
 pnpm build:cli --debug
 pnpm tauri dev
 pnpm tauri build
 ```
 
-`pnpm build:cli` 构建发行客户端；`--debug` 构建开发客户端。构建模式只改变优化配置，连接哪个应用仍由运行参数 `--dev` 决定。
+`pnpm build:cli` 准备发行客户端。`pnpm build:cli --debug` 为本地调试准备连接开发实例的客户端。Tauri 的调试打包仍生成连接正式版的客户端。
 
 Tauri 开发和发行钩子会先构建客户端，再将其作为 external binary 随应用打包；Windows 便携包也包含客户端。单独用 Cargo 检查或构建主程序前，需要先运行 `pnpm build:cli --debug`，为当前目标准备该文件。交叉构建由 Tauri 传递目标和构建模式，脚本位于 [`scripts/build-cli.mjs`](../scripts/build-cli.mjs)。
 
