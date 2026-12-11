@@ -159,6 +159,17 @@ pub fn get_client() -> Client {
         .clone()
 }
 
+pub(crate) fn metadata_client(proxy: Option<&str>) -> Result<(Client, String), String> {
+    let guard = http_client()
+        .read()
+        .unwrap_or_else(|error| error.into_inner());
+    let Some(proxy) = proxy.map(str::trim).filter(|url| *url != guard.proxy_url) else {
+        return Ok((guard.client.clone(), guard.proxy_url.clone()));
+    };
+    drop(guard);
+    build_client(proxy, true, true).map(|client| (client, proxy.to_owned()))
+}
+
 pub fn get_transfer_client() -> Client {
     http_client()
         .read()
@@ -169,18 +180,14 @@ pub fn get_transfer_client() -> Client {
 
 /// 检查当前是否存在生效的代理配置（显式代理或系统代理）。
 pub fn has_effective_proxy() -> bool {
-    let guard = http_client().read().unwrap_or_else(|e| e.into_inner());
-    if !guard.proxy_url.is_empty() {
-        return true;
-    }
+    let configured = !http_client()
+        .read()
+        .unwrap_or_else(|error| error.into_inner())
+        .proxy_url
+        .is_empty();
     #[cfg(target_os = "windows")]
-    {
-        super::windows::is_system_proxy_enabled()
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        false
-    }
+    let configured = configured || super::windows::is_system_proxy_enabled();
+    configured
 }
 
 /// 获取 Windows 系统代理启用状态（供前端查询）。

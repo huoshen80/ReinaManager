@@ -2,6 +2,7 @@ mod catalog;
 mod dispatch;
 #[cfg(test)]
 mod management_tests;
+mod metadata;
 pub(crate) mod server;
 #[cfg(test)]
 mod tests;

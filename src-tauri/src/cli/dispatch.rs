@@ -8,6 +8,7 @@ use crate::entity::collections;
 
 pub(super) async fn execute(db: &DatabaseConnection, request: Request) -> Result<Value, String> {
     match request {
+        Request::Metadata { .. } => Err("在线元数据请求需要元数据后台".into()),
         Request::Ping => {
             Ok(json!({"application": "ReinaManager", "version": env!("CARGO_PKG_VERSION")}))
         }

@@ -1,10 +1,14 @@
 import type { GameMetadataDraft, SourceType } from "@/types";
 import { AppError } from "@/utils/errors";
-import type { NetworkRequestContext } from "./api/http";
 import { isDeprecatedSource } from "./constants";
 import type { SourceCandidate, SourceDisplayFields } from "./sourceCandidate";
 
 export type SourceIdMap = Partial<Record<SourceType, string>>;
+
+export interface NetworkRequestContext {
+	proxyUrl?: string;
+	signal?: AbortSignal;
+}
 
 export interface MetadataAuthTokens {
 	bgmToken?: string;

@@ -42,9 +42,7 @@ export const ymgalAdapter: MetadataSourceAdapter<YmgalData> = {
 	async searchByName(name, ctx) {
 		const games = await fetchYmByName(
 			name,
-			1,
 			ctx.limit ?? DEFAULT_METADATA_SEARCH_LIMIT,
-			false,
 			ctx,
 		);
 		return games.map(toYmgalCandidate);

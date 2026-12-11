@@ -5,6 +5,7 @@ mod entity;
 mod game;
 mod install;
 mod lifecycle;
+mod metadata;
 mod oauth;
 mod utils;
 
@@ -50,6 +51,15 @@ fn restart_app(app: tauri::AppHandle) {
     app.request_restart();
 }
 
+#[tauri::command]
+fn exit_app(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("只能通过主窗口退出应用".into());
+    }
+    app.exit(0);
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut context = tauri::generate_context!();
@@ -64,6 +74,7 @@ pub fn run() {
     let builder =
         register_image_proxy_protocol(register_game_cover_protocol(tauri::Builder::default()))
             .manage(restart_environment)
+            .manage(metadata::commands::Lookups::default())
             // 单实例插件必须最先注册，第二实例传入的深链接才能稳定转交给主实例。
             .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
                 if !lifecycle::is_headless(args) {
@@ -98,10 +109,12 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             cli::server::get_cli_revision,
+            metadata::commands::metadata_lookup,
+            metadata::commands::metadata_cancel_lookup,
+            metadata::commands::metadata_save_preferences,
             check_app_update,
             inspect_update_installation,
             // 工具类 commands
@@ -183,6 +196,7 @@ pub fn run() {
             set_reina_log_level,
             get_reina_log_level,
             restart_app,
+            exit_app,
             // 合集相关 commands
             create_collection,
             find_root_collections,

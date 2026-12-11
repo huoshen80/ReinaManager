@@ -83,12 +83,17 @@ fn connect_or_start() -> Result<(TcpStream, Endpoint), String> {
 /// 每次调用独立连接，写操作不会自动重试，避免回包丢失后重复应用。
 pub fn send_request(request: Request) -> Result<Response, String> {
     let (mut stream, endpoint) = connect_or_start()?;
-    let timeout = Some(Duration::from_secs(30));
+    // 元数据匹配须先完成在线查询，再等待库内更新回包。
+    let read_timeout = if matches!(request, Request::Metadata { .. }) {
+        150
+    } else {
+        30
+    };
     stream
-        .set_read_timeout(timeout)
+        .set_read_timeout(Some(Duration::from_secs(read_timeout)))
         .map_err(|e| e.to_string())?;
     stream
-        .set_write_timeout(timeout)
+        .set_write_timeout(Some(Duration::from_secs(30)))
         .map_err(|e| e.to_string())?;
     let bytes = serde_json::to_vec(&Envelope {
         version: PROTOCOL_VERSION,

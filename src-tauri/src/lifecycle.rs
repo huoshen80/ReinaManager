@@ -76,6 +76,7 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let headless = is_headless(std::env::args_os());
     let silent_startup = headless || read_silent_startup(app);
     setup_logging(app)?;
+    crate::metadata::commands::initialize_proxy(app.handle());
 
     // 日志插件初始化后再注册协议，确保注册失败信息能够写入日志。
     setup_install_protocol(app);

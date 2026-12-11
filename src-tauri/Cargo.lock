@@ -7,20 +7,24 @@ name = "ReinaManager"
 version = "0.35.0"
 dependencies = [
  "arboard",
+ "async-trait",
  "base64 0.23.1",
  "blake3",
  "chrono",
  "dotenvy",
  "getrandom 0.4.3",
+ "httpdate",
  "image",
  "log",
  "migration",
  "nix 0.32.0",
  "parking_lot 0.13.0",
  "pinyin",
+ "regex",
  "reina-download",
  "reina-path",
  "reinacli",
+ "scraper",
  "sea-orm",
  "serde",
  "serde_json",
@@ -42,6 +46,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
  "tokio",
+ "unicode-normalization",
  "ureq",
  "url",
  "uuid",
@@ -1544,6 +1549,12 @@ name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
+name = "ego-tree"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7bd50d24b1b75aa817bb0339cb9f2e0e664bdfab1e160a69a0fda9145b77fab2"
 
 [[package]]
 name = "either"
@@ -4802,6 +4813,19 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "scraper"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6844b5f49a5579f12ba4f89d9f7eec6d71889e4aa0bc7181821040ce66f08fff"
+dependencies = [
+ "cssparser",
+ "ego-tree",
+ "html5ever",
+ "precomputed-hash",
+ "selectors",
+]
 
 [[package]]
 name = "sea-bae"

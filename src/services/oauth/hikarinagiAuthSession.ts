@@ -1,5 +1,5 @@
 import { fetchHikarinagiCurrentUserProfile } from "@/metadata/api/hikarinagi";
-import type { NetworkRequestContext } from "@/metadata/api/http";
+import type { NetworkRequestContext } from "@/metadata/sourceAdapter";
 import { settingsService } from "@/services/invoke";
 import type { HikarinagiAuth } from "@/types";
 import { fetchOAuthProfile, withOAuthSession } from "./oauthSession";

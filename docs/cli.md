@@ -4,7 +4,7 @@
 
 ## 后台与界面启动
 
-`ReinaManager --headless` 只初始化后端业务与 CLI 服务，不创建 WebView 或加载 React。它与隐藏窗口的静默启动不同；前端承担的元数据匹配、托盘和自动备份调度不会在此模式运行。
+`ReinaManager --headless` 启动后可处理数据库和在线元数据命令。搜索、详情与匹配使用和桌面端相同的 Rust 来源实现，后台全程无需创建 WebView。
 
 后台常驻后，用户正常打开 ReinaManager 时，单实例机制会让原进程创建并显示主窗口，复用已有数据库连接；再次执行 CLI 或启动 `--headless` 不会弹出界面。需要结束后台时，可以正常打开界面后使用应用退出功能。
 
@@ -40,6 +40,21 @@ reinacli games list --nsfw false --all --json
 ```
 
 状态名称为 `wish`、`played`、`playing`、`on-hold`、`dropped`。分类和根分组分别用 `--collection`、`--group` 指定，不混用。游戏类型及普通排序字段沿用游戏库能力，完整选项见 `games list --help`；`manual` 只适用于指定分类。查询排序不修改已保存顺序，CLI 不读取前端界面的当前筛选状态或名称展示偏好。
+
+## 搜索和匹配在线元数据
+
+```text
+reinacli metadata search "CLANNAD" --source vndb --limit 5
+reinacli metadata search "CLANNAD" --json
+reinacli metadata get --source vndb --id v4 --json
+reinacli metadata match 123 --source vndb --id v4
+```
+
+名称搜索默认使用应用设置中启用的 Mixed 来源，按来源返回候选及其作品 ID。指定单一来源时即使关键词为数字也按名称搜索。Mixed 查询有部分失败时会返回已取得的候选及失败来源。来源名称沿用应用的元数据来源键，账号与代理设置也沿用应用配置。
+
+`metadata get` 按来源作品 ID 预览详情。`metadata match` 的位置参数是本地游戏 ID，`--id` 是候选作品 ID。匹配时将明确选定的来源写入游戏并用于显示，保留其他来源、自定义字段和本地路径。
+
+来源选择、剧透等级、语言与代理使用桌面端上次保存的设置。首次使用时采用应用默认值。后台仍由 ReinaManager 的 Tauri 进程托管，运行环境要求与该进程一致。
 
 ## 修改游戏
 
@@ -113,7 +128,7 @@ reinacli collections delete 9
 - 先查询、核对 ID，再提交局部修改。不要把连接失败当作空游戏库，也不要对结果不明的写操作自动重试。
 - `games get` 包含本地路径等原始游戏资料，处理输出时应遵循用户授权范围。
 
-目前不提供任意 SQL、启动游戏、备份或远端元数据识别命令。
+目前不提供任意 SQL、启动游戏、备份或从本地文件自动识别作品的命令。
 
 ## 开发与构建
 

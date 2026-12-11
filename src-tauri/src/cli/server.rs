@@ -4,9 +4,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use reinacli::{
-    Endpoint, Envelope, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, PROTOCOL_VERSION, Response,
+    Endpoint, Envelope, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, MetadataOperation, PROTOCOL_VERSION,
+    Request, Response,
 };
 use sea_orm::DatabaseConnection;
+use serde_json::{Value, json};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -54,12 +56,29 @@ pub(crate) async fn start(app: AppHandle, db: DatabaseConnection) -> Result<(), 
     publish_endpoint(&path, &endpoint)?;
     let (stop, receiver) = watch::channel(false);
     let task = tauri::async_runtime::spawn(async move {
-        serve(listener, token, db, receiver, &DATABASE_GATE, move || {
-            REVISION.fetch_add(1, Ordering::Release);
-            if let Err(error) = app.emit("cli-data-changed", ()) {
-                log::warn!("CLI 写入成功，但通知界面失败: {error}");
-            }
-        })
+        let metadata_db = db.clone();
+        serve(
+            listener,
+            token,
+            db,
+            receiver,
+            &DATABASE_GATE,
+            |operation| {
+                let app = app.clone();
+                let db = metadata_db.clone();
+                async move {
+                    super::metadata::fetch(&app, &db, operation)
+                        .await
+                        .map_err(|error| error.message)
+                }
+            },
+            || {
+                REVISION.fetch_add(1, Ordering::Release);
+                if let Err(error) = app.emit("cli-data-changed", ()) {
+                    log::warn!("CLI 写入成功，但通知界面失败: {error}");
+                }
+            },
+        )
         .await;
     });
     *runtime = Some(Runtime { stop, task, path });
@@ -142,14 +161,17 @@ async fn write_response(stream: &mut TcpStream, response: Response) -> Result<()
     stream.write_all(&bytes).await.map_err(|e| e.to_string())
 }
 
-pub(super) async fn serve(
+pub(super) async fn serve<F>(
     listener: TcpListener,
     token: String,
     db: DatabaseConnection,
     mut stop: watch::Receiver<bool>,
     gate: &RwLock<()>,
+    fetch_metadata: impl Fn(MetadataOperation) -> F + Send + Sync,
     changed: impl Fn() + Send,
-) {
+) where
+    F: Future<Output = Result<Value, String>> + Send,
+{
     // 串行执行 CLI 请求；数据库与 GUI 仍共用连接和各业务操作锁。
     loop {
         if *stop.borrow() {
@@ -189,29 +211,86 @@ pub(super) async fn serve(
             }
             _ => continue,
         };
-        let mutation = request.is_mutation();
-        let guard = tokio::select! {
+        // 在线查询在取得数据库锁之前完成，停机可以中止尚未进入数据库的请求。
+        let prepared = tokio::select! {
             biased;
             _ = stop.changed() => break,
-            guard = gate.read() => guard,
+            prepared = prepare_request(request, &fetch_metadata) => prepared,
         };
-        let response = match crate::backup::common::ensure_database_backup_available() {
-            Err(error) => Response::error("database_unavailable", error),
-            Ok(()) => match super::dispatch::execute(&db, request).await {
-                Ok(data) => {
-                    if mutation {
-                        changed();
-                    }
-                    Response::Ok { data }
+        let response = match prepared {
+            Err(error) => Response::error("metadata_failed", error),
+            Ok(Prepared::Metadata(data)) => Response::Ok { data },
+            Ok(Prepared::Local(request)) => {
+                let _guard = tokio::select! {
+                    biased;
+                    _ = stop.changed() => break,
+                    guard = gate.read() => guard,
+                };
+                let mutation = request.is_mutation();
+                match crate::backup::common::ensure_database_backup_available() {
+                    Err(error) => Response::error("database_unavailable", error),
+                    Ok(()) => match super::dispatch::execute(&db, request).await {
+                        Ok(data) => {
+                            if mutation {
+                                changed();
+                            }
+                            Response::Ok { data }
+                        }
+                        Err(message) => Response::error("operation_failed", message),
+                    },
                 }
-                Err(message) => Response::error("operation_failed", message),
-            },
+            }
         };
-        drop(guard);
         let _ = tokio::time::timeout(
             Duration::from_secs(3),
             write_response(&mut stream, response),
         )
         .await;
     }
+}
+
+enum Prepared {
+    Local(Request),
+    Metadata(Value),
+}
+
+async fn prepare_request<F>(
+    request: Request,
+    fetch_metadata: impl Fn(MetadataOperation) -> F,
+) -> Result<Prepared, String>
+where
+    F: Future<Output = Result<Value, String>>,
+{
+    let Request::Metadata { operation } = request else {
+        return Ok(Prepared::Local(request));
+    };
+    let MetadataOperation::Match {
+        game_id,
+        source,
+        external_id,
+    } = operation
+    else {
+        return fetch_metadata(operation).await.map(Prepared::Metadata);
+    };
+    if game_id < 1 {
+        return Err("游戏 ID 必须为正整数".into());
+    }
+    let metadata = fetch_metadata(MetadataOperation::Get {
+        source: source.clone(),
+        external_id,
+    })
+    .await?;
+    let record = metadata["sources"]
+        .as_array()
+        .and_then(|records| {
+            records.iter().find(|record| {
+                record["source"].as_str() == Some(source.as_str()) && record["data"].is_object()
+            })
+        })
+        .ok_or("所选来源没有返回完整元数据")?;
+    // 只采用明确选择的来源。其他来源和自定义字段仍由现有局部更新流程保留。
+    Ok(Prepared::Local(Request::GameUpdate {
+        id: game_id,
+        updates: json!({ "id_type": source, "upsert_sources": [record] }),
+    }))
 }

@@ -44,6 +44,9 @@ pub struct GameListOptions {
 #[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Ping,
+    Metadata {
+        operation: MetadataOperation,
+    },
     GamesList {
         query: Option<String>,
         limit: u32,
@@ -120,11 +123,32 @@ pub enum Request {
     },
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MetadataOperation {
+    Search {
+        query: String,
+        source: String,
+        limit: u32,
+    },
+    Get {
+        source: String,
+        external_id: String,
+    },
+    Match {
+        game_id: i32,
+        source: String,
+        external_id: String,
+    },
+}
+
 impl Request {
     pub fn is_mutation(&self) -> bool {
         matches!(
             self,
-            Self::GameUpdate { .. }
+            Self::Metadata {
+                operation: MetadataOperation::Match { .. }
+            } | Self::GameUpdate { .. }
                 | Self::GameCreate { .. }
                 | Self::GamesImport { .. }
                 | Self::GamesDelete { .. }

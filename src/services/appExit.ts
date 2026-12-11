@@ -1,5 +1,4 @@
 import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { StateFlags, saveWindowState } from "@tauri-apps/plugin-window-state";
 import i18n from "i18next";
@@ -262,7 +261,7 @@ export const destroyCurrentWindow = async (): Promise<boolean> => {
 	await completeAppTermination(
 		permit,
 		async () => {
-			await getCurrentWindow().destroy();
+			await invoke("exit_app");
 		},
 		{ runExitBackup: true },
 	);

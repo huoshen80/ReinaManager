@@ -3,8 +3,10 @@ use crate::database::repository::games_repository::{
     GamesRepository,
     tests::{insert_data, setup_database},
 };
-use reinacli::{Envelope, MAX_REQUEST_BYTES, PROTOCOL_VERSION, Request, Response};
-use serde_json::json;
+use reinacli::{
+    Envelope, MAX_REQUEST_BYTES, MetadataOperation, PROTOCOL_VERSION, Request, Response,
+};
+use serde_json::{Value, json};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -45,6 +47,16 @@ async fn transport_authenticates_before_writing_and_reports_committed_data() {
     let (stop, receiver) = watch::channel(false);
     let changes = Arc::new(AtomicUsize::new(0));
     let count = changes.clone();
+    let contract: Value =
+        serde_json::from_str(include_str!("../metadata/tests/provider_contract.json")).unwrap();
+    let details: Vec<_> = contract["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|case| case["operation"] == "get" && case["source"] != "vndb")
+        .map(|case| case["expected"].clone())
+        .collect();
+    let responses = details.clone();
     let server_db = db.clone();
     let task = tokio::spawn(async move {
         server::serve(
@@ -53,6 +65,34 @@ async fn transport_authenticates_before_writing_and_reports_committed_data() {
             server_db,
             receiver,
             &RwLock::new(()),
+            move |operation| {
+                let responses = responses.clone();
+                async move {
+                    let MetadataOperation::Get {
+                        source,
+                        external_id,
+                    } = operation
+                    else {
+                        unreachable!();
+                    };
+                    if source == "vndb" {
+                        return Ok(json!({
+                            "sources": [
+                                {"source":"bgm", "external_id":"99", "data":{"name":"关联作品"}},
+                                {"source":"vndb", "external_id":external_id,
+                                 "data": (external_id == "v4").then(|| json!({"name":"CLANNAD"}))}
+                            ]
+                        }));
+                    }
+                    responses
+                        .into_iter()
+                        .find(|draft| {
+                            draft["id_type"] == source
+                                && draft["sources"][0]["external_id"] == external_id
+                        })
+                        .ok_or_else(|| format!("缺少 {source} {external_id} 详情样本"))
+                }
+            },
             move || {
                 count.fetch_add(1, Ordering::SeqCst);
             },
@@ -92,6 +132,64 @@ async fn transport_authenticates_before_writing_and_reports_committed_data() {
     .await;
     assert!(matches!(created, Response::Ok {data} if data["custom_data"]["name"] == "新游戏"));
     assert_eq!(changes.load(Ordering::SeqCst), 2);
+    let matched = |external_id: &str| Request::Metadata {
+        operation: MetadataOperation::Match {
+            game_id: game.id,
+            source: "vndb".into(),
+            external_id: external_id.into(),
+        },
+    };
+    let result = call(port, "secret", matched("v4")).await;
+    assert!(matches!(result, Response::Ok { data } if
+        data["id_type"] == "vndb" &&
+        data["sources"] == json!([{"source":"vndb","external_id":"v4","data":{"name":"CLANNAD"}}]) &&
+        data["custom_data"]["name"] == "CLI 新名称"
+    ));
+    assert!(matches!(
+        call(port, "secret", matched("v9")).await,
+        Response::Error { code, .. } if code == "metadata_failed"
+    ));
+    assert!(matches!(
+        call(port, "secret", Request::GameGet { id: game.id }).await,
+        Response::Ok { data } if data["sources"][0]["external_id"] == "v4"
+    ));
+    assert_eq!(changes.load(Ordering::SeqCst), 3);
+    // 多源草稿可能带有关联身份。匹配只写入选中的主源，其他来源与本地资料继续保留。
+    for expected in details {
+        let main = &expected["sources"][0];
+        let source = main["source"].as_str().unwrap();
+        let external_id = main["external_id"].as_str().unwrap();
+        let result = call(
+            port,
+            "secret",
+            Request::Metadata {
+                operation: MetadataOperation::Match {
+                    game_id: game.id,
+                    source: source.into(),
+                    external_id: external_id.into(),
+                },
+            },
+        )
+        .await;
+        let Response::Ok { data } = result else {
+            panic!("匹配 {source} 失败")
+        };
+        let records = data["sources"].as_array().unwrap();
+        let selected = records
+            .iter()
+            .find(|record| record["source"] == source)
+            .unwrap();
+        assert_eq!(selected["external_id"], external_id);
+        assert_eq!(selected["data"]["name"], main["data"]["name"]);
+        assert!(
+            records
+                .iter()
+                .any(|record| record["source"] == "vndb" && record["external_id"] == "v4")
+        );
+        assert_eq!(data["id_type"], source);
+        assert_eq!(data["custom_data"]["name"], "CLI 新名称");
+    }
+    assert_eq!(changes.load(Ordering::SeqCst), 9);
     // 超大帧和浏览器 HTTP 请求必须在反序列化与业务执行之前被丢弃。
     for size in [MAX_REQUEST_BYTES as u32 + 1, u32::from_be_bytes(*b"POST")] {
         let mut stream = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
@@ -134,6 +232,7 @@ async fn shutdown_finishes_an_inflight_write_instead_of_cancelling_it() {
             server_db,
             receiver,
             &server_gate,
+            |_| async { unreachable!() },
             || {},
         )
         .await;

@@ -1,5 +1,5 @@
 use clap::{Parser, Subcommand};
-use reinacli::{GameListOptions, MAX_REQUEST_BYTES, Request};
+use reinacli::{GameListOptions, MAX_REQUEST_BYTES, MetadataOperation, Request};
 use std::io::Read;
 use std::path::PathBuf;
 
@@ -24,6 +24,11 @@ pub struct Arguments {
 enum Command {
     /// 检查主程序连接和协议版本。
     Ping,
+    /// 搜索、预览和匹配远端游戏元数据。
+    Metadata {
+        #[command(subcommand)]
+        command: Metadata,
+    },
     /// 查询和修改本地游戏（不执行远端元数据搜索）。
     Games {
         #[command(subcommand)]
@@ -33,6 +38,36 @@ enum Command {
     Collections {
         #[command(subcommand)]
         command: Collections,
+    },
+}
+
+#[derive(Subcommand)]
+enum Metadata {
+    /// 按名称搜索候选，默认查询设置中启用的 Mixed 来源。
+    Search {
+        query: String,
+        /// 数据源：mixed、bgm、vndb、hikarinagi、ymgal、kun、dlsite、erogamescape。
+        #[arg(long, default_value = "mixed")]
+        source: String,
+        /// 每个来源的最大候选数。
+        #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u32).range(1..=20))]
+        limit: u32,
+    },
+    /// 按明确的来源作品 ID 预览元数据。
+    Get {
+        #[arg(long)]
+        source: String,
+        #[arg(long = "id")]
+        external_id: String,
+    },
+    /// 将明确选定的来源作品写入本地游戏，并将该来源用于显示。
+    Match {
+        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
+        game_id: i32,
+        #[arg(long)]
+        source: String,
+        #[arg(long = "id")]
+        external_id: String,
     },
 }
 
@@ -197,6 +232,35 @@ impl Arguments {
     pub fn request(self) -> Result<Request, String> {
         Ok(match self.command {
             Command::Ping => Request::Ping,
+            Command::Metadata { command } => Request::Metadata {
+                operation: match command {
+                    Metadata::Search {
+                        query,
+                        source,
+                        limit,
+                    } => MetadataOperation::Search {
+                        query,
+                        source,
+                        limit,
+                    },
+                    Metadata::Get {
+                        source,
+                        external_id,
+                    } => MetadataOperation::Get {
+                        source,
+                        external_id,
+                    },
+                    Metadata::Match {
+                        game_id,
+                        source,
+                        external_id,
+                    } => MetadataOperation::Match {
+                        game_id,
+                        source,
+                        external_id,
+                    },
+                },
+            },
             Command::Games { command } => match command {
                 Games::List {
                     query,
