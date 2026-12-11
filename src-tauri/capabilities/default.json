@@ -26,47 +26,10 @@
 		"core:window:allow-destroy",
 		"core:window:allow-set-theme",
 		"core:webview:allow-set-webview-zoom",
-		"http:allow-fetch",
-		"http:default",
 		"updater:default",
 		"store:allow-get",
 		"store:allow-set",
 		"store:allow-save",
-		"store:allow-load",
-		{
-			"identifier": "http:default",
-			"allow": [
-				{
-					"url": "https://api.bgm.tv"
-				},
-				{
-		      "url": "https://bgm.tv"
-				},
-				{
-					"url": "https://www.ymgal.games"
-				},
-				{
-					"url": "https://api.vndb.org"
-				},
-				{
-					"url": "https://www.kungal.com"
-				},
-				{
-					"url": "https://api.nextmoe.dev"
-				},
-				{
-					"url": "https://account.nextmoe.com/api/v1/oauth/userinfo"
-				},
-				{
-					"url": "https://www.dlsite.com"
-				},
-				{
-					"url": "https://erogamescape.org"
-				},
-				{
-					"url": "https://api.hikarinagi.org"
-				}
-			]
-		}
+		"store:allow-load"
 	]
 }

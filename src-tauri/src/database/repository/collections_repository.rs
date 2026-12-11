@@ -329,6 +329,13 @@ impl CollectionsRepository {
         collection.insert(db).await
     }
 
+    pub async fn find_by_id(
+        db: &DatabaseConnection,
+        id: i32,
+    ) -> Result<Option<collections::Model>, DbErr> {
+        Collections::find_by_id(id).one(db).await
+    }
+
     /// 获取根合集（parent_id 为 NULL）
     pub async fn find_root_collections(
         db: &DatabaseConnection,

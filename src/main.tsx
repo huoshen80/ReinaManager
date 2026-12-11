@@ -19,9 +19,11 @@ import createCache from "@emotion/cache";
 import { CacheProvider } from "@emotion/react";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { isTauri } from "@tauri-apps/api/core";
+import i18n from "@/providers/i18n";
 import { queryClient } from "@/providers/queryClient";
 import { startAutoBackupScheduler } from "@/services/autoBackupScheduler";
 import { initPathCache } from "@/services/fs/pathCache";
+import { metadataService } from "@/services/invoke/metadataService";
 import { initTray } from "@/services/plugins/trayService";
 import { initializeStores, type StartupPage, useStore } from "./store/appStore";
 
@@ -56,9 +58,38 @@ document.addEventListener("keydown", (e) => {
 	}
 });
 
+function synchronizeMetadataPreferences() {
+	let saved = Promise.resolve();
+	const sync = () => {
+		const state = useStore.getState();
+		const preferences = {
+			mixedSources: [...state.mixedEnabledSources],
+			language: i18n.language,
+			spoilerLevel: state.spoilerLevel,
+			proxyUrl: state.proxyConfig.url,
+		};
+		saved = saved
+			.then(() => metadataService.savePreferences(preferences))
+			.catch((error) => console.error("同步元数据设置失败", error));
+		return saved;
+	};
+	useStore.subscribe((state, previous) => {
+		if (
+			state.mixedEnabledSources !== previous.mixedEnabledSources ||
+			state.spoilerLevel !== previous.spoilerLevel ||
+			state.proxyConfig.url !== previous.proxyConfig.url
+		) {
+			void sync();
+		}
+	});
+	i18n.on("languageChanged", () => void sync());
+	return sync();
+}
+
 // 初始化全局状态后，挂载 React 应用
 initializeStores().then(async () => {
 	if (isTauri()) {
+		await synchronizeMetadataPreferences();
 		startAutoBackupScheduler();
 	}
 

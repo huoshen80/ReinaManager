@@ -1,0 +1,182 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::PathBuf;
+
+pub const PROTOCOL_VERSION: u32 = 1;
+pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
+pub const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+
+/// 连接信息仅保存在当前用户的系统数据目录，便携版也不把令牌放在共享安装目录。
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Endpoint {
+    pub version: u32,
+    pub port: u16,
+    pub token: String,
+}
+
+pub fn endpoint_path() -> Result<PathBuf, String> {
+    Ok(reina_path::get_base_data_dir_for_mode(false)?.join("reinacli.json"))
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Envelope {
+    pub version: u32,
+    pub token: String,
+    pub request: Request,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GameListOptions {
+    pub statuses: Vec<i32>,
+    pub tags: Vec<String>,
+    pub collection_id: Option<i32>,
+    pub group_id: Option<i32>,
+    pub game_type: Option<String>,
+    pub sort: Option<String>,
+    pub order: Option<String>,
+    pub nsfw: Option<bool>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Request {
+    Ping,
+    Metadata {
+        operation: MetadataOperation,
+    },
+    GamesList {
+        query: Option<String>,
+        limit: u32,
+        offset: u32,
+        #[serde(default)]
+        options: GameListOptions,
+    },
+    GameCreate {
+        game: Value,
+    },
+    GamesImport {
+        games: Value,
+    },
+    GamesDelete {
+        ids: Vec<i32>,
+    },
+    GameCollections {
+        id: i32,
+    },
+    GameSetCollections {
+        id: i32,
+        collection_ids: Vec<i32>,
+    },
+    GameGet {
+        id: i32,
+    },
+    GameUpdate {
+        id: i32,
+        updates: Value,
+    },
+    CollectionsList {
+        parent_id: Option<i32>,
+        #[serde(default)]
+        sort: Option<String>,
+        #[serde(default)]
+        order: Option<String>,
+    },
+    CollectionCreate {
+        name: String,
+        parent_id: Option<i32>,
+    },
+    CollectionRename {
+        id: i32,
+        name: String,
+    },
+    CollectionGames {
+        id: i32,
+    },
+    CollectionAdd {
+        id: i32,
+        game_ids: Vec<i32>,
+    },
+    CollectionRemove {
+        id: i32,
+        game_ids: Vec<i32>,
+    },
+    CollectionGet {
+        id: i32,
+    },
+    CollectionUpdate {
+        id: i32,
+        updates: Value,
+    },
+    CollectionDelete {
+        id: i32,
+    },
+    CollectionSetGames {
+        id: i32,
+        game_ids: Vec<i32>,
+    },
+    CollectionReorder {
+        id: i32,
+        game_ids: Vec<i32>,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MetadataOperation {
+    Search {
+        query: String,
+        source: String,
+        limit: u32,
+    },
+    Get {
+        source: String,
+        external_id: String,
+    },
+    Match {
+        game_id: i32,
+        source: String,
+        external_id: String,
+    },
+}
+
+impl Request {
+    pub fn is_mutation(&self) -> bool {
+        matches!(
+            self,
+            Self::Metadata {
+                operation: MetadataOperation::Match { .. }
+            } | Self::GameUpdate { .. }
+                | Self::GameCreate { .. }
+                | Self::GamesImport { .. }
+                | Self::GamesDelete { .. }
+                | Self::GameSetCollections { .. }
+                | Self::CollectionCreate { .. }
+                | Self::CollectionRename { .. }
+                | Self::CollectionAdd { .. }
+                | Self::CollectionRemove { .. }
+                | Self::CollectionUpdate { .. }
+                | Self::CollectionDelete { .. }
+                | Self::CollectionSetGames { .. }
+                | Self::CollectionReorder { .. }
+        )
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum Response {
+    Ok { data: Value },
+    Error { code: String, message: String },
+}
+
+impl Response {
+    pub fn error(code: &str, message: impl Into<String>) -> Self {
+        Self::Error {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+}

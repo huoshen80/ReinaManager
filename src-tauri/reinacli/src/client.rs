@@ -1,0 +1,124 @@
+use crate::{
+    Endpoint, Envelope, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, PROTOCOL_VERSION, Request, Response,
+    endpoint_path,
+};
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+fn connect() -> Result<(TcpStream, Endpoint), String> {
+    let file = std::fs::File::open(endpoint_path()?).map_err(|e| e.to_string())?;
+    let endpoint: Endpoint = serde_json::from_reader(file.take(4096))
+        .map_err(|_| "CLI 连接信息无效，请重启 ReinaManager".to_string())?;
+    if endpoint.version != PROTOCOL_VERSION || endpoint.port == 0 || endpoint.token.len() != 64 {
+        return Err("CLI 协议版本不匹配或连接信息无效，请使用配套客户端".into());
+    }
+    let stream = TcpStream::connect_timeout(
+        &SocketAddr::from((Ipv4Addr::LOCALHOST, endpoint.port)),
+        Duration::from_millis(500),
+    )
+    .map_err(|e| e.to_string())?;
+    Ok((stream, endpoint))
+}
+
+fn connect_or_start() -> Result<(TcpStream, Endpoint), String> {
+    if let Ok(connection) = connect() {
+        return Ok(connection);
+    }
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    let parent = executable.parent().ok_or("无法确定客户端所在目录")?;
+    let main = parent.join(if cfg!(windows) {
+        "ReinaManager.exe"
+    } else {
+        "ReinaManager"
+    });
+    if !main.is_file() {
+        return Err("找不到同目录的 ReinaManager 主程序，请保留配套文件或先手动启动主程序".into());
+    }
+    let mut command = Command::new(main);
+    command
+        .arg("--headless")
+        .arg(if reina_path::runtime_environment().is_development() {
+            "--cli-dev"
+        } else {
+            "--cli-production"
+        })
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW：后台唤醒不弹出控制台。
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("启动 ReinaManager 后台失败: {e}"))?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Ok(connection) = connect() {
+            // 后台是常驻进程，回收句柄由独立线程负责，不阻塞本次命令。
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            return Ok(connection);
+        }
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())?
+            && !status.success()
+        {
+            return Err(format!(
+                "ReinaManager 后台启动失败（{status}），请检查配套版本和主程序日志"
+            ));
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(
+                "等待 ReinaManager 后台就绪超时，请检查主程序日志；后台可能仍在迁移数据".into(),
+            );
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// 每次调用独立连接，写操作不会自动重试，避免回包丢失后重复应用。
+pub fn send_request(request: Request) -> Result<Response, String> {
+    let (mut stream, endpoint) = connect_or_start()?;
+    // 元数据匹配须先完成在线查询，再等待库内更新回包。
+    let read_timeout = if matches!(request, Request::Metadata { .. }) {
+        150
+    } else {
+        30
+    };
+    stream
+        .set_read_timeout(Some(Duration::from_secs(read_timeout)))
+        .map_err(|e| e.to_string())?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(30)))
+        .map_err(|e| e.to_string())?;
+    let bytes = serde_json::to_vec(&Envelope {
+        version: PROTOCOL_VERSION,
+        token: endpoint.token,
+        request,
+    })
+    .map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_REQUEST_BYTES {
+        return Err("请求超过 64 KiB，请缩小修改范围".into());
+    }
+    stream
+        .write_all(&(bytes.len() as u32).to_be_bytes())
+        .and_then(|_| stream.write_all(&bytes))
+        .map_err(|_| "发送请求失败，操作结果未知，请查询当前数据后再决定是否重试".to_string())?;
+    let mut size = [0; 4];
+    stream.read_exact(&mut size).map_err(|_| {
+        "等待结果失败或超时，操作可能已完成，请查询当前数据，勿直接重试写入".to_string()
+    })?;
+    let size = u32::from_be_bytes(size) as usize;
+    if size == 0 || size > MAX_RESPONSE_BYTES {
+        return Err("响应大小无效；写操作结果请通过查询确认".into());
+    }
+    let mut bytes = vec![0; size];
+    stream
+        .read_exact(&mut bytes)
+        .map_err(|_| "读取结果中断，请查询当前数据确认操作结果".to_string())?;
+    serde_json::from_slice(&bytes).map_err(|_| "主程序返回了无效响应，请确认客户端版本一致".into())
+}

@@ -22,6 +22,10 @@ export interface CollectionGroupWithCount extends CollectionGroup {
 	game_count: number;
 }
 
+export interface CollectionDetails extends CollectionGroup {
+	parent_id: number | null;
+}
+
 /**
  * 合集分类（二级容器，带游戏数量）。
  */

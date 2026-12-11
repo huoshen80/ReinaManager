@@ -21,6 +21,50 @@ use crate::utils::{
 const SETTINGS_STORE_PATH: &str = "settings.json";
 const SILENT_STARTUP_STORE_KEY: &str = "silent_startup";
 
+static WINDOW_CREATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static GUI_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn is_headless(args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>) -> bool {
+    args.into_iter().any(|arg| arg.as_ref() == "--headless")
+}
+
+/// 第二实例只表达打开界面的意图，后台唤醒不能打扰已有窗口。
+pub fn activate_gui(app: &AppHandle) {
+    use std::sync::atomic::Ordering;
+    GUI_REQUESTED.store(true, Ordering::SeqCst);
+    if !READY.load(Ordering::SeqCst) {
+        return;
+    }
+    GUI_REQUESTED.store(false, Ordering::SeqCst);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _guard = WINDOW_CREATION.lock().await;
+        // 窗口构建放到工作线程，避免 Windows 事件回调内等待 WebView 导致死锁。
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            if app.try_state::<sea_orm::DatabaseConnection>().is_none() {
+                return Ok(());
+            }
+            if app.get_webview_window("main").is_none() {
+                create_main_window(&app, false)?;
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                window.show()?;
+                window.unminimize()?;
+                window.set_focus()?;
+            }
+            Ok::<_, tauri::Error>(())
+        })
+        .await;
+        if let Err(error) = result
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.map_err(|e| e.to_string()))
+        {
+            log::error!("打开主窗口失败: {error}");
+        }
+    });
+}
+
 #[derive(Default)]
 struct StartupDialogs {
     dialogs: Vec<NativeDialog>,
@@ -29,8 +73,10 @@ struct StartupDialogs {
 
 /// 启动阶段只收集提示，待事件循环就绪后统一展示。
 pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
-    let silent_startup = read_silent_startup(app);
+    let headless = is_headless(std::env::args_os());
+    let silent_startup = headless || read_silent_startup(app);
     setup_logging(app)?;
+    crate::metadata::commands::initialize_proxy(app.handle());
 
     // 日志插件初始化后再注册协议，确保注册失败信息能够写入日志。
     setup_install_protocol(app);
@@ -63,16 +109,18 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         silent_startup,
     ))
     .and_then(|warning| {
-        create_main_window(app, silent_startup).map_err(|error| {
-            log::error!("创建主窗口失败: {error}");
-            NativeDialog::new(
-                "Reina 启动失败",
-                "无法创建主窗口，Reina 无法继续启动。\n错误已记录到日志。",
-                MessageDialogKind::Error,
-            )
-            .details(error)
-            .button_label("退出")
-        })?;
+        if !headless {
+            create_main_window(app.handle(), silent_startup).map_err(|error| {
+                log::error!("创建主窗口失败: {error}");
+                NativeDialog::new(
+                    "Reina 启动失败",
+                    "无法创建主窗口，Reina 无法继续启动。\n错误已记录到日志。",
+                    MessageDialogKind::Error,
+                )
+                .details(error)
+                .button_label("退出")
+            })?;
+        }
         if let Some(warning) = warning {
             startup_dialogs.dialogs.push(warning);
         }
@@ -80,6 +128,9 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     });
 
     if let Err(dialog) = result {
+        if headless {
+            return Err("后台初始化失败，请查看 ReinaManager 日志".into());
+        }
         startup_dialogs.dialogs.push(dialog);
         startup_dialogs.exit_after = true;
     }
@@ -90,7 +141,13 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
 
 pub fn on_event(app: &AppHandle, event: RunEvent) {
     match event {
-        RunEvent::Ready => show_startup_dialogs(app),
+        RunEvent::Ready => {
+            READY.store(true, std::sync::atomic::Ordering::SeqCst);
+            show_startup_dialogs(app);
+            if GUI_REQUESTED.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                activate_gui(app);
+            }
+        }
         RunEvent::Exit => shutdown(app),
         _ => {}
     }
@@ -204,6 +261,18 @@ async fn initialize_database(
         "启动初始化完成: {startup_context} database_migration=completed {file_migration_summary}"
     );
     app.manage(conn.clone());
+    if let Err(error) = crate::cli::start(app.clone(), conn.clone()).await {
+        if is_headless(std::env::args_os()) {
+            log::error!("后台 CLI 服务启动失败: {error}");
+            let _ = db::close_connection(conn).await;
+            return Err(NativeDialog::new(
+                "Reina 启动失败",
+                error,
+                MessageDialogKind::Error,
+            ));
+        }
+        log::warn!("CLI 服务启动失败: {error}");
+    }
 
     match recover_interrupted_tasks(&conn).await {
         Ok(task_ids) => resume_pending_tasks(app, &conn, task_ids),
@@ -212,7 +281,7 @@ async fn initialize_database(
     Ok(warning)
 }
 
-fn create_main_window(app: &App, silent_startup: bool) -> tauri::Result<()> {
+fn create_main_window(app: &AppHandle, silent_startup: bool) -> tauri::Result<()> {
     // 数据库必须就绪；封面迁移失败允许先显示占位图。
     let window =
         tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.build()?;
@@ -266,6 +335,16 @@ fn shutdown(app: &AppHandle) {
 #[cfg(test)]
 mod migration_warning_tests {
     use super::*;
+
+    #[test]
+    fn only_explicit_headless_launch_suppresses_gui_activation() {
+        assert!(is_headless(["ReinaManager.exe", "--headless", "--cli-dev"]));
+        assert!(!is_headless(["ReinaManager.exe", "--startup"]));
+        assert!(!is_headless([
+            "ReinaManager.exe",
+            "reinamanager://install?title=--headless"
+        ]));
+    }
 
     #[test]
     fn only_incomplete_migrations_warn_and_silent_startup_suppresses_dialogs() {

@@ -66,7 +66,7 @@ pub(crate) struct ToolLaunchDefaults {
 impl GamesRepository {
     /// 缺省游戏状态：想玩 / WISH
     const DEFAULT_PLAY_STATUS: i32 = 1;
-    const MIXED_BASIC_SOURCE_PRIORITY: [&str; 7] = [
+    pub(crate) const MIXED_BASIC_SOURCE_PRIORITY: [&str; 7] = [
         "bgm",
         "vndb",
         "hikarinagi",

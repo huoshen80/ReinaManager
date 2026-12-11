@@ -3,7 +3,7 @@ mod retry;
 
 pub use retry::send_with_connect_retry;
 
-pub(crate) use client::format_error_chain;
+pub(crate) use client::{ProxyConfig, format_error_chain, metadata_client};
 
 #[cfg(target_os = "windows")]
 mod windows;
