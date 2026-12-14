@@ -290,8 +290,8 @@ export const handleDroppedPath = async (
 };
 
 /**
- * 从目录名中移除括号内容，提取搜索用的游戏名
- * 例如: "[社团名] 游戏名 (版本)" -> "游戏名"
+ * 从目录名中移除括号内容和版本后缀，提取搜索用的游戏名
+ * 例如: "[社团名] 游戏名 v1.31_ch (汉化)" -> "游戏名"
  */
 export function trimDirnameToSearchName(dirName: string): string {
 	let result = "";
@@ -339,5 +339,10 @@ export function trimDirnameToSearchName(dirName: string): string {
 	}
 
 	const trimmed = result.replace(/\s+/g, " ").trim();
-	return trimmed || dirName.trim();
+	// 与后端 trim_dirname_to_search_name 保持一致，要求多段版本号以保留标题中的 V3 等编号。
+	const title = trimmed.replace(
+		/[ _-]*v(?:er(?:sion)?)?[ ._-]*[0-9]+(?:\.[0-9]+)+(?:[_-](?:ch|chs|cht|cn|zh|en|jp)|[ _-]*(?:(?:简体|繁体)?中文版|汉化版))?$/i,
+		"",
+	);
+	return title || dirName.trim();
 }
