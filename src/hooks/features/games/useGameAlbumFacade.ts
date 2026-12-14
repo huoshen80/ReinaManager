@@ -1,9 +1,18 @@
+import { extname } from "pathe";
 import { useTranslation } from "react-i18next";
 import { useAlbumResources } from "@/hooks/queries/useAlbums";
 import { snackbar } from "@/providers/snackBar";
 import { handleAlbumImageFiles } from "@/services/fs/fileDialog";
 import type { AlbumDeleteResult } from "@/types";
 import { getUserErrorMessage } from "@/utils/errors";
+
+const ALBUM_IMAGE_EXTENSIONS = new Set([
+	".png",
+	".jpg",
+	".jpeg",
+	".webp",
+	".bmp",
+]);
 
 /**
  * 相册业务门面：页面只关心“添加、查看、删除”，文件选择、写入和结果提示在这里组合。
@@ -12,20 +21,7 @@ export function useGameAlbumFacade(gameId: number) {
 	const { t } = useTranslation();
 	const resources = useAlbumResources(gameId);
 
-	const addImages = async () => {
-		let paths: string[];
-		try {
-			paths = await handleAlbumImageFiles();
-		} catch (error) {
-			snackbar.error(
-				t("pages.Detail.Album.selectFailed", "选择图片失败：{{error}}", {
-					error: getUserErrorMessage(error, t),
-				}),
-			);
-			return;
-		}
-		if (paths.length === 0) return;
-
+	const importPaths = async (paths: string[]) => {
 		try {
 			const result = await resources.importMutation.mutateAsync(paths);
 			if (result.failures.length === 0) {
@@ -69,6 +65,50 @@ export function useGameAlbumFacade(gameId: number) {
 				}),
 			);
 		}
+	};
+
+	const addImages = async () => {
+		let paths: string[];
+		try {
+			paths = await handleAlbumImageFiles();
+		} catch (error) {
+			snackbar.error(
+				t("pages.Detail.Album.selectFailed", "选择图片失败：{{error}}", {
+					error: getUserErrorMessage(error, t),
+				}),
+			);
+			return;
+		}
+		if (paths.length === 0) return;
+		await importPaths(paths);
+	};
+
+	const addDroppedImages = async (paths: string[]) => {
+		const imagePaths = paths.filter((path) =>
+			ALBUM_IMAGE_EXTENSIONS.has(extname(path).toLowerCase()),
+		);
+		if (imagePaths.length === 0) {
+			snackbar.error(
+				t(
+					"pages.Detail.Album.dropNoSupportedImages",
+					"请拖入 PNG、JPEG、WebP 或 BMP 图片",
+				),
+			);
+			return;
+		}
+		const ignored = paths.length - imagePaths.length;
+		if (ignored > 0) {
+			snackbar.warning(
+				t(
+					"pages.Detail.Album.dropIgnoredFiles",
+					"已忽略 {{count}} 个不支持的文件",
+					{
+						count: ignored,
+					},
+				),
+			);
+		}
+		await importPaths(imagePaths);
 	};
 
 	const deleteImage = async (
@@ -123,6 +163,7 @@ export function useGameAlbumFacade(gameId: number) {
 	return {
 		...resources,
 		addImages,
+		addDroppedImages,
 		deleteImage,
 		isAdding: resources.importMutation.isPending,
 		isDeleting: resources.deleteMutation.isPending,
