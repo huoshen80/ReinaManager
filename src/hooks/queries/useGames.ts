@@ -17,6 +17,7 @@ import {
 	patchManyGameCaches,
 	removeGamesFromCaches,
 } from "@/hooks/queries/gameCachePatch";
+import { albumKeys } from "@/hooks/queries/useAlbums";
 import { getDisplayPreferences } from "@/metadata/data/displayPreferences";
 import type { GameType, SortOption, SortOrder } from "@/services/invoke";
 import { gameService } from "@/services/invoke";
@@ -231,6 +232,7 @@ function useDeleteGame() {
 			// 乐观更新：立即从缓存中移除已删除的游戏
 			if (canPatchLibrary(queryClient, snapshot))
 				removeGamesFromCaches(queryClient, gameKeys, [gameId]);
+			queryClient.removeQueries({ queryKey: albumKeys.forGame(gameId) });
 			queryClient.invalidateQueries({ queryKey: gameKeys.idLists() });
 			queryClient.invalidateQueries({ queryKey: ["collections"] });
 			queryClient.invalidateQueries({ queryKey: ["stats"] });
@@ -248,6 +250,9 @@ function useDeleteGames() {
 			// 乐观更新：立即从缓存中移除已删除的游戏
 			if (canPatchLibrary(queryClient, snapshot))
 				removeGamesFromCaches(queryClient, gameKeys, gameIds);
+			for (const gameId of gameIds) {
+				queryClient.removeQueries({ queryKey: albumKeys.forGame(gameId) });
+			}
 			queryClient.invalidateQueries({ queryKey: gameKeys.idLists() });
 			queryClient.invalidateQueries({ queryKey: ["collections"] });
 			queryClient.invalidateQueries({ queryKey: ["stats"] });

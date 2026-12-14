@@ -764,6 +764,39 @@
 			"addGameSession": "Add Record",
 			"addGameSessionTitle": "Add Play Record",
 			"addTime": "Added Time",
+			"album": "Album",
+			"Album": {
+				"addImages": "Add images",
+				"closeViewer": "Close image viewer",
+				"confirmDelete": "Delete image",
+				"delete": "Delete",
+				"deleteCleanupWarning": "The image was removed from the album, but a temporary recovery file could not be cleaned up",
+				"deleteFailed": "Failed to delete image: {{error}}",
+				"deleteMessage": "“{{name}}” will be removed from this game album and the local image file will be deleted. This action cannot be undone.",
+				"deleteNamed": "Delete {{name}}",
+				"deleteSuccess": "Image removed from album",
+				"deleteTitle": "Delete this image?",
+				"emptyDescription": "Add game screenshots to keep memorable moments here.",
+				"emptyTitle": "This album is empty",
+				"fileInaccessible": "The image file cannot be accessed, so its record was kept: {{reason}}",
+				"fileMissing": "The image file was already missing. Its album record has been removed",
+				"gridLabel": "Game album thumbnails",
+				"importAllFailed": "The image could not be added. {{file}}: {{reason}}",
+				"importFailed": "Failed to import images: {{error}}",
+				"importing": "Adding…",
+				"importPartial": "Added {{success}} image(s); {{failed}} failed. {{file}}: {{reason}}",
+				"importSuccess_one": "Added {{count}} image",
+				"importSuccess_other": "Added {{count}} images",
+				"loading": "Loading album…",
+				"next": "Next image",
+				"openImage": "View image {{index}}",
+				"previous": "Previous image",
+				"selectFailed": "Failed to select images: {{error}}",
+				"summary_one": "{{count}} screenshot · Stored locally",
+				"summary_other": "{{count}} screenshots · Stored locally",
+				"title": "Game album",
+				"viewerTitle": "View image"
+			},
 			"backup": "Save Data",
 			"Backup": {
 				"alternateRestoreWarning": "The backup name differs from the configured save path. To avoid overwriting the wrong location, it was restored to {{restoredPath}}. The configured path remains {{configuredPath}}; please verify it.",
@@ -1008,16 +1041,13 @@
 		"Settings": {
 			"about": {
 				"blog": "Author's Blog",
-				"checkFailed": "Failed to check for updates: {{error}}",
-				"checking": "Checking...",
-				"checkUpdate": "Check for Updates",
 				"community": "Reina Community",
 				"docs": "Documentation",
 				"feedback": "Report an Issue",
 				"github": "Project Repository",
-				"noUpdate": "You are already on the latest version",
+				"manualUpdate": "Manual album update",
+				"manualUpdateHint": "This private album build will not install official updates. When the original author releases a new version, the maintainer merges the changes and rebuilds it.",
 				"sponsor": "Sponsor",
-				"updateFound": "New version found: {{version}}",
 				"version": "Version"
 			},
 			"autoStart": "Auto Start",
@@ -1093,6 +1123,7 @@
 				"title": "Clean up unused cover files"
 			},
 			"databaseBackup": {
+				"albumsRecoveryPath": "Previous album location: {{path}}",
 				"autoBackupOnExit": "Auto backup on exit",
 				"autoBackupOnExitDescription": "When enabled, the app backs up the database and custom covers before exiting normally.",
 				"autoNever": "Never backed up automatically",
@@ -1369,10 +1400,12 @@
 			"minutes_other": "{{count}} minutes"
 		},
 		"handleDirectory": {
+			"albumImages": "Select album images",
 			"allFiles": "All Files",
 			"executable": "Executable File",
 			"folder": "Folder",
-			"launchFile": "Launch File"
+			"launchFile": "Launch File",
+			"supportedAlbumImages": "Image Files"
 		},
 		"relativetime": {
 			"daysAgo_one": "{{count}} day ago",

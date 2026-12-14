@@ -28,6 +28,7 @@ mod m20260923_000021_tool_integration_defaults;
 mod m20261006_000022_nextmoe_oauth;
 
 mod m20261106_000023_cover_assets;
+mod m20261214_000024_album_images;
 
 pub struct Migrator;
 
@@ -58,6 +59,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20260923_000021_tool_integration_defaults::Migration),
             Box::new(m20261006_000022_nextmoe_oauth::Migration),
             Box::new(m20261106_000023_cover_assets::Migration),
+            Box::new(m20261214_000024_album_images::Migration),
         ]
     }
 }

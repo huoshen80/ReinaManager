@@ -7,6 +7,7 @@ pub mod prelude;
 pub mod custom_data;
 
 // === SeaORM 实体（对应数据库表）===
+pub mod album_image;
 pub mod collections;
 pub mod game_collection_link;
 pub mod game_sessions;

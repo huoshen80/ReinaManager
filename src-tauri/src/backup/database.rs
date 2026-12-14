@@ -1,3 +1,4 @@
+use crate::backup::albums::{scan_and_copy_albums, valid_archive_directory, valid_archive_file};
 use crate::backup::archive::{create_7z_archive, verify_7z_archive};
 use crate::backup::common::{
     BackupResult, acquire_database_backup_operation_lock, ensure_database_backup_available,
@@ -27,6 +28,7 @@ pub struct ImportResult {
     pub warning: Option<String>,
     pub recovery_path: Option<String>,
     pub covers_recovery_path: Option<String>,
+    pub albums_recovery_path: Option<String>,
 }
 
 // ==================== 数据库备份和导入 ====================
@@ -47,7 +49,19 @@ async fn backup_data_file(db: &DatabaseConnection, covers: &Path) -> Result<Back
     let backup_dir = resolve_backup_dir(db).await?;
     let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
     let name = next_backup_filename(&backup_dir, "reina_data_", &timestamp, ".7z")?;
-    backup_data_archive_to(db, &[covers], &backup_dir.join(name), None, false).await
+    let albums = covers
+        .parent()
+        .ok_or_else(|| "无法确定相册备份位置".to_string())?
+        .join("albums");
+    backup_data_archive_with_albums_to(
+        db,
+        &[covers],
+        &[albums.as_path()],
+        &backup_dir.join(name),
+        None,
+        false,
+    )
+    .await
 }
 
 /// 将迁移前数据库快照和所有待迁移自定义封面发布为同一恢复包。
@@ -68,7 +82,16 @@ pub(crate) async fn complete_migration_backup(
             .and_then(|s| s.to_str())
             .ok_or("数据库快照名称无效")?;
         let archive = parent.join(next_backup_filename(parent, stem, "", ".7z")?);
-        backup_data_archive_to(db, &roots, &archive, Some(&snapshot), true).await?;
+        let albums = reina_path::get_base_data_dir()?.join("albums");
+        backup_data_archive_with_albums_to(
+            db,
+            &roots,
+            &[albums.as_path()],
+            &archive,
+            Some(&snapshot),
+            true,
+        )
+        .await?;
         if let Err(error) = fs::remove_file(&snapshot) {
             log::warn!(
                 "完整备份已生成，删除中间数据库快照失败 {}: {error}",
@@ -83,9 +106,29 @@ pub(crate) async fn complete_migration_backup(
     })
 }
 
+#[cfg(test)]
 pub(super) async fn backup_data_archive_to(
     db: &DatabaseConnection,
     covers_dirs: &[&Path],
+    archive_path: &Path,
+    cold_source: Option<&Path>,
+    verify_contents: bool,
+) -> Result<BackupResult, String> {
+    backup_data_archive_with_albums_to(
+        db,
+        covers_dirs,
+        &[],
+        archive_path,
+        cold_source,
+        verify_contents,
+    )
+    .await
+}
+
+pub(super) async fn backup_data_archive_with_albums_to(
+    db: &DatabaseConnection,
+    covers_dirs: &[&Path],
+    albums_dirs: &[&Path],
     archive_path: &Path,
     cold_source: Option<&Path>,
     verify_contents: bool,
@@ -110,6 +153,16 @@ pub(super) async fn backup_data_archive_to(
                 Ok(_) => return Err("封面路径不是目录，无法备份".into()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(format!("读取封面目录失败: {e}")),
+            }
+        }
+        for albums_dir in albums_dirs {
+            match fs::symlink_metadata(albums_dir) {
+                Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
+                    scan_and_copy_albums(albums_dir, &staging.join("albums"))?;
+                }
+                Ok(_) => return Err("相册路径不是目录，无法备份".into()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("读取相册目录失败: {error}")),
             }
         }
         create_7z_archive(&staging, &temporary_archive)
@@ -275,7 +328,8 @@ async fn import_database_at_paths(
         let extracted = temporary_sibling_path(covers, "reina-extracted")?;
         fs::create_dir(&extracted).map_err(|e| format!("创建解压目录失败: {e}"))?;
         let result = async {
-            extract_data_archive(source, &extracted)?;
+            let has_albums = extract_data_archive(source, &extracted)?;
+            let imported_albums = has_albums.then(|| extracted.join("albums"));
             import_prepared_database(
                 &extracted.join("data/reina_manager.db"),
                 target,
@@ -283,6 +337,7 @@ async fn import_database_at_paths(
                 allow_backup_failure,
                 db,
                 Some(&extracted.join("covers")),
+                imported_albums.as_deref(),
             )
             .await
         }
@@ -294,11 +349,11 @@ async fn import_database_at_paths(
         }
         result
     } else {
-        import_prepared_database(source, target, covers, allow_backup_failure, db, None).await
+        import_prepared_database(source, target, covers, allow_backup_failure, db, None, None).await
     }
 }
 
-fn extract_data_archive(source: &Path, output: &Path) -> Result<(), String> {
+fn extract_data_archive(source: &Path, output: &Path) -> Result<bool, String> {
     use sevenz_rust2::{ArchiveReader, Password};
     let mut reader = ArchiveReader::open(source, Password::empty())
         .map_err(|e| format!("打开数据包失败: {e}"))?;
@@ -306,9 +361,17 @@ fn extract_data_archive(source: &Path, output: &Path) -> Result<(), String> {
         crate::backup::savedata::archive::inspect::validate_entries(&reader.archive().files, false)
             .map_err(|e| format!("数据包不安全: {e}"))?;
     let mut has_database = false;
+    let mut has_albums = false;
     for (parts, directory) in entries {
         let name = parts.join("/");
-        let allowed = if directory {
+        let allowed = if parts.first().is_some_and(|part| part == "albums") {
+            has_albums = true;
+            if directory {
+                valid_archive_directory(&parts)
+            } else {
+                valid_archive_file(&parts)
+            }
+        } else if directory {
             name == "data"
                 || name == "covers"
                 || name == "covers/custom"
@@ -335,7 +398,10 @@ fn extract_data_archive(source: &Path, output: &Path) -> Result<(), String> {
         .map_err(|e| format!("解压数据包失败: {e}"))?;
     fs::create_dir_all(output.join("covers/custom"))
         .map_err(|e| format!("准备封面目录失败: {e}"))?;
-    Ok(())
+    if has_albums {
+        fs::create_dir_all(output.join("albums")).map_err(|e| format!("准备相册目录失败: {e}"))?;
+    }
+    Ok(has_albums)
 }
 
 async fn import_prepared_database(
@@ -345,6 +411,7 @@ async fn import_prepared_database(
     allow_backup_failure: bool,
     db: &DatabaseConnection,
     imported_covers: Option<&Path>,
+    imported_albums: Option<&Path>,
 ) -> Result<ImportResult, String> {
     if !source.is_absolute() {
         return Err("源数据库路径必须是绝对路径".into());
@@ -371,6 +438,11 @@ async fn import_prepared_database(
     let staged = temporary_sibling_path(target, "reina-importing")?;
     let rollback = temporary_sibling_path(target, "reina-before-import")?;
     let covers_rollback = temporary_sibling_path(covers, "reina-before-import")?;
+    let albums = covers
+        .parent()
+        .ok_or_else(|| "无法确定相册导入位置".to_string())?
+        .join("albums");
+    let albums_rollback = temporary_sibling_path(&albums, "reina-before-import")?;
     let preparation = async {
         ensure_database_logs_flushed(source)?;
         copy_file_fully(source, &staged)
@@ -401,6 +473,7 @@ async fn import_prepared_database(
             warning: None,
             recovery_path: None,
             covers_recovery_path: None,
+            albums_recovery_path: None,
         });
     }
 
@@ -418,16 +491,22 @@ async fn import_prepared_database(
             backup_path,
             None,
             None,
+            None,
         ));
     }
 
-    let commit = commit_import_files_with(
-        &staged,
-        target,
-        &rollback,
-        covers,
-        &covers_rollback,
-        imported_covers,
+    let commit = commit_import_files_with_albums(
+        ImportFileTargets {
+            staged: &staged,
+            target,
+            rollback: &rollback,
+            covers,
+            covers_rollback: &covers_rollback,
+            imported_covers,
+            albums: &albums,
+            albums_rollback: &albums_rollback,
+            imported_albums,
+        },
         |from, to| fs::rename(from, to),
     );
     match commit {
@@ -443,6 +522,7 @@ async fn import_prepared_database(
                 covers,
                 &rollback,
                 &covers_rollback,
+                &albums_rollback,
                 imported_covers.is_some(),
             )
             .await
@@ -459,6 +539,7 @@ async fn import_prepared_database(
                 warning: (!warnings.is_empty()).then(|| warnings.join("；")),
                 recovery_path: None,
                 covers_recovery_path: None,
+                albums_recovery_path: None,
             })
         }
         Err(error) => {
@@ -471,6 +552,7 @@ async fn import_prepared_database(
                 backup_path,
                 error.recovery_path,
                 error.covers_recovery_path,
+                error.albums_recovery_path,
             ))
         }
     }
@@ -481,10 +563,15 @@ async fn cleanup_after_import(
     covers: &Path,
     rollback: &Path,
     covers_rollback: &Path,
+    albums_rollback: &Path,
     include_custom: bool,
 ) -> Result<(), String> {
     let mut cleanup_failed = false;
-    for (path, directory) in [(rollback, false), (covers_rollback, true)] {
+    for (path, directory) in [
+        (rollback, false),
+        (covers_rollback, true),
+        (albums_rollback, true),
+    ] {
         let removal = if directory {
             fs::remove_dir_all(path)
         } else {
@@ -537,6 +624,7 @@ fn import_failure(
     backup_path: Option<String>,
     recovery_path: Option<PathBuf>,
     covers_recovery_path: Option<PathBuf>,
+    albums_recovery_path: Option<PathBuf>,
 ) -> ImportResult {
     ImportResult {
         success: false,
@@ -547,6 +635,7 @@ fn import_failure(
         warning: None,
         recovery_path: recovery_path.map(|path| path.to_string_lossy().into_owned()),
         covers_recovery_path: covers_recovery_path.map(|path| path.to_string_lossy().into_owned()),
+        albums_recovery_path: albums_recovery_path.map(|path| path.to_string_lossy().into_owned()),
     }
 }
 
@@ -679,6 +768,7 @@ struct ImportCommitError {
     message: String,
     recovery_path: Option<PathBuf>,
     covers_recovery_path: Option<PathBuf>,
+    albums_recovery_path: Option<PathBuf>,
 }
 
 fn ensure_database_logs_flushed(path: &Path) -> Result<(), String> {
@@ -720,6 +810,7 @@ fn commit_import_files(
     )
 }
 
+#[cfg(test)]
 fn commit_import_files_with(
     staged: &Path,
     target: &Path,
@@ -729,10 +820,56 @@ fn commit_import_files_with(
     imported_covers: Option<&Path>,
     mut rename: impl FnMut(&Path, &Path) -> std::io::Result<()>,
 ) -> Result<(), ImportCommitError> {
+    commit_import_files_with_albums(
+        ImportFileTargets {
+            staged,
+            target,
+            rollback,
+            covers,
+            covers_rollback,
+            imported_covers,
+            albums: Path::new(""),
+            albums_rollback: Path::new(""),
+            imported_albums: None,
+        },
+        &mut rename,
+    )
+}
+
+struct ImportFileTargets<'a> {
+    staged: &'a Path,
+    target: &'a Path,
+    rollback: &'a Path,
+    covers: &'a Path,
+    covers_rollback: &'a Path,
+    imported_covers: Option<&'a Path>,
+    albums: &'a Path,
+    albums_rollback: &'a Path,
+    imported_albums: Option<&'a Path>,
+}
+
+fn commit_import_files_with_albums(
+    targets: ImportFileTargets<'_>,
+    mut rename: impl FnMut(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), ImportCommitError> {
+    let ImportFileTargets {
+        staged,
+        target,
+        rollback,
+        covers,
+        covers_rollback,
+        imported_covers,
+        albums,
+        albums_rollback,
+        imported_albums,
+    } = targets;
     let mut old_moved = false;
     let mut new_moved = false;
     let mut old_custom_moved = false;
     let mut covers_rollback_created = false;
+    let mut old_albums_moved = false;
+    let mut albums_rollback_created = false;
+    let mut new_albums_moved = false;
     let custom = covers.join("custom");
     let custom_rollback = covers_rollback.join("custom");
     let result = (|| {
@@ -764,10 +901,47 @@ fn commit_import_files_with(
             ensure_target_does_not_exist(&custom, "正式自定义封面")?;
             rename(&source.join("custom"), &custom).map_err(|e| import_error("恢复封面失败", e))?;
         }
+        if let Some(source) = imported_albums {
+            if let Some(parent) = albums.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|error| import_error("准备相册目录失败", error))?;
+            }
+            match fs::symlink_metadata(albums) {
+                Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
+                    ensure_target_does_not_exist(albums_rollback, "回滚相册")?;
+                    rename(albums, albums_rollback)
+                        .map_err(|error| import_error("无法保留旧相册，已停止导入", error))?;
+                    old_albums_moved = true;
+                }
+                Ok(_) => return Err("现有相册路径不是普通目录".into()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    fs::create_dir(albums_rollback)
+                        .map_err(|error| import_error("准备相册回滚目录失败", error))?;
+                    albums_rollback_created = true;
+                }
+                Err(error) => return Err(import_error("无法读取现有相册目录", error)),
+            }
+            ensure_target_does_not_exist(albums, "正式相册")?;
+            rename(source, albums).map_err(|error| import_error("恢复相册失败", error))?;
+            new_albums_moved = true;
+        }
         Ok(())
     })();
     if let Err(message) = result {
         let recovery = (|| {
+            if new_albums_moved && let Some(source) = imported_albums {
+                ensure_target_does_not_exist(source, "导入相册临时位置")?;
+                rename(albums, source).map_err(|error| format!("移回导入相册失败: {error}"))?;
+                new_albums_moved = false;
+            }
+            if old_albums_moved {
+                ensure_target_does_not_exist(albums, "待恢复相册")?;
+                rename(albums_rollback, albums)
+                    .map_err(|error| format!("恢复旧相册失败: {error}"))?;
+                old_albums_moved = false;
+            } else if albums_rollback_created && let Err(error) = fs::remove_dir(albums_rollback) {
+                log::warn!("清理相册回滚空目录失败: {error}");
+            }
             if old_custom_moved {
                 ensure_target_does_not_exist(&custom, "待恢复封面")?;
                 rename(&custom_rollback, &custom).map_err(|e| format!("恢复旧封面失败: {e}"))?;
@@ -801,18 +975,21 @@ fn commit_import_files_with(
                 ),
                 recovery_path: None,
                 covers_recovery_path: None,
+                albums_recovery_path: None,
             },
             Err(error) => {
                 log::error!(
-                    "{message}；回滚失败: {error}；旧数据库位置: {}；封面位置: {}；旧自定义封面位置: {}",
+                    "{message}；回滚失败: {error}；旧数据库位置: {}；封面位置: {}；旧自定义封面位置: {}；旧相册位置: {}",
                     rollback.display(),
                     covers.display(),
-                    covers_rollback.display()
+                    covers_rollback.display(),
+                    albums_rollback.display()
                 );
                 ImportCommitError {
                     message: "自动回滚未完成，需手动恢复旧数据".into(),
                     recovery_path: Some(rollback.to_path_buf()),
                     covers_recovery_path: old_custom_moved.then_some(custom_rollback),
+                    albums_recovery_path: old_albums_moved.then(|| albums_rollback.to_path_buf()),
                 }
             }
         });
@@ -855,8 +1032,8 @@ fn copy_file_fully(source: &Path, target: &Path) -> Result<(), String> {
 mod tests {
     use super::{
         backup_database_file_to, commit_import_files, commit_import_files_with,
-        copy_database_file_cold_to, ensure_database_logs_flushed, import_database_at_paths,
-        validate_and_migrate_import,
+        commit_import_files_with_albums, copy_database_file_cold_to, ensure_database_logs_flushed,
+        import_database_at_paths, validate_and_migrate_import,
     };
     use migration::{Migrator, MigratorTrait};
     use sea_orm::{ConnectOptions, ConnectionTrait, Database};
@@ -1592,6 +1769,43 @@ mod tests {
     }
 
     #[test]
+    fn album_archive_replaces_album_directory_and_keeps_rollback_copy() {
+        let root = test_directory("album_commit");
+        let [staged, target, rollback, covers, covers_rollback] = commit_fixture(&root);
+        let albums = root.join("albums");
+        let albums_rollback = root.join("albums-before-import");
+        let incoming = root.join("incoming-albums");
+        fs::create_dir_all(albums.join("7/originals")).unwrap();
+        fs::write(albums.join("7/originals/old.png"), b"old album").unwrap();
+        fs::create_dir_all(incoming.join("7/thumbs")).unwrap();
+        fs::write(incoming.join("7/thumbs/new.webp"), b"new album").unwrap();
+        commit_import_files_with_albums(
+            super::ImportFileTargets {
+                staged: &staged,
+                target: &target,
+                rollback: &rollback,
+                covers: &covers,
+                covers_rollback: &covers_rollback,
+                imported_covers: None,
+                albums: &albums,
+                albums_rollback: &albums_rollback,
+                imported_albums: Some(&incoming),
+            },
+            |from, to| fs::rename(from, to),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read(albums.join("7/thumbs/new.webp")).unwrap(),
+            b"new album"
+        );
+        assert_eq!(
+            fs::read(albums_rollback.join("7/originals/old.png")).unwrap(),
+            b"old album"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn data_import_rejects_unexpected_or_missing_database() {
         for file in [
             "covers/custom/only.webp",
@@ -1655,6 +1869,7 @@ mod tests {
                 None,
                 error.recovery_path,
                 error.covers_recovery_path,
+                error.albums_recovery_path,
             );
             assert!(!result.restart_required);
             assert_eq!(result.recovery_path.as_deref(), rollback.to_str());
@@ -1731,5 +1946,51 @@ mod tests {
             ensure_database_logs_flushed(&source).unwrap();
             fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn data_backup_preserves_album_assets_without_transaction_directories() {
+        let root = test_directory("album_backup");
+        let source = root.join("source.db");
+        let db = test_connection(&source).await;
+        Migrator::up(&db, None).await.unwrap();
+        let covers = root.join("covers");
+        fs::create_dir_all(&covers).unwrap();
+        let albums = root.join("albums");
+        let id = uuid::Uuid::now_v7().to_string();
+        fs::create_dir_all(albums.join("7/originals")).unwrap();
+        fs::create_dir_all(albums.join("7/thumbs")).unwrap();
+        fs::create_dir_all(albums.join(".trash/game-7")).unwrap();
+        fs::create_dir_all(albums.join(".staging")).unwrap();
+        fs::write(albums.join(format!("7/originals/{id}.png")), b"original").unwrap();
+        fs::write(albums.join(format!("7/thumbs/{id}.webp")), b"thumb").unwrap();
+        fs::write(albums.join(".trash/game-7/file"), b"trash").unwrap();
+        fs::write(albums.join(".staging/file.part"), b"partial").unwrap();
+        let archive = root.join("data.7z");
+        super::backup_data_archive_with_albums_to(
+            &db,
+            &[&covers],
+            &[&albums],
+            &archive,
+            None,
+            true,
+        )
+        .await
+        .unwrap();
+        let output = root.join("output");
+        fs::create_dir(&output).unwrap();
+        assert!(super::extract_data_archive(&archive, &output).unwrap());
+        assert_eq!(
+            fs::read(output.join(format!("albums/7/originals/{id}.png"))).unwrap(),
+            b"original"
+        );
+        assert_eq!(
+            fs::read(output.join(format!("albums/7/thumbs/{id}.webp"))).unwrap(),
+            b"thumb"
+        );
+        assert!(!output.join("albums/.trash").exists());
+        assert!(!output.join("albums/.staging").exists());
+        db.close().await.unwrap();
+        fs::remove_dir_all(root).unwrap();
     }
 }

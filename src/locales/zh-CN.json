@@ -737,6 +737,37 @@
 			"addGameSession": "添加记录",
 			"addGameSessionTitle": "添加游玩记录",
 			"addTime": "添加时间",
+			"album": "相册",
+			"Album": {
+				"addImages": "添加图片",
+				"closeViewer": "关闭大图",
+				"confirmDelete": "删除图片",
+				"delete": "删除",
+				"deleteCleanupWarning": "图片已从相册移除，但临时回收文件未能清理",
+				"deleteFailed": "删除图片失败：{{error}}",
+				"deleteMessage": "“{{name}}”会从游戏相册中移除，同时删除保存在本机的图片文件。此操作无法撤销。",
+				"deleteNamed": "删除 {{name}}",
+				"deleteSuccess": "图片已从相册移除",
+				"deleteTitle": "删除这张图片？",
+				"emptyDescription": "添加游戏截图，把值得纪念的画面留在这里。",
+				"emptyTitle": "相册里还没有图片",
+				"fileInaccessible": "无法访问图片文件，记录已保留：{{reason}}",
+				"fileMissing": "图片文件已不存在，相册记录已清理",
+				"gridLabel": "游戏相册缩略图",
+				"importAllFailed": "图片未能添加。{{file}}：{{reason}}",
+				"importFailed": "导入相册失败：{{error}}",
+				"importing": "正在添加…",
+				"importPartial": "已添加 {{success}} 张，{{failed}} 张失败。{{file}}：{{reason}}",
+				"importSuccess": "已添加 {{count}} 张图片",
+				"loading": "正在读取相册…",
+				"next": "下一张",
+				"openImage": "查看第 {{index}} 张图片",
+				"previous": "上一张",
+				"selectFailed": "选择图片失败：{{error}}",
+				"summary": "{{count}} 张截图 · 保存为本机文件",
+				"title": "游戏相册",
+				"viewerTitle": "查看图片"
+			},
 			"backup": "存档",
 			"Backup": {
 				"alternateRestoreWarning": "备份名称与当前存档路径不一致。为避免覆盖错误路径，备份已恢复至：{{restoredPath}}。当前配置仍为：{{configuredPath}}，请检查。",
@@ -979,16 +1010,13 @@
 		"Settings": {
 			"about": {
 				"blog": "作者博客",
-				"checkFailed": "检查更新失败：{{error}}",
-				"checking": "检查中...",
-				"checkUpdate": "检查更新",
 				"community": "Reina 交流群",
 				"docs": "使用文档",
 				"feedback": "问题反馈",
 				"github": "项目地址",
-				"noUpdate": "当前已是最新版本",
+				"manualUpdate": "相册版手动更新",
+				"manualUpdateHint": "此私人相册版不会安装官方更新。原作者发布新版本后，由维护者合并修改并重新构建。",
 				"sponsor": "赞助支持",
-				"updateFound": "发现新版本：{{version}}",
 				"version": "版本"
 			},
 			"autoStart": "开机自启",
@@ -1064,6 +1092,7 @@
 				"title": "清理无用封面文件"
 			},
 			"databaseBackup": {
+				"albumsRecoveryPath": "旧相册位置：{{path}}",
 				"autoBackupOnExit": "退出时自动备份",
 				"autoBackupOnExitDescription": "开启后，软件正常退出时会备份数据库和自定义封面，备份完成后退出。",
 				"autoNever": "从未自动备份",
@@ -1338,10 +1367,12 @@
 			"minutes": "{{count}}分钟"
 		},
 		"handleDirectory": {
+			"albumImages": "选择相册图片",
 			"allFiles": "所有文件",
 			"executable": "可执行文件",
 			"folder": "文件夹",
-			"launchFile": "启动文件"
+			"launchFile": "启动文件",
+			"supportedAlbumImages": "图片文件"
 		},
 		"relativetime": {
 			"daysAgo": "{{count}}天前",

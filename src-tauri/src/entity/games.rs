@@ -47,6 +47,8 @@ pub struct Model {
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
+    #[sea_orm(has_many = "super::album_image::Entity")]
+    AlbumImages,
     #[sea_orm(has_many = "super::game_collection_link::Entity")]
     GameCollectionLink,
     #[sea_orm(has_many = "super::game_sources::Entity")]
@@ -57,6 +59,12 @@ pub enum Relation {
     GameStatistics,
     #[sea_orm(has_many = "super::savedata::Entity")]
     Savedata,
+}
+
+impl Related<super::album_image::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::AlbumImages.def()
+    }
 }
 
 impl Related<super::game_collection_link::Entity> for Entity {

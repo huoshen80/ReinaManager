@@ -1436,7 +1436,8 @@ pub(crate) mod tests {
             .unwrap();
         use migration::MigratorTrait;
         migration::Migrator::migrations()
-            .last()
+            .into_iter()
+            .find(|migration| migration.name().contains("cover_assets"))
             .unwrap()
             .up(&migration::SchemaManager::new(&database))
             .await

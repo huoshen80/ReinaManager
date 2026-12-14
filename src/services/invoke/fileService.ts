@@ -27,6 +27,7 @@ export interface ImportResult {
 	restart_required: boolean;
 	recovery_path: string | null;
 	covers_recovery_path: string | null;
+	albums_recovery_path: string | null;
 	warning: string | null;
 }
 

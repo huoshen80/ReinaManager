@@ -1,3 +1,4 @@
+pub mod album;
 pub mod cover;
 pub mod drop_import;
 pub mod launch;

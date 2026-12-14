@@ -245,6 +245,13 @@ export const DatabaseBackupSettings = () => {
 										"旧自定义封面位置：{{path}}",
 										{ path: result.covers_recovery_path },
 									)}`
+								: "") +
+							(result.albums_recovery_path
+								? `\n\n${t(
+										"pages.Settings.databaseBackup.albumsRecoveryPath",
+										"旧相册位置：{{path}}",
+										{ path: result.albums_recovery_path },
+									)}`
 								: ""),
 						canRestart: false,
 					});
