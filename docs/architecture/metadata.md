@@ -7,7 +7,7 @@
 - `metadata/adapters`：封装单源的 ID 校验、外链、搜索、详情补全、展示投影和最终清洗。
 - `GameMetadataSession`：绑定请求上下文，编排单源、Mixed 和关联增强，返回草稿及失败来源。
 - `metadata/data/metadata.ts`：将候选转为新增或更新参数；更新时读取已有原始 `sources`，决定写入与保留。
-- `displayMergeRules.ts`：按显示源、字段优先级和自定义覆盖生成展示字段。
+- `database/display.rs` 统一解析已入库游戏的展示字段、编辑候选和可搜索名称。前端负责界面语言、偏好设置和未保存的编辑预览。
 - `services/requestContext.ts` 与 `metadataAuth.ts`：组装设置、取消信号及认证入口；认证只处理实际请求的来源。
 
 Adapter 不负责跨源合并、数据库写入或 UI。Session 不读取已有游戏，也不决定旧来源的删除策略；失败来源属于执行结果，不写入来源 JSON。
@@ -90,13 +90,12 @@ Mixed 的取消勾选或清空 ID 会排除该来源；单源增强则将整份�
 ## 展示与网络
 
 ```text
-FullGameData.sources → sourceRecord → Adapter.toDisplayFields
-→ displayMergeRules → custom_data 覆盖 / 补充 → GameData
+游戏聚合 + 来源优先级 → LocalDisplay → FullGameData.display → GameData
 ```
 
-字段合并集中在 `displayMergeRules.ts`，可配置来源顺序及默认值由 `displayPreferences.ts` 管理。全局展示偏好持久化在前端 Store，单游戏自定义内容仍由数据库保存并优先应用；获取元数据时不依据展示偏好改写名称。
+已入库游戏的 `FullGameData.display` 随读取和写入回包生成，GUI 与 CLI 共享。它不入库，也不参与编辑回写。默认来源顺序由 `sourcePriorities.json` 共享。GUI 读写时传递来源偏好，CLI 使用默认顺序。全局展示偏好持久化在前端 Store，单游戏自定义内容仍由数据库保存并优先应用；获取元数据时不依据展示偏好改写名称。
 
-Mixed 的原名与中文名按同一来源顺序独立回退，再应用原名偏好与界面语言。名称排序查询将有效偏好传给后端，前后端选择规则与默认顺序必须一致。展示偏好变更使派生索引重新计算。
+Mixed 的原名与中文名按同一来源顺序独立回退，再应用原名偏好与界面语言。名称排序查询将有效偏好传给后端，前后端选择规则与默认顺序必须一致。修改来源顺序后重新读取游戏聚合。仅切换语言或原名偏好时，复用已有的双语标题。
 
 Mixed 封面优先使用自定义图片，其次是单游戏指定来源，再按全局来源偏好回退；预览与游戏库共用规则，切换顺序只改变展示，不清空缓存。
 
@@ -124,7 +123,7 @@ OAuth 登录以凭据交换、必要权限校验及保存为完成条件，展�
 | API 与源数据清洗 | `metadata/api`；新域名同步 Tauri capabilities |
 | 搜索、增强与最终清洗 | `gameMetadataService.ts`、`sourceCandidate.ts` |
 | 更新写入策略 | `metadata/data/metadata.ts` |
-| 展示与封面来源 | `displayMergeRules.ts`；封面来源同步 Rust `CustomData` 类型 |
+| 展示与封面来源 | `src-tauri/src/database/display.rs`、`src/metadata/data/sourcePriorities.json`；封面来源同步 Rust `CustomData` 类型 |
 | 请求与认证 | `services/requestContext.ts`、`metadataAuth.ts`、`services/oauth`、Rust `oauth` |
 
 新增来源时沿用 Adapter 和 registry 的通用流程，跨层类型、权限、展示规则及设置需保持一致。

@@ -10,7 +10,11 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { patchGameCaches } from "@/hooks/queries/gameCachePatch";
-import { gameKeys } from "@/hooks/queries/useGames";
+import {
+	canPatchLibrary,
+	gameKeys,
+	librarySnapshot,
+} from "@/hooks/queries/useGames";
 import { gameService } from "@/services/invoke";
 import type { FullGameData } from "@/types";
 import type { PlayStatus } from "@/types/collection";
@@ -58,10 +62,16 @@ async function updatePlayStatus({
 export function useUpdatePlayStatus() {
 	const queryClient = useQueryClient();
 
-	return useMutation<FullGameData, Error, UpdatePlayStatusParams>({
+	return useMutation<FullGameData, Error, UpdatePlayStatusParams, string>({
+		onMutate: librarySnapshot,
 		mutationFn: updatePlayStatus,
-		onSuccess: (updatedFullGame, { gameId, invalidateScope = "game" }) => {
-			patchGameCaches(queryClient, gameKeys, updatedFullGame);
+		onSuccess: (
+			updatedFullGame,
+			{ gameId, invalidateScope = "game" },
+			snapshot,
+		) => {
+			if (canPatchLibrary(queryClient, snapshot))
+				patchGameCaches(queryClient, gameKeys, updatedFullGame);
 
 			if (invalidateScope === "all") {
 				queryClient.invalidateQueries({

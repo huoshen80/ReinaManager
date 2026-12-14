@@ -10,6 +10,8 @@
  * - FullGameData: 读取游戏数据
  */
 
+import { getDisplayPreferences } from "@/metadata/data/displayPreferences";
+import { useStore } from "@/store/appStore";
 import type {
 	BatchOperationResult,
 	FullGameData,
@@ -24,6 +26,10 @@ type WireBatchOperationResult = Omit<BatchOperationResult, "games"> & {
 	games: FullGameData[];
 };
 
+function currentDisplayPreferences() {
+	return getDisplayPreferences(useStore.getState());
+}
+
 class GameService extends BaseService {
 	/**
 	 * 插入游戏数据（聚合架构）
@@ -31,6 +37,7 @@ class GameService extends BaseService {
 	 */
 	async insertGame(game: InsertGameParams): Promise<FullGameData> {
 		return this.invoke<FullGameData>("insert_game", {
+			priorities: currentDisplayPreferences().priorities,
 			game,
 		});
 	}
@@ -43,7 +50,7 @@ class GameService extends BaseService {
 	): Promise<BatchOperationResult> {
 		const result = await this.invoke<WireBatchOperationResult>(
 			"insert_games_batch",
-			{ games },
+			{ games, priorities: currentDisplayPreferences().priorities },
 		);
 		return result;
 	}
@@ -53,6 +60,7 @@ class GameService extends BaseService {
 	 */
 	async getGameById(id: number): Promise<FullGameData | null> {
 		return this.invoke<FullGameData | null>("find_game_by_id", {
+			priorities: currentDisplayPreferences().priorities,
 			id,
 		});
 	}
@@ -66,8 +74,11 @@ class GameService extends BaseService {
 		sortOption: SortOption = "addtime",
 		sortOrder: SortOrder = "asc",
 		language?: string,
+		preferences = currentDisplayPreferences(),
 	): Promise<FullGameData[]> {
 		return this.invoke<FullGameData[]>("find_all_games", {
+			priorities: preferences.priorities,
+			preferOriginalName: preferences.preferOriginalName,
 			gameType,
 			sortOption,
 			sortOrder,
@@ -117,6 +128,7 @@ class GameService extends BaseService {
 		updates: UpdateGameParams,
 	): Promise<FullGameData> {
 		return this.invoke<FullGameData>("update_game", {
+			priorities: currentDisplayPreferences().priorities,
 			gameId,
 			updates,
 		});
@@ -180,6 +192,7 @@ class GameService extends BaseService {
 		updates: Array<[number, UpdateGameParams]>,
 	): Promise<FullGameData[]> {
 		return this.invoke<FullGameData[]>("update_games_batch", {
+			priorities: currentDisplayPreferences().priorities,
 			updates,
 		});
 	}

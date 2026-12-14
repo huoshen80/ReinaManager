@@ -19,7 +19,6 @@ export type SourceIdPayload = {
 export type SourceIdentityPayload = SourceRecordPayload | SourceIdPayload;
 
 export type SourceRecordMap = Map<SourceType, GameSourceRecord>;
-export type SourceDataMap = Partial<Record<SourceType, unknown>>;
 export type SourceIdMap = Partial<Record<SourceType, string>>;
 
 export function getSourceRecordMap(

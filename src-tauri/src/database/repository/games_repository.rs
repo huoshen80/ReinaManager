@@ -1,5 +1,9 @@
 //! 游戏聚合仓库。
 
+use crate::database::display::{
+    DEFAULT_PRIORITIES, LocalDisplay, display_name, normalized_order, source_titles,
+};
+
 use crate::database::dto::{
     BatchOperationError, BatchOperationResult, FullGameData, GameSourceData, InsertGameData,
     UpdateGameData, UpsertGameSourceData,
@@ -66,15 +70,6 @@ pub(crate) struct ToolLaunchDefaults {
 impl GamesRepository {
     /// 缺省游戏状态：想玩 / WISH
     const DEFAULT_PLAY_STATUS: i32 = 1;
-    const MIXED_BASIC_SOURCE_PRIORITY: [&str; 7] = [
-        "bgm",
-        "vndb",
-        "hikarinagi",
-        "dlsite",
-        "erogamescape",
-        "ymgal",
-        "kun",
-    ];
     const FULL_GAME_SELECT: &str = r#"
         SELECT
             g.id,
@@ -249,7 +244,7 @@ impl GamesRepository {
     }
 
     fn resolve_source_date(source_data: &HashMap<String, Option<Value>>) -> Option<String> {
-        for source in Self::MIXED_BASIC_SOURCE_PRIORITY {
+        for source in &DEFAULT_PRIORITIES.title {
             if let Some(date) = source_data
                 .get(source)
                 .and_then(|data| Self::extract_source_date(data.as_ref()))
@@ -260,7 +255,7 @@ impl GamesRepository {
 
         let mut other_sources = source_data
             .keys()
-            .filter(|source| !Self::MIXED_BASIC_SOURCE_PRIORITY.contains(&source.as_str()))
+            .filter(|source| !DEFAULT_PRIORITIES.title.contains(source))
             .collect::<Vec<_>>();
         other_sources.sort();
 
@@ -771,11 +766,21 @@ impl GamesRepository {
         sort_option: SortOption,
         sort_order: SortOrder,
         language: Option<String>,
+        preferences: NameDisplayPreferences,
     ) -> Result<Vec<FullGameData>, DbErr> {
-        let ids = Self::find_ids(db, game_type, sort_option, sort_order, language.clone()).await?;
+        let ids = Self::find_ids_with_name_preferences(
+            db,
+            game_type,
+            sort_option,
+            sort_order,
+            language,
+            preferences,
+        )
+        .await?;
         Self::find_full_games_in_order(db, &ids).await
     }
 
+    #[cfg(test)]
     pub async fn find_ids(
         db: &DatabaseConnection,
         game_type: GameType,
@@ -811,7 +816,10 @@ impl GamesRepository {
 
     // ==================== 查询操作 ====================
 
-    async fn find_full_games_in_order<C>(db: &C, ids: &[i32]) -> Result<Vec<FullGameData>, DbErr>
+    pub(crate) async fn find_full_games_in_order<C>(
+        db: &C,
+        ids: &[i32],
+    ) -> Result<Vec<FullGameData>, DbErr>
     where
         C: ConnectionTrait,
     {
@@ -849,12 +857,15 @@ impl GamesRepository {
         let sources = serde_json::from_str::<Vec<GameSourceData>>(&sources_json)
             .map_err(|error| DbErr::Custom(format!("sources 聚合结果解析失败: {}", error)))?;
 
+        let id_type: String = row.try_get("", "id_type")?;
+        let display = LocalDisplay::resolve(&id_type, &sources, custom_data.as_ref());
         Ok(FullGameData {
+            display,
             custom_cover: row.try_get("", "custom_cover")?,
             cloud_covers: serde_json::from_str(&row.try_get::<String>("", "cloud_covers")?)
                 .map_err(|e| DbErr::Custom(e.to_string()))?,
             id: row.try_get("", "id")?,
-            id_type: row.try_get("", "id_type")?,
+            id_type,
             date: row.try_get("", "date")?,
             localpath: row.try_get("", "localpath")?,
             executable: row.try_get("", "executable")?,
@@ -889,6 +900,25 @@ impl GamesRepository {
 
     pub async fn count(db: &DatabaseConnection) -> Result<u64, DbErr> {
         Games::find().count(db).await
+    }
+
+    pub(crate) async fn existing_ids(
+        db: &DatabaseConnection,
+        ids: &[i32],
+    ) -> Result<HashSet<i32>, DbErr> {
+        let mut found = HashSet::new();
+        // 全量替换分类成员可能涉及整个游戏库，分批查询避免超出 SQL 参数数量限制。
+        for chunk in ids.chunks(900) {
+            let rows = Games::find()
+                .select_only()
+                .column(games::Column::Id)
+                .filter(games::Column::Id.is_in(chunk.iter().copied()))
+                .into_tuple::<i32>()
+                .all(db)
+                .await?;
+            found.extend(rows);
+        }
+        Ok(found)
     }
 
     pub async fn get_source_bindings(
@@ -1112,73 +1142,83 @@ impl GamesRepository {
         }
 
         let use_cn = language.as_deref() == Some("zh-CN");
-        let mut priority: Vec<&str> = Vec::new();
-        for source in preferences
-            .source_priority
-            .iter()
-            .map(String::as_str)
-            .chain(Self::MIXED_BASIC_SOURCE_PRIORITY)
-        {
-            if Self::MIXED_BASIC_SOURCE_PRIORITY.contains(&source) && !priority.contains(&source) {
-                priority.push(source);
-            }
-        }
+        let priority = normalized_order(&preferences.source_priority, &DEFAULT_PRIORITIES.title);
         let descending = matches!(sort_order, SortOrder::Desc);
-        entries.sort_by(|left, right| {
-            let left_key =
-                Self::name_sort_key(left, use_cn, &priority, preferences.prefer_original_name);
-            let right_key =
-                Self::name_sort_key(right, use_cn, &priority, preferences.prefer_original_name);
-            match (left_key, right_key) {
-                (None, None) => left.id.cmp(&right.id),
+        // 拼音转换和跨源回退仅在每款游戏上计算一次。
+        let mut entries: Vec<_> = entries
+            .into_iter()
+            .map(|entry| {
+                let key = Self::name_sort_key(
+                    &entry,
+                    use_cn,
+                    &priority,
+                    preferences.prefer_original_name,
+                );
+                (entry.id, key)
+            })
+            .collect();
+        entries.sort_by(
+            |(left, left_key), (right, right_key)| match (left_key, right_key) {
+                (None, None) => left.cmp(right),
                 (None, Some(_)) => Ordering::Greater,
                 (Some(_), None) => Ordering::Less,
                 (Some(left_key), Some(right_key)) => {
-                    let order = left_key.cmp(&right_key);
+                    let order = left_key.cmp(right_key);
                     let order = if descending { order.reverse() } else { order };
-                    order.then_with(|| left.id.cmp(&right.id))
+                    order.then_with(|| left.cmp(right))
                 }
-            }
-        });
+            },
+        );
 
-        Ok(entries.into_iter().map(|entry| entry.id).collect())
+        Ok(entries.into_iter().map(|(id, _)| id).collect())
     }
 
     fn name_sort_key(
         entry: &NameSortEntry,
         use_cn: bool,
-        priority: &[&str],
+        priority: &[String],
         prefer_original_name: bool,
     ) -> Option<String> {
-        if let Some(custom_name) = non_empty(entry.custom_name.as_deref()) {
-            return Some(Self::to_sort_key(custom_name, use_cn));
-        }
-        let source_field = |source: &str, chinese: bool| {
-            entry.sources.get(source).and_then(|(name, name_cn)| {
-                non_empty(if chinese {
+        let (name, name_cn) = source_titles(
+            entry.id_type == "mixed",
+            Some(&entry.id_type),
+            priority,
+            |source, chinese| {
+                let (name, name_cn) = entry.sources.get(source)?;
+                if chinese {
                     name_cn.as_deref()
                 } else {
                     name.as_deref()
-                })
-            })
-        };
-        let field = |chinese: bool| {
-            if entry.id_type == "mixed" {
-                priority
-                    .iter()
-                    .find_map(|source| source_field(source, chinese))
-            } else {
-                source_field(&entry.id_type, chinese)
-            }
-        };
-        let name = if prefer_original_name {
-            field(false).or_else(|| field(true))
-        } else if use_cn {
-            field(true).or_else(|| field(false))
-        } else {
-            field(false)
-        };
-        name.map(|name| Self::to_sort_key(name, use_cn))
+                }
+            },
+        );
+        display_name(
+            entry.custom_name.as_deref(),
+            name,
+            name_cn,
+            use_cn,
+            prefer_original_name,
+        )
+        .map(|name| Self::to_sort_key(name, use_cn))
+    }
+
+    pub(crate) async fn ids_by_status(
+        db: &DatabaseConnection,
+        statuses: &[i32],
+    ) -> Result<HashSet<i32>, DbErr> {
+        let mut condition =
+            Condition::any().add(games::Column::Clear.is_in(statuses.iter().copied()));
+        if statuses.contains(&Self::DEFAULT_PLAY_STATUS) {
+            condition = condition.add(games::Column::Clear.is_null());
+        }
+        Games::find()
+            .select_only()
+            .column(games::Column::Id)
+            .filter(condition)
+            .into_tuple::<i32>()
+            .all(db)
+            .await
+            .map(|ids| ids.into_iter().collect())
     }
 
     fn to_sort_key(value: &str, use_cn: bool) -> String {
@@ -1248,10 +1288,6 @@ impl GamesRepository {
     ) -> Result<DeleteResult, DbErr> {
         Savedata::delete_by_id(backup_id).exec(db).await
     }
-}
-
-fn non_empty(value: Option<&str>) -> Option<&str> {
-    value.map(str::trim).filter(|value| !value.is_empty())
 }
 
 struct NameSortEntry {

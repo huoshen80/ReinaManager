@@ -352,6 +352,16 @@ pub async fn scan_directory_for_games(
     scan_mode: ScanMode,
     scan_executables: bool,
 ) -> Result<Vec<ScanResult>, String> {
+    scan_directory_for_games_data(&db, path, max_depth, scan_mode, scan_executables).await
+}
+
+pub(crate) async fn scan_directory_for_games_data(
+    db: &DatabaseConnection,
+    path: String,
+    max_depth: usize,
+    scan_mode: ScanMode,
+    scan_executables: bool,
+) -> Result<Vec<ScanResult>, String> {
     let scan_root = PathBuf::from(&path);
     if !scan_root.is_absolute() {
         return Err("扫描根目录必须是绝对路径".to_string());
@@ -361,7 +371,7 @@ pub async fn scan_directory_for_games(
     }
 
     // 异步查询 DB；去重索引只做路径组件运算，不访问文件系统。
-    let existing_game_directories = GamesRepository::get_all_game_directories(&db)
+    let existing_game_directories = GamesRepository::get_all_game_directories(db)
         .await
         .map_err(|e| format!("查询已有路径失败: {}", e))?;
 

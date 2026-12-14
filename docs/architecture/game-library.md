@@ -8,9 +8,9 @@
 | `GameData` | 合并来源与覆盖后的展示数据；用于卡片、详情和搜索 |
 | `GameIndex` | 从完整聚合派生的查找、来源可用性和开发商分类索引 |
 
-完整游戏库保存在 `gameKeys.all`。[`useGameIndex`](../../src/hooks/features/games/useGameListFacade.ts) 将其派生为 `gameKeys.index()`，展示读取 `displayById`，需要原始来源的编辑读取 `rawById`；页面不重复执行展示转换，也不维护独立的详情事实缓存。
+完整游戏库按来源顺序保存在 `gameKeys.library()`。[`useGameIndex`](../../src/hooks/features/games/useGameListFacade.ts) 将其派生为 `gameKeys.index()`，展示读取 `displayById`，需要原始来源的编辑读取 `rawById`；页面不重复执行展示转换，也不维护独立的详情事实缓存。
 
-列表入口为同文件中的 `useGameListFacade`：后端 `find_game_ids` 负责基础类型筛选和排序，只返回 ID；前端从索引组装展示数据，再应用作用域、游玩状态、标签、NSFW 和搜索过滤。切换排序不重新传输完整聚合。名称排序查询 key 包含语言与名称展示偏好，避免沿用另一种显示规则的顺序。
+列表入口为同文件中的 `useGameListFacade`：后端 `find_game_ids` 负责基础类型筛选和排序，只返回 ID；前端从索引组装展示数据，再应用作用域、游玩状态、标签、NSFW 和搜索过滤。GUI 与 CLI 共享后端提供的跨来源名称、别名和多语言标题集合，以及当前展示模式下的完整标签。GUI 额外支持拼音和模糊搜索。切换排序不重新传输完整聚合。名称排序查询 key 包含语言与名称展示偏好，避免沿用另一种显示规则的顺序。
 
 ## 写入与一致性
 
@@ -19,10 +19,10 @@
 必须遵守以下约束：
 
 - 不绕过缓存 patch 直接替换主缓存；不使用展示数据代替需要 `sources` 的原始聚合。
-- 索引有效性同时取决于原始数组与展示偏好；偏好改变后，读取和增量写入都不能复用旧规则的索引。
+- 索引由后端返回的聚合数组派生。来源顺序改变时切换查询键，旧偏好下的写入回包不能直接补入新缓存。
 - 索引的 `rawList` 对应 Query **最终保存**的数组引用。结构共享可能改变传入引用，不能直接用写入前的数组作为派生缓存键。
 - 单个游戏变更增量更新聚合和索引，避免全库 refetch；新增无法 patch 时才回退到完整聚合失效。
-- `gameKeys.all` 也是全部游戏查询的前缀。只刷新完整聚合时使用 `exact: true`，避免连带刷新索引、排序 ID 和来源 ID 查询。
+- `gameKeys.all` 是全部游戏查询的前缀。只刷新完整聚合时指定当前游戏库的查询键并使用 `exact: true`，避免连带刷新索引、排序 ID 和来源 ID 查询。
 
 [`useGames.ts`](../../src/hooks/queries/useGames.ts) 集中管理失效范围。写入须维护受影响的列表、来源身份、收藏与统计缓存；局部更新优先 patch 聚合和索引。具体字段与失效查询的对应关系由 Query 层维护。
 

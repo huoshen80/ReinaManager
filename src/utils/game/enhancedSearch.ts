@@ -52,33 +52,6 @@ function hasChineseText(value: string): boolean {
 	return /[\u4e00-\u9fff]/.test(value);
 }
 
-function addValue(values: string[], value: unknown): void {
-	if (typeof value !== "string") return;
-	const trimmed = value.trim();
-	if (trimmed) {
-		values.push(trimmed);
-	}
-}
-
-function addValues(values: string[], source: unknown): void {
-	if (!Array.isArray(source)) return;
-	for (const value of source) {
-		addValue(values, value);
-	}
-}
-
-function getGameSearchValues(game: GameData): string[] {
-	const values: string[] = [];
-
-	addValue(values, game.name);
-	addValue(values, game.name_cn);
-	addValue(values, game.custom_data?.name);
-	addValues(values, game.all_titles);
-	addValues(values, game.aliases);
-
-	return Array.from(new Set(values));
-}
-
 function getSuggestionPinyin(
 	value: string,
 ): Pick<SuggestionEntry, "pinyinFull" | "pinyinSpaced" | "pinyinFirst"> {
@@ -160,7 +133,7 @@ function createFuseInstance(
 }
 
 function createSearchDocument(game: GameData): SearchDocument {
-	const values = getGameSearchValues(game);
+	const values = game.search_names;
 	const pinyinValues = getSearchPinyinValues(values);
 	return {
 		id: game.id,
@@ -351,7 +324,7 @@ export function preprocessSuggestionData(games: GameData[]): SuggestionEntry[] {
 	const seen = new Set<string>();
 
 	for (const game of games) {
-		for (const value of getGameSearchValues(game)) {
+		for (const value of game.search_names) {
 			const normalized = normalizeSearchText(value);
 			if (!normalized || seen.has(normalized)) continue;
 			seen.add(normalized);

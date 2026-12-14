@@ -244,6 +244,9 @@ pub struct UpsertGameSourceData {
 /// 完整游戏聚合读取 DTO。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FullGameData {
+    /// 仅供读取的派生值，编辑与保存仍使用原始来源和自定义字段。
+    #[serde(default)]
+    pub display: super::display::LocalDisplay,
     pub custom_cover: Option<String>,
     #[serde(default)]
     pub cloud_covers: std::collections::HashMap<String, String>,

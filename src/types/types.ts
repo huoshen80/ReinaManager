@@ -336,6 +336,8 @@ export interface SourceCandidateRecord<TData = unknown> {
  * 数据库主键必定存在，`sources` 包含聚合的真实元数据（以 JSON 存储）。
  */
 export interface FullGameData extends GameRuntimePayload {
+	/** 已入库游戏的派生展示字段，不用于构造写入参数。 */
+	display: LocalGameDisplay;
 	custom_cover?: Nullable<string>;
 	cloud_covers?: Partial<Record<SourceType, string>>;
 	// --- 主键 ---
@@ -435,6 +437,37 @@ export interface UpdateSettingsParams {
 	defaultMagpie?: boolean;
 }
 
+export interface SourceImageOption {
+	source: SourceType;
+	image: string;
+}
+export interface SourceSummaryOption {
+	source: SourceType;
+	summary: string;
+}
+
+interface LocalGameDisplay {
+	image_source?: SourceType;
+	search_names: string[];
+	image_sources: SourceType[];
+	summary_sources: SourceType[];
+	developers: string[];
+	// 展平的元数据字段
+	image?: string;
+	name?: string;
+	name_cn?: string;
+	summary?: string;
+	rank?: number;
+	score?: number;
+	sourceScores?: SourceScores;
+	developer?: string;
+	average_hours?: number;
+	tags: string[];
+	aliases: string[];
+	all_titles: string[];
+	nsfw: boolean;
+}
+
 /**
  * 游戏数据结构 - 展示层
  *
@@ -442,13 +475,13 @@ export interface UpdateSettingsParams {
  * 注意：所有可选字段使用 undefined（与 Rust 后端保持一致）
  */
 export interface GameData
-	extends Omit<
-		GameRuntimePayload,
-		"localpath" | "executable" | "savepath" | "steam_launch_id"
-	> {
+	extends LocalGameDisplay,
+		Omit<
+			GameRuntimePayload,
+			"localpath" | "executable" | "savepath" | "steam_launch_id"
+		> {
 	custom_cover?: string;
 	cloud_covers?: Partial<Record<SourceType, string>>;
-	image_source?: SourceType;
 	// 基础字段
 	id: number;
 	id_type?: IdType | string;
@@ -461,21 +494,6 @@ export interface GameData
 	custom_data?: CustomData;
 	created_at?: number;
 	updated_at?: number;
-
-	// 展平的元数据字段
-	image?: string;
-	name?: string;
-	name_cn?: string;
-	summary?: string;
-	tags?: string[];
-	rank?: number;
-	score?: number;
-	sourceScores?: SourceScores;
-	developer?: string;
-	all_titles?: string[];
-	aliases?: string[];
-	average_hours?: number;
-	nsfw?: boolean;
 }
 
 /**

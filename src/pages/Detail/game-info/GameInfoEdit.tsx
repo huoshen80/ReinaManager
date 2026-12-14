@@ -24,34 +24,19 @@ import {
 	Typography,
 } from "@mui/material";
 import { basename } from "pathe";
-import {
-	useCallback,
-	useEffect,
-	useId,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SmartImage } from "@/components/SmartImage";
 import { REGISTERED_SOURCE_KEYS } from "@/metadata";
 import { getDisplayGameData } from "@/metadata/data/dataTransform";
-import {
-	getSourceDeveloperOptions,
-	getSourceSummaryOptions,
-} from "@/metadata/data/displayMergeRules";
-import { getDisplayPreferences } from "@/metadata/data/displayPreferences";
 import { buildGameProfileUpdatePayload } from "@/metadata/data/metadata";
 import {
-	getSourceImageMap,
-	getSourceImageOptions,
-	resolveSourceCover,
-} from "@/metadata/data/sourceImage";
-import { getSourceIdFromDisplay } from "@/metadata/sourceRecord";
+	getSourceIdFromDisplay,
+	getSourceRecordMap,
+} from "@/metadata/sourceRecord";
 import { snackbar } from "@/providers/snackBar";
 import { selectImageFile } from "@/services/game/customCover";
 import { fileService } from "@/services/invoke";
-import { useStore } from "@/store/appStore";
 import type {
 	FullGameData,
 	GameData,
@@ -87,24 +72,20 @@ export const GameInfoEdit: React.FC<GameInfoEditProps> = ({
 	disabled = false,
 }) => {
 	const { t } = useTranslation();
-	const displayPreferences = useStore(getDisplayPreferences);
-	const { priorities } = displayPreferences;
-	const sourceImageMap = useMemo(
-		() => (rawGame ? getSourceImageMap(rawGame) : {}),
-		[rawGame],
-	);
-	const sourceImageOptions = useMemo(
-		() => (rawGame ? getSourceImageOptions(rawGame, priorities.image) : []),
-		[rawGame, priorities.image],
-	);
-	const developerOptions = useMemo(
-		() =>
-			rawGame ? getSourceDeveloperOptions(rawGame, priorities.developer) : [],
-		[rawGame, priorities.developer],
-	);
-	const sourceSummaryOptions = useMemo(
-		() => (rawGame ? getSourceSummaryOptions(rawGame, priorities.summary) : []),
-		[rawGame, priorities.summary],
+	const sources = rawGame ? getSourceRecordMap(rawGame) : undefined;
+	const sourceImageOptions = selectedGame.image_sources.flatMap((source) => {
+		const image = (sources?.get(source)?.data as { image?: string } | null)
+			?.image;
+		return image ? [{ source, image }] : [];
+	});
+	const developerOptions = selectedGame.developers;
+	const sourceSummaryOptions = selectedGame.summary_sources.flatMap(
+		(source) => {
+			const summary = (
+				sources?.get(source)?.data as { summary?: string } | null
+			)?.summary;
+			return summary ? [{ source, summary }] : [];
+		},
 	);
 	const summaryLabelId = useId();
 	const selectedGameSourceIdSignature = (() => {
@@ -357,7 +338,8 @@ export const GameInfoEdit: React.FC<GameInfoEditProps> = ({
 	const getCurrentCoverUrl = () => {
 		const sourceCover =
 			selectedGame.id_type === "mixed"
-				? resolveSourceCover(sourceImageMap, coverSource, priorities.image)
+				? (sourceImageOptions.find((option) => option.source === coverSource) ??
+					sourceImageOptions[0])
 				: undefined;
 
 		return getCoverPreviewUrl({
@@ -406,12 +388,7 @@ export const GameInfoEdit: React.FC<GameInfoEditProps> = ({
 
 			// 资料与正式封面关联由后端一起提交。
 			const updatedGame = await onSave(updateData);
-			initForm(
-				getDisplayGameData(
-					updatedGame,
-					getDisplayPreferences(useStore.getState()),
-				),
-			);
+			initForm(getDisplayGameData(updatedGame));
 
 			if (clipboardTempImagePath) {
 				await cleanupClipboardTempImage();

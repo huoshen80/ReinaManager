@@ -1,17 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { patchGameCaches } from "@/hooks/queries/gameCachePatch";
-import { gameKeys } from "@/hooks/queries/useGames";
+import { gameKeys, librarySnapshot } from "@/hooks/queries/useGames";
 import {
 	type UpdatePlayStatusParams,
 	useUpdatePlayStatus,
 } from "@/hooks/queries/usePlayStatus";
 import { getDisplayGameData } from "@/metadata/data/dataTransform";
-import { getDisplayPreferences } from "@/metadata/data/displayPreferences";
 import { getRuntimeSourceAdapter } from "@/metadata/sourceRegistry";
 import { snackbar } from "@/providers/snackBar";
 import { syncPlayStatusToCloud } from "@/services/cloudPlayStatus";
-import { useStore } from "@/store/appStore";
 import type { FullGameData, GameData } from "@/types";
 import { getUserErrorMessage } from "@/utils/errors";
 import type { GameIndex } from "@/utils/game/gameIndex";
@@ -51,9 +49,9 @@ export function useGameStatusActions() {
 
 		// 无论 invalidateScope 是什么，都统一进行乐观更新
 		// 确保依赖数据缓存的组件能第一时间获得更新反馈，从而彻底消除派生状态（Derived State）
-		const previousGames = queryClient.getQueryData<FullGameData[]>(
-			gameKeys.all,
-		);
+		const snapshot = librarySnapshot();
+		const libraryKey = gameKeys.library(snapshot);
+		const previousGames = queryClient.getQueryData<FullGameData[]>(libraryKey);
 		const previousIndex = queryClient.getQueryData<GameIndex>(gameKeys.index());
 		const currentGame = previousGames?.find(
 			(game) => game.id === params.gameId,
@@ -70,10 +68,7 @@ export function useGameStatusActions() {
 			{ ...params, invalidateScope },
 			{
 				onSuccess: async (updatedFullGame, variables) => {
-					const updatedGame = getDisplayGameData(
-						updatedFullGame,
-						getDisplayPreferences(useStore.getState()),
-					);
+					const updatedGame = getDisplayGameData(updatedFullGame);
 					const failedSources = await syncPlayStatusToCloud(
 						updatedGame,
 						variables.newStatus,
@@ -96,8 +91,10 @@ export function useGameStatusActions() {
 				},
 				onError: (error, variables) => {
 					// 恢复回退乐观更新
-					queryClient.setQueryData(gameKeys.all, previousGames);
-					queryClient.setQueryData(gameKeys.index(), previousIndex);
+					if (snapshot === librarySnapshot()) {
+						queryClient.setQueryData(libraryKey, previousGames);
+						queryClient.setQueryData(gameKeys.index(), previousIndex);
+					}
 					snackbar.error(
 						`${t("errors.updatePlayStatusFailed", "更新游戏状态失败")}: ${getUserErrorMessage(error, t)}`,
 					);
@@ -105,12 +102,7 @@ export function useGameStatusActions() {
 				},
 				onSettled: (updatedFullGame, error, variables) => {
 					options?.onSettled?.(
-						updatedFullGame
-							? getDisplayGameData(
-									updatedFullGame,
-									getDisplayPreferences(useStore.getState()),
-								)
-							: undefined,
+						updatedFullGame ? getDisplayGameData(updatedFullGame) : undefined,
 						error,
 						variables,
 					);

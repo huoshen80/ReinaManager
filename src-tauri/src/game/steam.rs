@@ -756,11 +756,18 @@ pub async fn scan_steam_launch_targets(
     db: State<'_, DatabaseConnection>,
     exclude_existing: bool,
 ) -> Result<SteamLaunchTargetScanResult, String> {
+    scan_steam_launch_targets_data(&db, exclude_existing).await
+}
+
+pub(crate) async fn scan_steam_launch_targets_data(
+    db: &DatabaseConnection,
+    exclude_existing: bool,
+) -> Result<SteamLaunchTargetScanResult, String> {
     let existing_games = if exclude_existing {
-        let existing_game_directories = GamesRepository::get_all_game_directories(&db)
+        let existing_game_directories = GamesRepository::get_all_game_directories(db)
             .await
             .map_err(|error| format!("查询已有路径失败: {error}"))?;
-        let existing_steam_launch_ids = GamesRepository::get_all_steam_launch_ids(&db)
+        let existing_steam_launch_ids = GamesRepository::get_all_steam_launch_ids(db)
             .await
             .map_err(|error| format!("查询已有 Steam 启动 ID 失败: {error}"))?;
         SteamImportFilter {

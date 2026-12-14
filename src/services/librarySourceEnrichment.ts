@@ -1,5 +1,4 @@
 import { getDisplayGameData } from "@/metadata/data/dataTransform";
-import { getDisplayPreferences } from "@/metadata/data/displayPreferences";
 import { GameMetadataSession } from "@/metadata/data/gameMetadataService";
 import { getGameIdentityKeys } from "@/metadata/data/metadata";
 import { candidateSourcesToGameSources } from "@/metadata/sourceCandidate";
@@ -8,7 +7,6 @@ import i18n from "@/providers/i18n";
 import { gameService } from "@/services/invoke";
 import { getOAuthSession } from "@/services/oauth/oauthSession";
 import { getMetadataRequestContext } from "@/services/requestContext";
-import { useStore } from "@/store/appStore";
 import type {
 	FullGameData,
 	GameMetadataDraft,
@@ -87,9 +85,7 @@ export function createLibraryEnrichmentItems(
 		return [
 			{
 				game,
-				name: getGameDisplayName(
-					getDisplayGameData(game, getDisplayPreferences(useStore.getState())),
-				),
+				name: getGameDisplayName(getDisplayGameData(game)),
 				origin,
 				originId: id,
 				missingSources: targets.filter((source) =>
@@ -147,12 +143,7 @@ export function checkLibraryEnrichmentConflicts(
 		items.map((item) => [item.game.id, item.name]),
 	);
 	for (const game of games)
-		names.set(
-			game.id,
-			getGameDisplayName(
-				getDisplayGameData(game, getDisplayPreferences(useStore.getState())),
-			),
-		);
+		names.set(game.id, getGameDisplayName(getDisplayGameData(game)));
 	const owners = new Map<string, Set<number>>();
 	const register = (id: number, payload: FullGameData | GameMetadataDraft) => {
 		for (const key of getGameIdentityKeys(payload)) {

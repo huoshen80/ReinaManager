@@ -1,0 +1,30 @@
+{
+	"image": [
+		"hikarinagi",
+		"bgm",
+		"vndb",
+		"erogamescape",
+		"dlsite",
+		"kun",
+		"ymgal"
+	],
+	"title": [
+		"bgm",
+		"vndb",
+		"hikarinagi",
+		"dlsite",
+		"erogamescape",
+		"ymgal",
+		"kun"
+	],
+	"summary": ["hikarinagi", "ymgal", "bgm", "kun", "vndb", "dlsite"],
+	"developer": [
+		"vndb",
+		"erogamescape",
+		"kun",
+		"dlsite",
+		"ymgal",
+		"hikarinagi",
+		"bgm"
+	]
+}
