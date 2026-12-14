@@ -1,8 +1,10 @@
 use crate::database::repository::games_repository::GamesRepository;
+use regex::Regex;
 use sea_orm::DatabaseConnection;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::LazyLock;
 use std::time::Instant;
 use tauri::{State, command};
 use walkdir::WalkDir;
@@ -192,6 +194,11 @@ const EXCLUDED_EXE_PATTERNS: &[&str] = &[
 ];
 
 pub(crate) fn trim_dirname_to_search_name(dir_name: &str) -> String {
+    // 与前端 trimDirnameToSearchName 保持一致，要求多段版本号以保留标题中的 V3 等编号。
+    static VERSION_SUFFIX: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)[ _-]+v(?:er(?:sion)?)?[ ._-]*[0-9]+(?:\.[0-9]+)+(?:[_-](?:ch|chs|cht|cn|zh|en|jp))?$").unwrap()
+    });
+
     let mut result = String::with_capacity(dir_name.len());
     let mut square_depth = 0_u32;
     let mut round_depth = 0_u32;
@@ -220,11 +227,14 @@ pub(crate) fn trim_dirname_to_search_name(dir_name: &str) -> String {
         }
     }
 
-    let trimmed = result.split_whitespace().collect::<Vec<_>>().join(" ");
-    if trimmed.is_empty() {
+    let mut title = result.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some(suffix) = VERSION_SUFFIX.find(&title) {
+        title.truncate(suffix.start());
+    }
+    if title.is_empty() {
         dir_name.trim().to_string()
     } else {
-        trimmed
+        title
     }
 }
 
@@ -654,6 +664,35 @@ mod tests {
             trim_dirname_to_search_name("【品牌】 游戏名 （初回版）"),
             "游戏名"
         );
+    }
+
+    #[test]
+    fn trim_dirname_removes_trailing_versions() {
+        for suffix in [
+            " ver_1.02",
+            " ver1.04",
+            " v1.31_ch",
+            "_Ver1.1",
+            " Ver.2026.11.24",
+        ] {
+            assert_eq!(
+                trim_dirname_to_search_name(&format!("[社团] 游戏2～副标题～{suffix} (汉化)")),
+                "游戏2～副标题～"
+            );
+        }
+    }
+
+    #[test]
+    fn trim_dirname_preserves_title_numbers() {
+        for name in [
+            "游戏 V3",
+            "游戏 1.02",
+            "游戏 Ver1.1 外传",
+            "游戏―副标题―",
+            "v1.31_ch",
+        ] {
+            assert_eq!(trim_dirname_to_search_name(name), name);
+        }
     }
 
     #[test]
