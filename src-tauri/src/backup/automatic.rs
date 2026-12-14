@@ -37,6 +37,12 @@ pub async fn create_auto_backup(
     request: AutoBackupRequest,
     db: State<'_, DatabaseConnection>,
 ) -> Result<AutoBackupResult, String> {
+    // 冷备份必须先等 CLI 完成，不能持有其写入也需要的备份锁。
+    let _cli_guard = if matches!(request.trigger, AutoBackupTrigger::Exit) {
+        Some(crate::cli::pause_database().await)
+    } else {
+        None
+    };
     let _operation_guard = acquire_database_backup_operation_lock().await;
     ensure_database_backup_available()?;
 

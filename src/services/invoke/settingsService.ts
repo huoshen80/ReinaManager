@@ -54,6 +54,10 @@ export interface SavedataBackupRootMigrationResult {
 class SettingsService extends BaseService {
 	private developmentMode?: Promise<boolean>;
 
+	getCliRevision(): Promise<number> {
+		return this.invoke<number>("get_cli_revision");
+	}
+
 	isDevelopment(): Promise<boolean> {
 		// 前端构建模式可能与 Tauri 不同，系统集成功能统一以后端环境为准。
 		this.developmentMode ??= this.invoke<boolean>("is_development").catch(

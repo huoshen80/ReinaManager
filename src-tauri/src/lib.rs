@@ -1,4 +1,5 @@
 mod backup;
+mod cli;
 mod database;
 mod entity;
 mod game;
@@ -32,7 +33,6 @@ use oauth::commands::{
     bgm_oauth_login_token, oauth_cancel_login, oauth_exchange_code, oauth_get_session,
     oauth_logout, oauth_start_login, oauth_update_profile,
 };
-use tauri::Manager;
 use utils::{
     fs::{
         copy_file, delete_file, inspect_user_path, is_portable_mode, open_directory,
@@ -55,14 +55,19 @@ pub fn run() {
     let mut context = tauri::generate_context!();
     configure_runtime(&mut context);
 
+    // headless 是首次启动方式；界面中的重启不能再次退回无窗口状态。
+    let mut restart_environment = tauri::Env::default();
+    restart_environment
+        .args_os
+        .retain(|arg| arg != "--headless");
+
     let builder =
         register_image_proxy_protocol(register_game_cover_protocol(tauri::Builder::default()))
+            .manage(restart_environment)
             // 单实例插件必须最先注册，第二实例传入的深链接才能稳定转交给主实例。
-            .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
+            .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+                if !lifecycle::is_headless(args) {
+                    lifecycle::activate_gui(app);
                 }
             }))
             .manage(InstallProtocolState::default())
@@ -96,6 +101,7 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            cli::server::get_cli_revision,
             check_app_update,
             inspect_update_installation,
             // 工具类 commands
@@ -181,6 +187,7 @@ pub fn run() {
             create_collection,
             find_root_collections,
             get_root_collections_with_count,
+            get_collection,
             update_collection,
             delete_collection,
             remove_games_from_collection,

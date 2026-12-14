@@ -351,6 +351,7 @@ async fn import_prepared_database(
     {
         return Err("不能导入当前正在使用的数据库文件".into());
     }
+    let _cli_guard = crate::cli::pause_database().await;
     let _operation_guard = acquire_database_backup_operation_lock().await;
     ensure_database_backup_available()?;
 
