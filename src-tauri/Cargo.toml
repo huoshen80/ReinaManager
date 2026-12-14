@@ -1,5 +1,5 @@
 [workspace]
-members = ["reina-path", "migration", "reina-download"]
+members = ["reina-path", "migration", "reina-download", "reinacli"]
 
 [package]
 name = "ReinaManager"
@@ -72,6 +72,7 @@ parking_lot = "0.13.0"
 sha2 = "0.11.2"
 blake3 = "1.8.8"
 reina-download = { path = "reina-download" }
+reinacli = { path = "reinacli", default-features = false }
 
 # Async runtime / DB
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "sync", "fs", "io-util", "net", "process"] }

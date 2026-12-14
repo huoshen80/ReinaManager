@@ -1,0 +1,21 @@
+[package]
+name = "reinacli"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "ReinaManager 本地命令行客户端"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reina-path = { path = "../reina-path" }
+clap = { version = "4", features = ["derive"], optional = true }
+
+[features]
+default = ["cli"]
+cli = ["dep:clap"]
+
+[[bin]]
+name = "reinacli"
+path = "src/main.rs"
+required-features = ["cli"]
