@@ -6,8 +6,8 @@
 	"build": {
 		"frontendDist": "../dist",
 		"devUrl": "http://localhost:5173",
-		"beforeDevCommand": "pnpm dev",
-		"beforeBuildCommand": "pnpm build"
+		"beforeDevCommand": "pnpm build:cli --debug && pnpm dev",
+		"beforeBuildCommand": "pnpm build:cli && pnpm build"
 	},
 	"app": {
 		"withGlobalTauri": false,
@@ -39,6 +39,7 @@
 	"bundle": {
 		"active": true,
 		"targets": "all",
+		"externalBin": ["target/cli/reinacli"],
 		"resources": {
 			"target/7zip/": "tools/7zip"
 		},

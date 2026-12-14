@@ -11,6 +11,7 @@
 | `install` | 安装协议、持久化任务、下载、校验、解压和导入 |
 | `backup` | 数据库、封面、游戏存档备份与恢复 |
 | `oauth` | 提供方授权、本地回调和凭据交换 |
+| `cli` | 独立客户端的本机请求入口、鉴权、业务分发和写入通知 |
 | `utils` | 文件、HTTP、图片协议、日志、更新和运行环境 |
 
 安装下载引擎位于独立 crate `src-tauri/reina-download`，由 `install/download.rs` 接入。Windows、Linux 的游戏启动与监控分别实现；当前没有 macOS 对应实现。
@@ -18,11 +19,13 @@
 ## 数据库边界
 
 ```text
-Tauri command → database/service.rs → DTO 清洗与校验
+database/commands/ 或 cli/dispatch.rs → database/service/ → DTO 清洗与校验
              → database/repository/ → SeaORM entity / transaction → SQLite
 ```
 
 `database/db.rs` 管理连接与 SQLite 配置。安装、备份等工作流可直接组合仓储、实体、文件系统和 HTTP。
+
+CLI 与 Tauri commands 共用业务实现。Command 负责提取 Tauri 状态和转换参数，CLI 负责通信及协议适配。公共 Service 不依赖 Tauri State 或 CLI 协议，统一处理业务校验、操作锁和文件清理。游戏列表复用排序 ID 和按 ID 读取完整聚合的仓储入口，分组成员由收藏仓储去重。本地通信契约与客户端位于 [`reinacli`](../../src-tauri/reinacli)，应用侧入口位于 [`cli`](../../src-tauri/src/cli.rs)。通信信息随运行环境与数据目录隔离，数据库关闭或替换前停止接收请求并等待当前操作结束。
 
 - 游戏聚合写入在同一事务中维护 `games` 与 `game_sources`；来源的外部 ID 和元数据不能同时为空。
 - 合集、会话统计等跨表不变量由仓储事务维护；安装导入将游戏写入与任务完成提交到同一事务。

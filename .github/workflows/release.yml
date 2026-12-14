@@ -375,6 +375,7 @@ jobs:
           }
           New-Item -ItemType Directory -Path $resourcesDataDir -Force | Out-Null
           Copy-Item "src-tauri/target/$target/release/ReinaManager.exe" "$portableRoot/ReinaManager.exe"
+          Copy-Item "src-tauri/target/$target/release/reinacli.exe" "$portableRoot/reinacli.exe"
           Compress-Archive -Path "$portableRoot/*" -DestinationPath $zipPath
       - name: Upload portable package to Draft Release
         shell: bash
