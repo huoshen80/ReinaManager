@@ -7,23 +7,30 @@ use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-fn connect() -> Result<(TcpStream, Endpoint), String> {
-    let file = std::fs::File::open(endpoint_path()?).map_err(|e| e.to_string())?;
+fn connect() -> Result<Option<(TcpStream, Endpoint)>, String> {
+    let file = match std::fs::File::open(endpoint_path()?) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
     let endpoint: Endpoint = serde_json::from_reader(file.take(4096))
         .map_err(|_| "CLI 连接信息无效，请重启 ReinaManager".to_string())?;
     if endpoint.version != PROTOCOL_VERSION || endpoint.port == 0 || endpoint.token.len() != 64 {
         return Err("CLI 协议版本不匹配或连接信息无效，请使用配套客户端".into());
     }
-    let stream = TcpStream::connect_timeout(
+    let stream = match TcpStream::connect_timeout(
         &SocketAddr::from((Ipv4Addr::LOCALHOST, endpoint.port)),
         Duration::from_millis(500),
-    )
-    .map_err(|e| e.to_string())?;
-    Ok((stream, endpoint))
+    ) {
+        Ok(stream) => stream,
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    Ok(Some((stream, endpoint)))
 }
 
 fn connect_or_start() -> Result<(TcpStream, Endpoint), String> {
-    if let Ok(connection) = connect() {
+    if let Ok(Some(connection)) = connect() {
         return Ok(connection);
     }
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -57,7 +64,7 @@ fn connect_or_start() -> Result<(TcpStream, Endpoint), String> {
         .map_err(|e| format!("启动 ReinaManager 后台失败: {e}"))?;
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     loop {
-        if let Ok(connection) = connect() {
+        if let Ok(Some(connection)) = connect() {
             // 后台是常驻进程，回收句柄由独立线程负责，不阻塞本次命令。
             std::thread::spawn(move || {
                 let _ = child.wait();
@@ -82,11 +89,31 @@ fn connect_or_start() -> Result<(TcpStream, Endpoint), String> {
 
 /// 每次调用独立连接，写操作不会自动重试，避免回包丢失后重复应用。
 pub fn send_request(request: Request) -> Result<Response, String> {
-    let (mut stream, endpoint) = connect_or_start()?;
+    let quitting = matches!(request, Request::AppQuit);
+    let (mut stream, endpoint) = if matches!(request, Request::AppStatus | Request::AppQuit) {
+        let Some(connection) = connect()? else {
+            return Ok(Response::Ok {
+                data: serde_json::json!({
+                    "running": false, "gui": false, "visible": false, "headless": false
+                }),
+            });
+        };
+        connection
+    } else {
+        connect_or_start()?
+    };
     let timeout = Some(Duration::from_secs(
         if matches!(
             request,
-            Request::Scan { .. } | Request::Steam { .. } | Request::Metadata { .. }
+            Request::DatabaseBackup | Request::DatabaseRestore { .. } | Request::AppQuit
+        ) {
+            1800
+        } else if matches!(
+            request,
+            Request::Scan { .. }
+                | Request::Steam { .. }
+                | Request::Metadata { .. }
+                | Request::GameLaunch { .. }
         ) {
             180
         } else {
@@ -106,7 +133,7 @@ pub fn send_request(request: Request) -> Result<Response, String> {
     })
     .map_err(|e| e.to_string())?;
     if bytes.len() > MAX_REQUEST_BYTES {
-        return Err("请求超过 64 KiB，请缩小修改范围".into());
+        return Err("请求超过 8 MiB，请缩小修改范围".into());
     }
     stream
         .write_all(&(bytes.len() as u32).to_be_bytes())
@@ -124,5 +151,18 @@ pub fn send_request(request: Request) -> Result<Response, String> {
     stream
         .read_exact(&mut bytes)
         .map_err(|_| "读取结果中断，请查询当前数据确认操作结果".to_string())?;
-    serde_json::from_slice(&bytes).map_err(|_| "主程序返回了无效响应，请确认客户端版本一致".into())
+    let response: Response =
+        serde_json::from_slice(&bytes).map_err(|_| "主程序返回了无效响应，请确认客户端版本一致")?;
+    if quitting && matches!(response, Response::Ok { .. }) {
+        // 退出响应先于服务端清理连接文件，避免下一条还原命令误连旧实例。
+        let path = endpoint_path()?;
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while path.try_exists().map_err(|e| e.to_string())? {
+            if std::time::Instant::now() >= deadline {
+                return Err("退出后仍有连接信息，请用 app status 确认实例状态".into());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    Ok(response)
 }

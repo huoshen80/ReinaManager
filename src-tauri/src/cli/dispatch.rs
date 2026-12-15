@@ -1,12 +1,104 @@
 use reinacli::Request;
 use sea_orm::DatabaseConnection;
 use serde_json::{Map, Value, json};
+use tauri::{AppHandle, Manager};
 
 use crate::database::dto::{InsertGameData, UpdateCollectionData, UpdateGameData};
 use crate::database::service;
 
 pub(super) async fn execute(db: &DatabaseConnection, request: Request) -> Result<Value, String> {
+    execute_with_app(db, request, None).await
+}
+
+pub(super) async fn execute_with_app(
+    db: &DatabaseConnection,
+    request: Request,
+    app: Option<&AppHandle>,
+) -> Result<Value, String> {
+    use crate::game::{launch, monitor};
     match request {
+        Request::AppStatus => {
+            let app = app.ok_or("主程序未就绪")?;
+            let window = app.get_webview_window("main");
+            let visible = window
+                .as_ref()
+                .map(|w| w.is_visible())
+                .transpose()
+                .map_err(|e| e.to_string())?
+                .unwrap_or(false);
+            Ok(json!({
+                "running": true, "gui": window.is_some(), "visible": visible,
+                "headless": window.is_none() && crate::lifecycle::is_headless(std::env::args_os()),
+                "game_busy": monitor::has_sessions(),
+                "install_busy": app.state::<crate::install::TaskRuntimeState>().is_busy()
+            }))
+        }
+        Request::AppQuit => Err("退出请求需要由主程序处理".into()),
+        Request::GamesRunning => encode(monitor::running_games()),
+        Request::GameLaunch { id, elapsed } => {
+            positive_id(id)?;
+            let app = app.ok_or("主程序未就绪")?;
+            let mode = if elapsed {
+                monitor::TimeTrackingMode::Elapsed
+            } else {
+                monitor::TimeTrackingMode::Playtime
+            };
+            match launch::launch_game(app.clone(), app.state(), id as u32, None, mode).await? {
+                launch::LaunchResult::Failed { message, .. } => Err(message),
+                result => encode(result),
+            }
+        }
+        Request::GameStop { id } => {
+            positive_id(id)?;
+            if !monitor::is_running(id as u32) {
+                return Err("该游戏未在运行中".into());
+            }
+            #[cfg(target_os = "windows")]
+            let result = launch::stop_game(id as u32).await?;
+            #[cfg(target_os = "linux")]
+            let result = launch::stop_game(app.ok_or("主程序未就绪")?.state(), id as u32).await?;
+            encode(result)
+        }
+        Request::DatabaseBackup => encode(crate::backup::database::backup_library(db).await?),
+        Request::DatabaseRestore { path, confirm } => {
+            if !confirm {
+                return Err("还原需要 --confirm".into());
+            }
+            let app = app.ok_or("主程序未就绪")?;
+            let _window = crate::lifecycle::WINDOW_CREATION.lock().await;
+            if !crate::lifecycle::is_headless(std::env::args_os())
+                || app.get_webview_window("main").is_some()
+            {
+                return Err("请先退出图形界面，再通过 CLI 还原数据库".into());
+            }
+            if monitor::has_sessions() || app.state::<crate::install::TaskRuntimeState>().is_busy()
+            {
+                return Err("游戏或安装任务正在运行，无法还原数据库".into());
+            }
+            if !path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("7z") || e.eq_ignore_ascii_case("db"))
+            {
+                return Err("仅支持 .7z 或 .db 备份".into());
+            }
+            let result = crate::backup::database::restore_library(&path, false, db).await?;
+            if !result.success {
+                let mut message = result.message;
+                for path in [
+                    result.backup_path,
+                    result.recovery_path,
+                    result.covers_recovery_path,
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    message.push_str(&format!("\n保留文件: {path}"));
+                }
+                return Err(message);
+            }
+            encode(result)
+        }
         Request::Metadata {
             operation,
             language,

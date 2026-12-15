@@ -19,7 +19,7 @@ use crate::utils::{
 
 const SILENT_STARTUP_STORE_KEY: &str = "silent_startup";
 
-static WINDOW_CREATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static WINDOW_CREATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static GUI_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -40,7 +40,9 @@ pub fn activate_gui(app: &AppHandle) {
         let _guard = WINDOW_CREATION.lock().await;
         // 窗口构建放到工作线程，避免 Windows 事件回调内等待 WebView 导致死锁。
         let result = tauri::async_runtime::spawn_blocking(move || {
-            if app.try_state::<sea_orm::DatabaseConnection>().is_none() {
+            if app.try_state::<sea_orm::DatabaseConnection>().is_none()
+                || crate::backup::common::ensure_database_backup_available().is_err()
+            {
                 return Ok(());
             }
             if app.get_webview_window("main").is_none() {
@@ -270,6 +272,10 @@ async fn initialize_database(
         "启动初始化完成: {startup_context} database_migration=completed {file_migration_summary}"
     );
     app.manage(conn.clone());
+    match recover_interrupted_tasks(&conn).await {
+        Ok(task_ids) => resume_pending_tasks(app, &conn, task_ids),
+        Err(error) => log::error!("恢复中断任务失败: {error}"),
+    }
     if let Err(error) = crate::cli::start(app.clone(), conn.clone()).await {
         if is_headless(std::env::args_os()) {
             log::error!("后台 CLI 服务启动失败: {error}");
@@ -283,10 +289,6 @@ async fn initialize_database(
         log::warn!("CLI 服务启动失败: {error}");
     }
 
-    match recover_interrupted_tasks(&conn).await {
-        Ok(task_ids) => resume_pending_tasks(app, &conn, task_ids),
-        Err(error) => log::error!("恢复中断任务失败: {error}"),
-    }
     Ok(warning)
 }
 

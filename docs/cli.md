@@ -6,7 +6,13 @@
 
 `ReinaManager --headless` 只初始化后端业务与 CLI 服务，不创建 WebView 或加载 React。它与隐藏窗口的静默启动不同；在线元数据查询和指定来源匹配可用，托盘和自动备份调度不会在此模式运行。
 
-后台常驻后，用户正常打开 ReinaManager 时，单实例机制会让原进程创建并显示主窗口，复用已有数据库连接；再次执行 CLI 或启动 `--headless` 不会弹出界面。需要结束后台时，可以正常打开界面后使用应用退出功能。
+后台常驻后，用户正常打开 ReinaManager 时，单实例机制会让原进程创建并显示主窗口，复用已有数据库连接；再次执行 CLI 或启动 `--headless` 不会弹出界面。
+
+`reinacli app status --json` 和 `reinacli app quit` 只连接当前环境的已有实例，不会唤醒主程序。没有可连接的实例时返回 `running: false`，重复退出也可安全执行。连接信息损坏或协议不一致时会报错。
+
+- `gui` 表示主窗口存在，`visible` 表示窗口可见。隐藏到托盘时前者为真、后者为假。纯后台运行时 `headless` 为真。
+- `game_busy` 和 `install_busy` 表示有游戏正在启动或监控、有安装任务正在执行。任一为真时拒绝退出。
+- `app quit` 退出整个实例。GUI 会执行正常的窗口状态保存和按偏好配置的退出备份。还原前若有 GUI，先正常退出，成功后再调用 `database restore`。不要用会自动唤醒后台的 `ping` 确认退出。
 
 客户端只在发送业务请求之前尝试启动后台。请求发出后发生断连或超时不会自动重试写入。等待启动超时也不会强制结束可能仍在执行数据迁移的后台。
 
@@ -64,7 +70,7 @@ reinacli metadata get --source dlsite --id RJ123456 --language ja-JP
 - `bgm`、`vndb` 的候选已有所需资料时可以跳过 `metadata get`。从 `candidates` 中取出选中的一项，将 `source` 和 `external_id` 之外的字段放入 `data`，组成 `{ id_type: source, sources: [{ source, external_id, data }] }`。不要直接提交整个搜索响应或扁平候选。
 - `hikarinagi`、`ymgal`、`kun`、`dlsite`、`erogamescape` 选定后按 ID 补一次详情。BGM 或 VNDB 候选缺少所需字段时也走这一步。更新会替换该来源的资料，写入前应确认内容完整。
 
-`games update` 可直接读取详情查询输出的 UTF-8 JSON 草稿，`--file -` 从标准输入读取。输入与封装后的请求均受 64 KiB 上限约束。写入时仅更新草稿主来源并切换到该来源展示，忽略仅含 ID 的关联来源，保留其他来源、自定义字段和本地路径。不会再次请求元数据。多源写入仍使用显式的 `upsert_sources` 补丁。
+`games update` 可直接读取详情查询输出的 UTF-8 JSON 草稿，`--file -` 从标准输入读取。输入与封装后的请求均受 8 MiB 上限约束。写入时仅更新草稿主来源并切换到该来源展示，忽略仅含 ID 的关联来源，保留其他来源、自定义字段和本地路径。不会再次请求元数据。多源写入仍使用显式的 `upsert_sources` 补丁。
 
 按名称执行 `search` 或 `metadata search` 时，可以用 `--sources bgm,vndb` 临时选择 2 至 4 个不同来源，不能与 `--source` 同用。单源查询用 `--source`。
 
@@ -84,6 +90,22 @@ reinacli metadata get --source dlsite --id RJ123456 --language ja-JP
 | 刷新已有资料 | 按原绑定的来源和 ID 获取详情，核对返回身份 | 只提交成功的 `upsert_sources`，省略 `id_type`，避免切换展示来源 |
 
 CLI 不自动追查关联。详情只返回 Mixed 已启用的关联来源，未返回关联不代表原绑定失效。每个来源只保留一条完整记录，失败项不清空、不删除。将同一游戏的变更合成一次 `games update`，没有有效变更则跳过。写入后核对来源 ID 和展示模式。
+
+## 运行游戏和备份游戏库
+
+```text
+reinacli games launch 123
+reinacli games running --json
+reinacli games stop 123
+reinacli database backup --json
+reinacli database restore "D:\Backups\reina.7z" --confirm
+```
+
+启动使用库内配置，默认按活跃时间计时，指定 `--elapsed` 则按启动至退出的时间结算。运行列表只包含本实例监控的游戏，返回本地 ID、开始时间戳、累计活跃秒数和计时模式。停止会终止游戏进程，未保存进度可能丢失。会话结算后才从列表移除。纯后台运行时不会执行前端的游戏退出存档自动备份。
+
+手动备份返回数据库与自定义封面的 7z 包路径，不包含游戏存档。还原前退出 GUI，确保没有运行中的游戏和安装任务。还原必须显式传入 `--confirm`，保护备份失败时中止。7z 替换数据库和自定义封面，db 仅替换数据库。成功后后台退出，下次命令重新唤醒。如果回滚失败，请按错误中的恢复路径处理，避免直接重试。
+
+可将 [reinacli Skill](../skills/reinacli/SKILL.md) 所在目录复制到 Agent 的技能目录，配合 `reinacli guide` 使用。
 
 ## 修改游戏
 

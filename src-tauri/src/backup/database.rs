@@ -5,7 +5,6 @@ use crate::backup::common::{
     temporary_sibling_path,
 };
 use crate::backup::covers::scan_and_copy_custom_covers;
-use crate::database::db::close_connection;
 use migration::{Migrator, MigratorTrait};
 use sea_orm::{
     ConnectOptions, ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement,
@@ -35,9 +34,13 @@ pub struct ImportResult {
 /// 手动备份数据库和自定义封面的完整数据包。
 #[command]
 pub async fn backup_database(db: State<'_, DatabaseConnection>) -> Result<BackupResult, String> {
+    backup_library(db.inner()).await
+}
+
+pub(crate) async fn backup_library(db: &DatabaseConnection) -> Result<BackupResult, String> {
     let _operation_guard = acquire_database_backup_operation_lock().await;
     ensure_database_backup_available()?;
-    backup_data_file(&db, &reina_path::get_base_data_dir()?.join("covers")).await
+    backup_data_file(db, &reina_path::get_base_data_dir()?.join("covers")).await
 }
 
 async fn backup_data_file(db: &DatabaseConnection, covers: &Path) -> Result<BackupResult, String> {
@@ -232,16 +235,26 @@ pub async fn import_database(
     allow_backup_failure: Option<bool>,
     db: State<'_, DatabaseConnection>,
 ) -> Result<ImportResult, String> {
-    let target = get_db_path()?;
-    let covers = reina_path::get_base_data_dir()?.join("covers");
-    import_database_at_paths(
+    let result = restore_library(
         Path::new(&source_path),
-        &target,
-        &covers,
         allow_backup_failure.unwrap_or(false),
         db.inner(),
     )
-    .await
+    .await;
+    if ensure_database_backup_available().is_err() {
+        crate::cli::shutdown().await;
+    }
+    result
+}
+
+pub(crate) async fn restore_library(
+    source: &Path,
+    allow_backup_failure: bool,
+    db: &DatabaseConnection,
+) -> Result<ImportResult, String> {
+    let target = get_db_path()?;
+    let covers = reina_path::get_base_data_dir()?.join("covers");
+    import_database_at_paths(source, &target, &covers, allow_backup_failure, db).await
 }
 
 async fn import_database_at_paths(
@@ -397,7 +410,8 @@ async fn import_prepared_database(
         return Err(error);
     }
     mark_database_backup_unavailable();
-    if let Err(error) = close_connection(db.clone()).await {
+    // 已独占 CLI 数据库访问，调用方负责在回包后停服，避免等待当前请求自身。
+    if let Err(error) = db.clone().close().await {
         fs::remove_file(&staged).ok();
         return Ok(import_failure(
             import_error("关闭数据库失败，旧数据未改动", error),

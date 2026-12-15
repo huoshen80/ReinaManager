@@ -1,6 +1,6 @@
 # ReinaCLI Agent Guide
 
-Use `reinacli help` or `reinacli help <command> [subcommand]` for syntax. Help and this guide work offline. Other commands connect to the local app and can start it in the background. Add `--dev` only for the development library.
+Use `reinacli help` or `reinacli help <command> [subcommand]` for syntax. Help and this guide work offline. Only `app status` and `app quit` probe the existing instance without starting it. Other commands can start the app in the background. Add `--dev` only for the development library.
 
 ## Read the library
 
@@ -44,7 +44,14 @@ const patch = { upsert_sources: records };
 if (switchToMixed) patch.id_type = "mixed";
 ```
 
-Serialize the patch as UTF-8 JSON. Run `reinacli games update <game-id> --file patch.json --json` once and check the returned source IDs and display mode. Both input and encoded request must fit within 64 KiB.
+Serialize the patch as UTF-8 JSON. Run `reinacli games update <game-id> --file patch.json --json` once and check the returned source IDs and display mode. Both input and encoded request must fit within 8 MiB.
+
+## Run games and manage library backups
+
+- Check `app status --json` before restore. A hidden tray window still has `gui: true`. If authorized to close the app, use `app quit` and wait for success. It exits the whole instance, including the GUI, and refuses while games or installation jobs are active. Use `app status`, not `ping`, to recheck without starting the host.
+
+- Use `games running --json` to check sessions tracked by this instance. `games launch <game-id>` tracks active time by default. Add `--elapsed` for wall time. Only use `games stop <game-id>` when termination was requested. Unsaved progress can be lost. Recheck after session settlement.
+- `database backup --json` returns the archive path. This includes the library and custom covers, not saved games. Restore only a user-selected backup with explicit authorization to replace the library. `database restore "<path>" --confirm` requires an idle headless instance. A .7z package also replaces custom covers. A .db file replaces only the database. On success the host exits and the next command can start it again. On recovery errors report the preserved paths and do not retry.
 
 ## Playtime
 

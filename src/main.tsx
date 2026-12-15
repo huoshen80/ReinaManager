@@ -20,6 +20,7 @@ import { CacheProvider } from "@emotion/react";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { isTauri } from "@tauri-apps/api/core";
 import { queryClient } from "@/providers/queryClient";
+import { listenForCliQuit } from "@/services/appExit";
 import { startAutoBackupScheduler } from "@/services/autoBackupScheduler";
 import { initPathCache } from "@/services/fs/pathCache";
 import { initTray } from "@/services/plugins/trayService";
@@ -60,6 +61,7 @@ document.addEventListener("keydown", (e) => {
 initializeStores().then(async () => {
 	if (isTauri()) {
 		startAutoBackupScheduler();
+		void listenForCliQuit().catch(console.error);
 	}
 
 	const currentLocation = routers.state.location;

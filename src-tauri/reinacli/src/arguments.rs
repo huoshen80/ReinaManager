@@ -57,6 +57,16 @@ pub struct Arguments {
 enum Command {
     /// 检查主程序连接和协议版本。
     Ping,
+    /// 查询或退出当前实例，不自动启动主程序。
+    App {
+        #[command(subcommand)]
+        command: App,
+    },
+    /// 手动备份或还原游戏库。
+    Database {
+        #[command(subcommand)]
+        command: Database,
+    },
     /// 只读搜索在线候选，或按来源 ID 预览可匹配的作品详情。
     #[command(
         group(ArgGroup::new("lookup").args(["query", "external_id"]).required(true)),
@@ -193,7 +203,43 @@ enum Stats {
 }
 
 #[derive(Subcommand)]
+enum App {
+    /// 查询运行状态、窗口和后台任务。
+    Status,
+    /// 正常退出整个主程序，游戏或安装任务运行时拒绝退出。
+    Quit,
+}
+
+#[derive(Subcommand)]
+enum Database {
+    /// 备份数据库和自定义封面，返回备份文件路径。
+    Backup,
+    /// 用 7z 数据包或 db 文件替换当前库，仅限无界面且空闲的后台。
+    Restore {
+        path: PathBuf,
+        /// 确认替换当前数据库。保护备份失败时中止。
+        #[arg(long, required = true)]
+        confirm: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum Games {
+    /// 启动库中游戏并监控游玩时间。
+    Launch {
+        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
+        id: i32,
+        /// 记录启动到退出的总时间，默认仅记录活跃时间。
+        #[arg(long)]
+        elapsed: bool,
+    },
+    /// 终止正在监控的游戏，未保存的进度可能丢失。
+    Stop {
+        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
+        id: i32,
+    },
+    /// 列出当前主程序监控的游戏。
+    Running,
     /// 列出指定来源的本地游戏 ID 和来源作品 ID。
     Bindings {
         /// 来源标识，例如 bgm、vndb 或 kun。
@@ -436,6 +482,18 @@ impl Arguments {
     pub fn request(self) -> Result<Option<Request>, String> {
         Ok(Some(match self.command {
             Command::Ping => Request::Ping,
+            Command::App { command } => match command {
+                App::Status => Request::AppStatus,
+                App::Quit => Request::AppQuit,
+            },
+            Command::Database { command } => match command {
+                Database::Backup => Request::DatabaseBackup,
+                Database::Restore { path, confirm } => Request::DatabaseRestore {
+                    path: std::path::absolute(path)
+                        .map_err(|e| format!("无法解析备份路径: {e}"))?,
+                    confirm,
+                },
+            },
             Command::Guide => return Ok(None),
             Command::Search {
                 options,
@@ -537,6 +595,9 @@ impl Arguments {
                 Stats::DeleteSession { session_id } => Request::StatsDeleteSession { session_id },
             },
             Command::Games { command } => match command {
+                Games::Launch { id, elapsed } => Request::GameLaunch { id, elapsed },
+                Games::Stop { id } => Request::GameStop { id },
+                Games::Running => Request::GamesRunning,
                 Games::Bindings { source } => Request::GamesBindings { source },
                 Games::List {
                     query,
@@ -647,7 +708,7 @@ fn read_json(path: PathBuf) -> Result<serde_json::Value, String> {
         .read_to_end(&mut bytes)
         .map_err(|e| format!("无法读取输入文件: {e}"))?;
     if bytes.len() > MAX_REQUEST_BYTES {
-        return Err("输入文件超过 64 KiB".into());
+        return Err("输入超过 8 MiB".into());
     }
     serde_json::from_slice(&bytes).map_err(|e| format!("输入文件不是有效 JSON: {e}"))
 }

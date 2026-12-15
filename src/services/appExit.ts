@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { StateFlags, saveWindowState } from "@tauri-apps/plugin-window-state";
@@ -272,3 +273,18 @@ export const destroyCurrentWindow = async (): Promise<boolean> => {
 export const exitCurrentWindowFromTray = async (): Promise<void> => {
 	await destroyCurrentWindow();
 };
+
+export const listenForCliQuit = () =>
+	listen("cli-quit", async () => {
+		if (activeTerminationPermit || getRunningGameCount()) {
+			await emit("cli-quit-result", false);
+			return;
+		}
+		try {
+			await emit("cli-quit-result", true);
+			if (await destroyCurrentWindow()) return;
+		} catch (error) {
+			console.error("CLI 请求退出失败", error);
+		}
+		await emit("cli-quit-result", false);
+	});

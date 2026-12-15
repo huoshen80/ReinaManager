@@ -4,7 +4,6 @@ use crate::backup::common::{
     resolve_backup_dir,
 };
 use crate::backup::database::backup_data_archive_to;
-use crate::database::db::close_connection;
 use sea_orm::DatabaseConnection;
 use serde::{Deserialize, Serialize};
 use tauri::{State, command};
@@ -64,7 +63,10 @@ pub async fn create_auto_backup(
     let mut warnings = Vec::new();
 
     if cold_database_path.is_some() {
-        close_connection(db.inner().clone())
+        // 已持有独占许可，保留 CLI 连接到退出事件，以便通知发起退出的客户端。
+        db.inner()
+            .clone()
+            .close()
             .await
             .map_err(|e| format!("关闭数据库连接失败: {e}"))?;
         mark_database_backup_unavailable();

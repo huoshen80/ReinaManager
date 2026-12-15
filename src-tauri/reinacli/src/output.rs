@@ -20,6 +20,23 @@ pub fn error(json: bool, code: &str, message: &str) -> String {
 
 pub fn formatter(request: &Request) -> fn(&Value) -> String {
     match request {
+        Request::GamesRunning => |data| {
+            table(
+                data,
+                "游戏 ID    开始时间戳    活跃秒数    计时模式",
+                &[
+                    "game_id",
+                    "start_time",
+                    "total_seconds",
+                    "time_tracking_mode",
+                ],
+            )
+        },
+        Request::GameLaunch { .. }
+        | Request::GameStop { .. }
+        | Request::DatabaseBackup
+        | Request::DatabaseRestore { .. } => details,
+        Request::AppStatus | Request::AppQuit => details,
         Request::Ping => |data| {
             format!(
                 "已连接 {} {}",

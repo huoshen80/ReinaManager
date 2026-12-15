@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 pub const PROTOCOL_VERSION: u32 = 1;
-pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
+pub const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 /// 连接信息仅保存在当前用户的系统数据目录，便携版也不把令牌放在共享安装目录。
@@ -44,6 +44,21 @@ pub struct GameListOptions {
 #[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Ping,
+    AppStatus,
+    AppQuit,
+    GameLaunch {
+        id: i32,
+        elapsed: bool,
+    },
+    GameStop {
+        id: i32,
+    },
+    GamesRunning,
+    DatabaseBackup,
+    DatabaseRestore {
+        path: PathBuf,
+        confirm: bool,
+    },
     Metadata {
         operation: MetadataOperation,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -189,6 +204,7 @@ impl Request {
         matches!(
             self,
             Self::GameUpdate { .. }
+                | Self::DatabaseRestore { .. }
                 | Self::StatsAddSession { .. }
                 | Self::StatsDeleteSession { .. }
                 | Self::GameCreate { .. }

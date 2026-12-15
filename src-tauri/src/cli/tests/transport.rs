@@ -53,6 +53,7 @@ async fn transport_authenticates_before_writing_and_reports_committed_data() {
             server_db,
             receiver,
             Arc::new(RwLock::new(())),
+            None,
             move || {
                 count.fetch_add(1, Ordering::SeqCst);
             },
@@ -134,6 +135,7 @@ async fn shutdown_finishes_an_inflight_write_instead_of_cancelling_it() {
             server_db,
             receiver,
             server_gate,
+            None,
             || {},
         )
         .await;

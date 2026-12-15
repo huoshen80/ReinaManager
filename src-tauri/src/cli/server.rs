@@ -8,7 +8,7 @@ use reinacli::{
 };
 use sea_orm::DatabaseConnection;
 use tauri::async_runtime::JoinHandle;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Listener, Manager};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, RwLock, RwLockWriteGuard, watch};
@@ -60,6 +60,7 @@ pub(crate) async fn start(app: AppHandle, db: DatabaseConnection) -> Result<(), 
             db,
             receiver,
             DATABASE_GATE.clone(),
+            Some(app.clone()),
             move || {
                 REVISION.fetch_add(1, Ordering::Release);
                 if let Err(error) = app.emit("cli-data-changed", ()) {
@@ -149,12 +150,55 @@ async fn write_response(stream: &mut TcpStream, response: Response) -> Result<()
     stream.write_all(&bytes).await.map_err(|e| e.to_string())
 }
 
+async fn quit(app: &AppHandle, stop: &mut watch::Receiver<bool>) -> Result<(), String> {
+    let _window = crate::lifecycle::WINDOW_CREATION.lock().await;
+    crate::backup::common::ensure_database_backup_available()?;
+    if crate::game::monitor::has_sessions()
+        || app.state::<crate::install::TaskRuntimeState>().is_busy()
+    {
+        return Err("有游戏或安装任务正在运行，无法退出".into());
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        // GUI 持有退出备份偏好，只能通过正常退出流程关闭窗口。
+        let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
+        let listener = app.listen("cli-quit-result", move |event| {
+            let _ = send.send(event.payload() == "true");
+        });
+        let result = async {
+            window.emit("cli-quit", ()).map_err(|e| e.to_string())?;
+            tokio::select! {
+                _ = stop.changed() => return Ok(()),
+                ack = tokio::time::timeout(Duration::from_secs(5), receive.recv()) => {
+                    if !matches!(ack, Ok(Some(true))) {
+                        return Err("界面未就绪或正在执行其他操作，无法确认退出".into());
+                    }
+                }
+            }
+            tokio::select! {
+                _ = stop.changed() => Ok(()),
+                _ = receive.recv() => Err("界面取消退出或退出失败".into()),
+                _ = tokio::time::sleep(Duration::from_secs(1790)) => Err("等待退出超时，请查询主程序状态".into()),
+            }
+        }
+        .await;
+        app.unlisten(listener);
+        result
+    } else if crate::lifecycle::is_headless(std::env::args_os()) {
+        app.exit(0);
+        let _ = stop.changed().await;
+        Ok(())
+    } else {
+        Err("主窗口尚未就绪".into())
+    }
+}
+
 pub(super) async fn serve(
     listener: TcpListener,
     token: String,
     db: DatabaseConnection,
     mut stop: watch::Receiver<bool>,
     gate: Arc<RwLock<()>>,
+    app: Option<AppHandle>,
     changed: impl Fn() + Send,
 ) {
     // 只读扫描与元数据查询独立运行，库内写入仍按接收顺序执行。
@@ -198,11 +242,35 @@ pub(super) async fn serve(
             }
             _ => continue,
         };
+        if matches!(request, reinacli::Request::AppQuit) {
+            // 等待退出时不能持有数据库读许可，退出冷备份需要独占访问。
+            let response = match &app {
+                Some(app) => match quit(app, &mut stop).await {
+                    Ok(()) => Response::Ok {
+                        data: serde_json::json!({"running":false}),
+                    },
+                    Err(error) => Response::error("quit_failed", error),
+                },
+                None => Response::error("quit_failed", "主程序未就绪"),
+            };
+            let _ = tokio::time::timeout(
+                Duration::from_secs(3),
+                write_response(&mut stream, response),
+            )
+            .await;
+            continue;
+        }
         let mutation = request.is_mutation();
-        let guard = tokio::select! {
-            biased;
-            _ = stop.changed() => break,
-            guard = gate.clone().read_owned() => guard,
+        // 还原流程自行获取独占许可，不能再持有读许可。
+        let restoring = matches!(request, reinacli::Request::DatabaseRestore { .. });
+        let guard = if restoring {
+            None
+        } else {
+            Some(tokio::select! {
+                biased;
+                _ = stop.changed() => break,
+                guard = gate.clone().read_owned() => guard,
+            })
         };
         let response = match crate::backup::common::ensure_database_backup_available() {
             Err(error) => Response::error("database_unavailable", error),
@@ -234,9 +302,9 @@ pub(super) async fn serve(
                     continue;
                 }
             }
-            Ok(()) => match super::dispatch::execute(&db, request).await {
+            Ok(()) => match super::dispatch::execute_with_app(&db, request, app.as_ref()).await {
                 Ok(data) => {
-                    if mutation {
+                    if mutation && !restoring {
                         changed();
                     }
                     Response::Ok { data }
@@ -250,6 +318,17 @@ pub(super) async fn serve(
             write_response(&mut stream, response),
         )
         .await;
+        if restoring
+            && crate::backup::common::ensure_database_backup_available().is_err()
+            && app
+                .as_ref()
+                .is_some_and(|app| app.get_webview_window("main").is_none())
+        {
+            if let Some(app) = &app {
+                app.exit(0);
+            }
+            break;
+        }
     }
     // 停止接收后，先释放只读任务持有的数据库访问许可。
     reads.shutdown().await;
