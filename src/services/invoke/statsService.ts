@@ -30,7 +30,18 @@ export interface StopGameResult {
 	terminated_count: number;
 }
 
+export interface RunningGame {
+	game_id: number;
+	start_time: number;
+	total_seconds: number;
+	time_tracking_mode: "playtime" | "elapsed";
+}
+
 class StatsService extends BaseService {
+	runningGames() {
+		return this.invoke<RunningGame[]>("running_games");
+	}
+
 	/**
 	 * 启动游戏并开始监控
 	 */

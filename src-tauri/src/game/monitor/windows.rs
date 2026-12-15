@@ -180,6 +180,10 @@ fn unregister_session(game_id: u32) {
 /// # Returns
 /// 成功返回终止的进程数量，失败返回错误信息
 pub async fn stop_game_session(game_id: u32) -> Result<u32, String> {
+    // CLI 可能在监控任务首次调度前请求停止，不能将尚未注册的会话误报为已停止。
+    if super::is_running(game_id) && !get_sessions().read().contains_key(&game_id) {
+        return Err("游戏监控正在初始化，请稍后再试".into());
+    }
     // 获取会话信息
     let sessions = get_sessions().read();
     let Some(session) = sessions.get(&game_id) else {
@@ -551,6 +555,7 @@ async fn run_game_monitor<R: Runtime>(
             // 前台判定：仅检查共享状态（性能优化的关键）
             if is_foreground {
                 accumulated_seconds += 1;
+                super::session::record_activity(game_id, accumulated_seconds);
 
                 // 发送时间更新
                 if accumulated_seconds > 0

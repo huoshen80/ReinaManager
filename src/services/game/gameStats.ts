@@ -4,6 +4,7 @@ import { createBackupAndSync } from "@/hooks/queries/useSavedata";
 import { queryClient } from "@/providers/queryClient";
 import { snackbar } from "@/providers/snackBar";
 import { gameService, statsService } from "@/services/invoke";
+import type { RunningGame } from "@/services/invoke/statsService";
 import type {
 	GameSession,
 	GameStatistics,
@@ -136,16 +137,20 @@ export async function getFormattedGameStats(
 export async function initGameTimeTracking(
 	onTimeUpdate?: TimeUpdateCallback,
 	onSessionEnd?: SessionEndCallback,
+	onRunning?: (games: RunningGame[]) => void,
 ): Promise<() => void> {
-	// 游戏会话开始
-	const unlistenStart = listen<{
-		gameId: number;
-		processId: number;
-		startTime: number;
-	}>("game-session-started", (event) => {
-		const { gameId } = event.payload;
-		console.log(`游戏 ${gameId} 开始运行`);
-	});
+	// 后打开的 GUI 也需要接管后台已启动的会话，旧快照不能复活已结束的游戏。
+	let revision = 0;
+	const refresh = async () => {
+		const current = ++revision;
+		try {
+			const games = await statsService.runningGames();
+			if (current === revision) onRunning?.(games);
+		} catch (error) {
+			console.error("读取运行中游戏失败", error);
+		}
+	};
+	const unlistenStart = listen("running-games-changed", refresh);
 
 	// 游戏时间更新事件监听
 	const unlistenUpdate = listen<{
@@ -179,6 +184,7 @@ export async function initGameTimeTracking(
 		durationMinutes: number;
 		recordError: string | null;
 	}>("game-session-ended", async (event) => {
+		void refresh();
 		const { gameId, recorded, durationMinutes, recordError } = event.payload;
 
 		try {
@@ -240,6 +246,7 @@ export async function initGameTimeTracking(
 		unlistenUpdate,
 		unlistenEnd,
 	]);
+	await refresh();
 	const unlisteners: UnlistenFn[] = [];
 	let registrationFailed = false;
 	let registrationError: unknown;

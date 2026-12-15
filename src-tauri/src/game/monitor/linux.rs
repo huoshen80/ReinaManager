@@ -590,6 +590,7 @@ async fn run_game_monitor(
             //    这是关键优化点 - 即使最佳 PID 不在前台，其他候选 PID 在前台也算数
             if let Some(foreground_pid) = check_any_foreground(&candidate_pids) {
                 accumulated_seconds += 1;
+                super::session::record_activity(game_id, accumulated_seconds);
 
                 // 如果前台进程不是当前的最佳 PID，考虑切换
                 if foreground_pid != best_pid {

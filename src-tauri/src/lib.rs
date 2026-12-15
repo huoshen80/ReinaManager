@@ -21,6 +21,7 @@ use game::cover::custom::import_clipboard_image_to_temp;
 use game::cover::register_game_cover_protocol;
 use game::drop_import::resolve_bulk_import_paths;
 use game::launch::{launch_game, stop_game};
+use game::monitor::running_games;
 use game::scan::scan_directory_for_games;
 use game::steam::{resolve_steam_shortcut_file, scan_steam_launch_targets};
 use install::protocol::{
@@ -109,6 +110,7 @@ pub fn run() {
             inspect_update_installation,
             // 工具类 commands
             launch_game,
+            running_games,
             stop_game,
             open_directory,
             open_savedata_location,
