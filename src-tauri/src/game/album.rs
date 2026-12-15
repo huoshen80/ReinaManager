@@ -332,6 +332,10 @@ pub async fn delete_album_image_at(
         });
     }
     let _ = tokio::fs::remove_dir(&trash_dir).await;
+    if let Some(trash_root) = trash_dir.parent() {
+        // 单次删除完成后不保留空回收目录，正常相册目录只包含正式资产。
+        let _ = tokio::fs::remove_dir(trash_root).await;
+    }
     Ok(AlbumDeleteResult {
         status: if original_moved {
             AlbumDeleteStatus::Deleted
@@ -495,6 +499,12 @@ mod tests {
             .unwrap();
         assert_eq!(deleted.status, AlbumDeleteStatus::Deleted);
         assert!(!first_original.exists());
+        assert!(
+            !assets::album_root(&root, 9)
+                .unwrap()
+                .join(".trash")
+                .exists()
+        );
         let remaining = AlbumRepository::list(&db, 9).await.unwrap();
         assert_eq!(remaining.len(), 1);
         std::fs::remove_dir_all(root).unwrap();
