@@ -171,6 +171,7 @@ pub(crate) async fn import_installed_game(
     // games 表的时间字段目前是 i32 Unix 秒；迁移 schema 前保持与现有仓储接口一致。
     // TODO: 在 2038 年前将 games 时间字段及相关接口迁移为 i64。
     let now = chrono::Utc::now().timestamp() as i32;
+    let display_settings = crate::database::preferences::DisplaySettings::read();
     let (game_id, created_new_game, matched_by) = if let Some(source) = matched_game {
         let existing_sources = game_sources::Entity::find()
             .filter(game_sources::Column::GameId.eq(source.game_id))
@@ -207,9 +208,15 @@ pub(crate) async fn import_installed_game(
         )
         .await
         .map_err(|e| TaskFailure::new("game_import_failed", e))?;
-        let game = GamesRepository::update_aggregate(&transaction, source.game_id, updates, now)
-            .await
-            .map_err(|error| TaskFailure::new("game_import_failed", error.to_string()))?;
+        let game = GamesRepository::update_aggregate(
+            &transaction,
+            source.game_id,
+            updates,
+            now,
+            &display_settings,
+        )
+        .await
+        .map_err(|error| TaskFailure::new("game_import_failed", error.to_string()))?;
         (game.id, false, matched_by)
     } else {
         metadata.localpath = Some(configured_install_path.clone());
@@ -217,10 +224,15 @@ pub(crate) async fn import_installed_game(
         let defaults = GamesRepository::tool_launch_defaults(&transaction)
             .await
             .map_err(|error| TaskFailure::new("game_import_failed", error.to_string()))?;
-        let game =
-            GamesRepository::insert_aggregate(&transaction, metadata.cleaned(), now, defaults)
-                .await
-                .map_err(|error| TaskFailure::new("game_import_failed", error.to_string()))?;
+        let game = GamesRepository::insert_aggregate(
+            &transaction,
+            metadata.cleaned(),
+            now,
+            defaults,
+            &display_settings,
+        )
+        .await
+        .map_err(|error| TaskFailure::new("game_import_failed", error.to_string()))?;
         (game.id, true, None)
     };
 

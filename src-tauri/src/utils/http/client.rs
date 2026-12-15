@@ -1,4 +1,3 @@
-use serde::Deserialize;
 use std::error::Error as StdError;
 use std::sync::{OnceLock, RwLock};
 use std::time::Duration;
@@ -13,11 +12,6 @@ const GLOBAL_USER_AGENT: &str = concat!(
 const DEFAULT_CONNECT_TIMEOUT_SECS: u64 = 10;
 const DEFAULT_TIMEOUT_SECS: u64 = 60;
 const LOCAL_PROXY_BYPASS: &str = "localhost,127.0.0.0/8,::1,0.0.0.0,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,fc00::/7,fe80::/10,.local";
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct ProxyConfig {
-    pub url: String,
-}
 
 struct HttpClientState {
     client: Client,
@@ -37,9 +31,7 @@ pub(crate) fn format_error_chain(error: &tauri_plugin_http::reqwest::Error) -> S
     causes.join(" -> ")
 }
 
-#[tauri::command]
-pub fn update_proxy_config(config: ProxyConfig) -> Result<(), String> {
-    let proxy_url = config.url.trim();
+pub(crate) fn update_proxy_config(proxy_url: &str) -> Result<(), String> {
     let client = build_client(proxy_url, true, true)?;
     let transfer_client = build_transfer_client(proxy_url)?;
     let mut guard = http_client()
@@ -159,6 +151,13 @@ pub fn get_client() -> Client {
         .clone()
 }
 
+pub(crate) fn metadata_client() -> (Client, String) {
+    let guard = http_client()
+        .read()
+        .unwrap_or_else(|error| error.into_inner());
+    (guard.client.clone(), guard.proxy_url.clone())
+}
+
 pub fn get_transfer_client() -> Client {
     http_client()
         .read()
@@ -169,18 +168,14 @@ pub fn get_transfer_client() -> Client {
 
 /// 检查当前是否存在生效的代理配置（显式代理或系统代理）。
 pub fn has_effective_proxy() -> bool {
-    let guard = http_client().read().unwrap_or_else(|e| e.into_inner());
-    if !guard.proxy_url.is_empty() {
-        return true;
-    }
+    let configured = !http_client()
+        .read()
+        .unwrap_or_else(|error| error.into_inner())
+        .proxy_url
+        .is_empty();
     #[cfg(target_os = "windows")]
-    {
-        super::windows::is_system_proxy_enabled()
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        false
-    }
+    let configured = configured || super::windows::is_system_proxy_enabled();
+    configured
 }
 
 /// 获取 Windows 系统代理启用状态（供前端查询）。

@@ -1,6 +1,5 @@
 use tauri::{App, AppHandle, Manager, RunEvent};
 use tauri_plugin_dialog::MessageDialogKind;
-use tauri_plugin_store::StoreExt;
 
 use crate::database::db;
 use crate::install::{
@@ -18,7 +17,6 @@ use crate::utils::{
     zoom::listen_to_webview_zoom,
 };
 
-const SETTINGS_STORE_PATH: &str = "settings.json";
 const SILENT_STARTUP_STORE_KEY: &str = "silent_startup";
 
 static WINDOW_CREATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -74,8 +72,33 @@ struct StartupDialogs {
 /// 启动阶段只收集提示，待事件循环就绪后统一展示。
 pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let headless = is_headless(std::env::args_os());
-    let silent_startup = headless || read_silent_startup(app);
     setup_logging(app)?;
+    let settings = match crate::database::service::load_device_preferences(app.handle()) {
+        Ok(settings) => settings,
+        Err(error) => {
+            log::error!("无法加载设备设置: {error}");
+            if headless {
+                return Err(error);
+            }
+            let dialog = NativeDialog::new(
+                "Reina 启动失败",
+                "无法安全加载 settings.json，请检查设置目录的访问权限后重试。",
+                MessageDialogKind::Error,
+            )
+            .details(error)
+            .button_label("退出");
+            app.manage(StartupDialogs {
+                dialogs: vec![dialog],
+                exit_after: true,
+            });
+            return Ok(());
+        }
+    };
+    let silent_startup = headless
+        || settings
+            .get(SILENT_STARTUP_STORE_KEY)
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
 
     // 日志插件初始化后再注册协议，确保注册失败信息能够写入日志。
     setup_install_protocol(app);
@@ -149,19 +172,6 @@ pub fn on_event(app: &AppHandle, event: RunEvent) {
         }
         RunEvent::Exit => shutdown(app),
         _ => {}
-    }
-}
-
-fn read_silent_startup(app: &App) -> bool {
-    match app.store(SETTINGS_STORE_PATH) {
-        Ok(store) => store
-            .get(SILENT_STARTUP_STORE_KEY)
-            .and_then(|value| value.as_bool())
-            .unwrap_or(false),
-        Err(error) => {
-            eprintln!("读取静默启动设置失败: {error}");
-            false
-        }
     }
 }
 

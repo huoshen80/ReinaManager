@@ -1,5 +1,5 @@
-import type { NetworkRequestContext } from "@/metadata/api/http";
 import { fetchNextmoeCurrentUserProfile } from "@/metadata/api/nextmoe";
+import type { NetworkRequestContext } from "@/metadata/sourceAdapter";
 import { settingsService } from "@/services/invoke";
 import type { NextmoeAuth } from "@/types";
 import { AppError } from "@/utils/errors";

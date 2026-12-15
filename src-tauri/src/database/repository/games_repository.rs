@@ -1,4 +1,5 @@
 //! 游戏聚合仓库。
+use crate::database::preferences::DisplaySettings;
 
 use crate::database::display::{
     DEFAULT_PRIORITIES, LocalDisplay, display_name, normalized_order, source_titles,
@@ -558,6 +559,7 @@ impl GamesRepository {
         mut game: InsertGameData,
         now: i32,
         defaults: ToolLaunchDefaults,
+        settings: &DisplaySettings,
     ) -> Result<FullGameData, DbErr>
     where
         C: ConnectionTrait,
@@ -572,7 +574,7 @@ impl GamesRepository {
             .await?;
         Self::upsert_sources(db, model.id, &game.sources, false).await?;
 
-        Self::find_full_by_id(db, model.id)
+        Self::find_full_by_id(db, model.id, settings)
             .await?
             .ok_or_else(|| DbErr::RecordNotFound(format!("game {} not found", model.id)))
     }
@@ -590,6 +592,7 @@ impl GamesRepository {
             game.cleaned(),
             chrono::Utc::now().timestamp() as i32,
             defaults,
+            &DisplaySettings::read(),
         )
         .await?;
         transaction.commit().await?;
@@ -610,6 +613,7 @@ impl GamesRepository {
             Ok(defaults) => defaults,
             Err(error) => return Self::build_batch_failure_result(total, error.to_string()),
         };
+        let settings = DisplaySettings::read();
         let mut ids = Vec::with_capacity(total);
         let mut inserted_games = Vec::with_capacity(total);
         let mut errors = Vec::new();
@@ -626,7 +630,7 @@ impl GamesRepository {
                 }
             };
 
-            match Self::insert_aggregate(&nested, game.cleaned(), now, defaults).await {
+            match Self::insert_aggregate(&nested, game.cleaned(), now, defaults, &settings).await {
                 Ok(result) => {
                     if let Err(error) = nested.commit().await {
                         errors.push(BatchOperationError {
@@ -667,6 +671,7 @@ impl GamesRepository {
         game_id: i32,
         updates: UpdateGameData,
         now: i32,
+        settings: &DisplaySettings,
     ) -> Result<FullGameData, DbErr>
     where
         C: ConnectionTrait,
@@ -699,7 +704,7 @@ impl GamesRepository {
         )
         .await?;
 
-        Self::find_full_by_id(db, game_id)
+        Self::find_full_by_id(db, game_id, settings)
             .await?
             .ok_or_else(|| DbErr::RecordNotFound(format!("game {} not found", game_id)))
     }
@@ -715,6 +720,7 @@ impl GamesRepository {
             game_id,
             updates.cleaned(),
             chrono::Utc::now().timestamp() as i32,
+            &DisplaySettings::read(),
         )
         .await?;
         transaction.commit().await?;
@@ -731,25 +737,32 @@ impl GamesRepository {
 
         let transaction = db.begin().await?;
         let now = chrono::Utc::now().timestamp() as i32;
+        let settings = DisplaySettings::read();
         let mut updated_games = Vec::with_capacity(updates.len());
 
         for (game_id, update) in updates {
-            updated_games
-                .push(Self::update_aggregate(&transaction, game_id, update.cleaned(), now).await?);
+            updated_games.push(
+                Self::update_aggregate(&transaction, game_id, update.cleaned(), now, &settings)
+                    .await?,
+            );
         }
 
         transaction.commit().await?;
         Ok(updated_games)
     }
 
-    async fn find_full_by_id<C>(db: &C, id: i32) -> Result<Option<FullGameData>, DbErr>
+    async fn find_full_by_id<C>(
+        db: &C,
+        id: i32,
+        settings: &DisplaySettings,
+    ) -> Result<Option<FullGameData>, DbErr>
     where
         C: ConnectionTrait,
     {
         let sql = format!("{} WHERE g.id = {}", Self::FULL_GAME_SELECT, id);
         db.query_one_raw(Statement::from_string(db.get_database_backend(), sql))
             .await?
-            .map(Self::full_game_from_row)
+            .map(|row| Self::full_game_from_row(row, settings))
             .transpose()
     }
 
@@ -757,7 +770,7 @@ impl GamesRepository {
         db: &DatabaseConnection,
         id: i32,
     ) -> Result<Option<FullGameData>, DbErr> {
-        Self::find_full_by_id(db, id).await
+        Self::find_full_by_id(db, id, &DisplaySettings::read()).await
     }
 
     pub async fn find_all(
@@ -765,19 +778,18 @@ impl GamesRepository {
         game_type: GameType,
         sort_option: SortOption,
         sort_order: SortOrder,
-        language: Option<String>,
-        preferences: NameDisplayPreferences,
     ) -> Result<Vec<FullGameData>, DbErr> {
+        let settings = DisplaySettings::read();
         let ids = Self::find_ids_with_name_preferences(
             db,
             game_type,
             sort_option,
             sort_order,
-            language,
-            preferences,
+            Some(settings.language.clone()),
+            settings.names(),
         )
         .await?;
-        Self::find_full_games_in_order(db, &ids).await
+        Self::find_full_games_in_order(db, &ids, &settings).await
     }
 
     #[cfg(test)]
@@ -819,6 +831,7 @@ impl GamesRepository {
     pub(crate) async fn find_full_games_in_order<C>(
         db: &C,
         ids: &[i32],
+        settings: &DisplaySettings,
     ) -> Result<Vec<FullGameData>, DbErr>
     where
         C: ConnectionTrait,
@@ -838,14 +851,17 @@ impl GamesRepository {
             .query_all_raw(Statement::from_string(db.get_database_backend(), sql))
             .await?
         {
-            let game = Self::full_game_from_row(row)?;
+            let game = Self::full_game_from_row(row, settings)?;
             by_id.insert(game.id, game);
         }
 
         Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
     }
 
-    fn full_game_from_row(row: QueryResult) -> Result<FullGameData, DbErr> {
+    fn full_game_from_row(
+        row: QueryResult,
+        settings: &DisplaySettings,
+    ) -> Result<FullGameData, DbErr> {
         let custom_data = row
             .try_get::<Option<String>>("", "custom_data")?
             .map(|data| {
@@ -858,7 +874,12 @@ impl GamesRepository {
             .map_err(|error| DbErr::Custom(format!("sources 聚合结果解析失败: {}", error)))?;
 
         let id_type: String = row.try_get("", "id_type")?;
-        let display = LocalDisplay::resolve(&id_type, &sources, custom_data.as_ref());
+        let display = LocalDisplay::resolve_with(
+            &id_type,
+            &sources,
+            custom_data.as_ref(),
+            &settings.priorities,
+        );
         Ok(FullGameData {
             display,
             custom_cover: row.try_get("", "custom_cover")?,
@@ -1525,7 +1546,7 @@ pub(crate) mod tests {
             .is_err()
         );
         assert_eq!(
-            GamesRepository::find_full_by_id(&db, game.id)
+            GamesRepository::find_by_id(&db, game.id)
                 .await
                 .unwrap()
                 .unwrap()

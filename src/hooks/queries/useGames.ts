@@ -91,8 +91,7 @@ function useAllGames() {
 	const preferences = useStore(getDisplayPreferences);
 	return useQuery({
 		queryKey: gameKeys.library(preferences.key),
-		queryFn: () =>
-			gameService.getAllGames("all", "addtime", "asc", undefined, preferences),
+		queryFn: () => gameService.getAllGames(),
 		// 来源顺序改变后释放旧聚合，避免切回时命中已经过时的游戏库。
 		gcTime: 0,
 		placeholderData: keepPreviousData,
@@ -130,15 +129,7 @@ function useGameIdList(
 			preferOriginalName,
 		}),
 		enabled,
-		queryFn: () =>
-			gameService.getGameIds(
-				gameType,
-				sortOption,
-				sortOrder,
-				language,
-				titlePriority,
-				preferOriginalName,
-			),
+		queryFn: () => gameService.getGameIds(gameType, sortOption, sortOrder),
 		placeholderData: keepPreviousData,
 	});
 }

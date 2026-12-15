@@ -1,0 +1,131 @@
+use super::provider::{Draft, Source};
+use super::service::{Operation, Options, Preferences, Reply, execute};
+use super::transport::{Error, Result};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+use tauri::State;
+use tokio::sync::oneshot;
+
+fn with_tag_origins(draft: Draft) -> Result<Value> {
+    let mut metadata =
+        serde_json::to_value(&draft).map_err(|error| Error::parse(error.to_string()))?;
+    if !draft.tag_origins.is_empty() {
+        metadata["tag_origins"] = json!(draft.tag_origins);
+    }
+    Ok(metadata)
+}
+
+#[derive(Default)]
+pub(crate) struct Lookups(parking_lot::Mutex<HashMap<String, Pending>>);
+
+enum Pending {
+    Running(oneshot::Sender<()>),
+    Cancelled(Instant),
+}
+
+impl Lookups {
+    fn start(&self, key: &str) -> Result<oneshot::Receiver<()>> {
+        use std::collections::hash_map::Entry;
+        let mut pending = self.0.lock();
+        pending.retain(|_, state| match state {
+            Pending::Running(_) => true,
+            Pending::Cancelled(at) => at.elapsed() < Duration::from_secs(10),
+        });
+        match pending.entry(key.to_owned()) {
+            Entry::Vacant(entry) => {
+                let (sender, receiver) = oneshot::channel();
+                entry.insert(Pending::Running(sender));
+                Ok(receiver)
+            }
+            Entry::Occupied(entry) => match entry.get() {
+                Pending::Cancelled(_) => {
+                    entry.remove();
+                    Err(cancelled())
+                }
+                Pending::Running(_) => Err(Error::new(
+                    "metadata_lookup_duplicate",
+                    "元数据请求 ID 重复",
+                )),
+            },
+        }
+    }
+}
+
+fn cancelled() -> Error {
+    Error::new("metadata_lookup_cancelled", "元数据请求已取消")
+}
+
+#[tauri::command]
+pub(crate) fn metadata_cancel_lookup(lookups: State<'_, Lookups>, lookup_id: String) {
+    lookups.cancel(lookup_id);
+}
+
+impl Lookups {
+    fn cancel(&self, lookup_id: String) {
+        let mut pending = self.0.lock();
+        match pending.remove(&lookup_id) {
+            Some(Pending::Running(sender)) => {
+                let _ = sender.send(());
+            }
+            _ => {
+                // IPC 两条消息可由不同任务处理，允许取消先于查询抵达。
+                pending.insert(lookup_id, Pending::Cancelled(Instant::now()));
+            }
+        }
+    }
+}
+#[tauri::command]
+pub(crate) async fn metadata_lookup(
+    lookups: State<'_, Lookups>,
+    source: Source,
+    operation: Operation,
+    options: Options,
+    lookup_id: String,
+) -> Result<Value> {
+    let preferences = Preferences::read();
+    let options = Options {
+        language: preferences.language,
+        spoiler_level: preferences.spoiler_level,
+        ..options
+    };
+    let cancel = lookups.start(&lookup_id)?;
+    let result = tokio::select! {
+        biased;
+        _ = cancel => Err(cancelled()),
+        result = execute(source, &operation, &options) => result,
+    };
+    lookups.0.lock().remove(&lookup_id);
+    match result? {
+        Reply::Candidates(drafts) => {
+            let values = drafts
+                .into_iter()
+                .map(with_tag_origins)
+                .collect::<Result<Vec<_>>>()?;
+            Ok(Value::Array(values))
+        }
+        Reply::Detail(draft) => with_tag_origins(draft),
+        Reply::Account(value) => Ok(value),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn cancellation_before_or_after_start_is_scoped_to_one_lookup() {
+        let lookups = Lookups::default();
+        lookups.cancel("early".into());
+        assert_eq!(
+            lookups.start("early").unwrap_err().code,
+            "metadata_lookup_cancelled"
+        );
+        let running = lookups.start("active").unwrap();
+        assert_eq!(
+            lookups.start("active").unwrap_err().code,
+            "metadata_lookup_duplicate"
+        );
+        lookups.cancel("active".into());
+        running.await.unwrap();
+    }
+}

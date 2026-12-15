@@ -1,8 +1,5 @@
-use crate::database::display::SourcePriorities;
 use crate::database::dto::{BatchOperationResult, FullGameData, InsertGameData, UpdateGameData};
-use crate::database::repository::games_repository::{
-    GameType, NameDisplayPreferences, SortOption, SortOrder,
-};
+use crate::database::repository::games_repository::{GameType, SortOption, SortOrder};
 use crate::database::service;
 use crate::entity::savedata;
 use sea_orm::DatabaseConnection;
@@ -13,24 +10,16 @@ use tauri::State;
 pub async fn insert_game(
     db: State<'_, DatabaseConnection>,
     game: InsertGameData,
-    priorities: Option<SourcePriorities>,
 ) -> Result<FullGameData, String> {
-    let priorities = priorities.unwrap_or_default().normalized();
-    let mut result = service::insert_game_data(&db, game).await?;
-    priorities.apply(std::iter::once(&mut result));
-    Ok(result)
+    service::insert_game_data(&db, game).await
 }
 
 #[tauri::command]
 pub async fn insert_games_batch(
     db: State<'_, DatabaseConnection>,
     games: Vec<InsertGameData>,
-    priorities: Option<SourcePriorities>,
 ) -> Result<BatchOperationResult, String> {
-    let priorities = priorities.unwrap_or_default().normalized();
-    let mut result = service::insert_games_data(&db, games).await?;
-    priorities.apply(&mut result.games);
-    Ok(result)
+    service::insert_games_data(&db, games).await
 }
 
 /// 根据 ID 查询游戏数据
@@ -38,12 +27,8 @@ pub async fn insert_games_batch(
 pub async fn find_game_by_id(
     db: State<'_, DatabaseConnection>,
     id: i32,
-    priorities: Option<SourcePriorities>,
 ) -> Result<Option<FullGameData>, String> {
-    let priorities = priorities.unwrap_or_default().normalized();
-    let mut result = service::get_game_data(&db, id).await?;
-    priorities.apply(&mut result);
-    Ok(result)
+    service::get_game_data(&db, id).await
 }
 
 /// 获取所有游戏数据，支持按类型筛选和排序
@@ -53,25 +38,8 @@ pub async fn find_all_games(
     game_type: GameType,
     sort_option: SortOption,
     sort_order: SortOrder,
-    language: Option<String>,
-    prefer_original_name: Option<bool>,
-    priorities: Option<SourcePriorities>,
 ) -> Result<Vec<FullGameData>, String> {
-    let priorities = priorities.unwrap_or_default().normalized();
-    let mut result = service::find_all_games_data(
-        &db,
-        game_type,
-        sort_option,
-        sort_order,
-        language,
-        NameDisplayPreferences {
-            source_priority: priorities.title.clone(),
-            prefer_original_name: prefer_original_name.unwrap_or_default(),
-        },
-    )
-    .await?;
-    priorities.apply(&mut result);
-    Ok(result)
+    service::find_all_games_data(&db, game_type, sort_option, sort_order).await
 }
 
 /// 只返回排序/筛选后的游戏 ID 列表
@@ -84,18 +52,8 @@ pub async fn find_game_ids(
     game_type: GameType,
     sort_option: SortOption,
     sort_order: SortOrder,
-    language: Option<String>,
-    name_preferences: Option<NameDisplayPreferences>,
 ) -> Result<Vec<i32>, String> {
-    service::find_game_ids_data(
-        &db,
-        game_type,
-        sort_option,
-        sort_order,
-        language,
-        name_preferences,
-    )
-    .await
+    service::find_game_ids_data(&db, game_type, sort_option, sort_order).await
 }
 
 /// 更新游戏数据（聚合架构）
@@ -104,12 +62,8 @@ pub async fn update_game(
     db: State<'_, DatabaseConnection>,
     game_id: i32,
     updates: UpdateGameData,
-    priorities: Option<SourcePriorities>,
 ) -> Result<FullGameData, String> {
-    let priorities = priorities.unwrap_or_default().normalized();
-    let mut result = service::update_game_data(&db, game_id, updates).await?;
-    priorities.apply(std::iter::once(&mut result));
-    Ok(result)
+    service::update_game_data(&db, game_id, updates).await
 }
 
 /// 删除游戏
@@ -149,12 +103,8 @@ pub async fn get_source_bindings(
 pub async fn update_games_batch(
     db: State<'_, DatabaseConnection>,
     updates: Vec<(i32, UpdateGameData)>,
-    priorities: Option<SourcePriorities>,
 ) -> Result<Vec<FullGameData>, String> {
-    let priorities = priorities.unwrap_or_default().normalized();
-    let mut result = service::update_games_batch_data(&db, updates).await?;
-    priorities.apply(&mut result);
-    Ok(result)
+    service::update_games_batch_data(&db, updates).await
 }
 
 /// 获取指定游戏的备份数量

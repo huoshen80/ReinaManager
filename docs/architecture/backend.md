@@ -47,7 +47,9 @@ schema 由 `src-tauri/migration` 顺序迁移。已有库在每轮启动迁移�
 
 数据库位于 `<base>/data/reina_manager.db`。数据库备份默认在 `<base>/data/backups`，存档备份默认在 `<base>/backups`；自定义存档备份根就是实际存储目录。
 
-少量启动设置存于插件的 `settings.json`，业务设置存于 SQLite；封面、备份和安装中间文件存于文件系统。
+设备语言、代理、启动设置和前后端共享的元数据偏好存于 Tauri Store 的 `settings.json`，不随游戏库备份恢复。设置读写入口见 `database/service/settings.rs`。封面、备份和安装中间文件存于文件系统。
+
+首次打开 Store 前先检查设置文件。内容无法解析时将原文件保留为同目录的 `settings.json.<UUID>.broken`，读取或保留原文件失败则停止启动。历史共享偏好按字段恢复，优先采用有效的原生值，GUI 可从旧浏览器设置补齐，其余使用默认值。正常编辑时严格校验后保存。
 
 开发版隔离单实例、业务数据和 Tauri 插件存储，忽略便携数据，不自动复制正式版数据；导入备份不会改写其中的游戏、安装和存档路径。开发版不注册自动更新、开机启动插件，前端通过 `settingsService.isDevelopment()` 获取同一环境。
 

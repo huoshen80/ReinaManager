@@ -1,8 +1,6 @@
 use crate::database::dto::{BatchOperationResult, FullGameData, InsertGameData, UpdateGameData};
 use crate::database::repository::games_repository::GamesRepository;
-use crate::database::repository::games_repository::{
-    GameType, NameDisplayPreferences, SortOption, SortOrder,
-};
+use crate::database::repository::games_repository::{GameType, SortOption, SortOrder};
 use crate::entity::savedata;
 use crate::game::cover::{assets, delete_game_cover_dir};
 use sea_orm::DatabaseConnection;
@@ -91,19 +89,10 @@ pub(crate) async fn find_all_games_data(
     game_type: GameType,
     sort_option: SortOption,
     sort_order: SortOrder,
-    language: Option<String>,
-    preferences: NameDisplayPreferences,
 ) -> Result<Vec<FullGameData>, String> {
-    GamesRepository::find_all(
-        db,
-        game_type,
-        sort_option,
-        sort_order,
-        language,
-        preferences,
-    )
-    .await
-    .map_err(|e| format!("获取游戏数据失败: {}", e))
+    GamesRepository::find_all(db, game_type, sort_option, sort_order)
+        .await
+        .map_err(|e| format!("获取游戏数据失败: {}", e))
 }
 
 pub(crate) async fn find_game_ids_data(
@@ -111,16 +100,20 @@ pub(crate) async fn find_game_ids_data(
     game_type: GameType,
     sort_option: SortOption,
     sort_order: SortOrder,
-    language: Option<String>,
-    name_preferences: Option<NameDisplayPreferences>,
 ) -> Result<Vec<i32>, String> {
+    let (language, names) = if matches!(sort_option, SortOption::Namesort) {
+        let settings = crate::database::preferences::DisplaySettings::read();
+        (Some(settings.language.clone()), settings.names())
+    } else {
+        (None, Default::default())
+    };
     GamesRepository::find_ids_with_name_preferences(
         db,
         game_type,
         sort_option,
         sort_order,
         language,
-        name_preferences.unwrap_or_default(),
+        names,
     )
     .await
     .map_err(|e| format!("获取游戏 ID 列表失败: {}", e))
@@ -214,6 +207,7 @@ async fn save_game_with_custom_cover(
             game_id,
             updates.cleaned(),
             chrono::Utc::now().timestamp() as i32,
+            &crate::database::preferences::DisplaySettings::read(),
         )
         .await
         .map_err(|e| e.to_string())?;

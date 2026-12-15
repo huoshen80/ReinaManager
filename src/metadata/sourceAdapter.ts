@@ -1,10 +1,13 @@
 import type { GameMetadataDraft, SourceType } from "@/types";
 import { AppError } from "@/utils/errors";
-import type { NetworkRequestContext } from "./api/http";
 import { isDeprecatedSource } from "./constants";
 import type { SourceCandidate, SourceDisplayFields } from "./sourceCandidate";
 
 export type SourceIdMap = Partial<Record<SourceType, string>>;
+
+export interface NetworkRequestContext {
+	signal?: AbortSignal;
+}
 
 export interface MetadataAuthTokens {
 	bgmToken?: string;
@@ -32,7 +35,6 @@ export function assertSourceAvailable(source: SourceType): void {
 export interface MetadataRequestContext
 	extends NetworkRequestContext,
 		MetadataAuthTokens {
-	spoilerLevel: number;
 	autoExpandSources?: readonly SourceType[];
 	mixedEnabledSources?: readonly SourceType[];
 	authenticateSource?: <T>(

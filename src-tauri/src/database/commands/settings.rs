@@ -18,3 +18,19 @@ pub async fn update_settings(
 ) -> Result<(), String> {
     service::update_settings_data(&db, data).await
 }
+
+#[tauri::command]
+pub(crate) fn initialize_shared_preferences(
+    app: tauri::AppHandle,
+    legacy: serde_json::Value,
+) -> Result<crate::database::preferences::Preferences, String> {
+    service::save_preferences_data(&app, service::PreferenceWrite::Initialize(legacy))
+}
+
+#[tauri::command]
+pub(crate) fn save_shared_preferences(
+    app: tauri::AppHandle,
+    preferences: serde_json::Value,
+) -> Result<crate::database::preferences::Preferences, String> {
+    service::save_preferences_data(&app, service::PreferenceWrite::Save(preferences))
+}

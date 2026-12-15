@@ -18,7 +18,7 @@
 
 ## 状态与缓存
 
-后端事实由 Query 管理，界面偏好由 `useStore` 管理，运行中游戏由 `useGamePlayStore` 管理，表单草稿等短期交互留在组件中。不要把数据库实体复制到 Zustand 形成第二事实源。
+后端事实由 Query 管理，界面偏好由 `useStore` 管理，运行中游戏由 `useGamePlayStore` 管理，表单草稿等短期交互留在组件中。共享偏好由后端持久化，Zustand 仅保留运行时值。首次 GUI 启动只补齐后端缺失的偏好，确认保存后才清理旧浏览器字段。纯界面偏好继续由 Zustand persist 管理。
 
 本地 Query 作为长期缓存，由写入路径主动维护；远程数据使用独立时效策略，具体配置见 [`queryClient.ts`](../../src/providers/queryClient.ts)。新增持久化偏好时检查 [`appStore.ts`](../../src/store/appStore.ts) 的持久化选择及 [`appStoreMigrations.ts`](../../src/store/appStoreMigrations.ts)。
 

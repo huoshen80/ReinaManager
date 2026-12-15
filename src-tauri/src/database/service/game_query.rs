@@ -1,11 +1,12 @@
+use crate::database::service;
 use std::collections::HashSet;
 
 use crate::database::dto::FullGameData;
+use crate::database::preferences::DisplaySettings;
 use crate::database::repository::collections_repository::CollectionsRepository;
 use crate::database::repository::games_repository::{
     GameType, GamesRepository, SortOption, SortOrder,
 };
-use crate::database::service;
 use sea_orm::DatabaseConnection;
 use serde::Serialize;
 
@@ -46,13 +47,13 @@ pub(crate) struct GamePage {
 }
 
 impl FullGameData {
-    fn display_name(&self) -> Option<&str> {
+    fn display_name(&self, settings: &DisplaySettings) -> Option<&str> {
         crate::database::display::display_name(
             self.custom_data.as_ref().and_then(|c| c.name.as_deref()),
             self.display.name.as_deref(),
             self.display.name_cn.as_deref(),
-            true,
-            false,
+            settings.language == "zh-CN",
+            settings.prefer_original_name,
         )
     }
 
@@ -124,16 +125,18 @@ pub(crate) async fn list_games(
         }
         None => None,
     };
-    // 名称排序与下方名称投影都优先使用中文标题。
-    let mut ordered_ids = service::find_game_ids_data(
+    // 排序和所有分页批次使用同一份展示偏好。
+    let settings = DisplaySettings::read();
+    let mut ordered_ids = GamesRepository::find_ids_with_name_preferences(
         db,
         options.game_type.unwrap_or(GameType::All),
         sort_option,
         order,
-        Some("zh-CN".into()),
-        None,
+        Some(settings.language.clone()),
+        settings.names(),
     )
-    .await?;
+    .await
+    .map_err(|e| e.to_string())?;
     if !options.statuses.is_empty() {
         let ids = GamesRepository::ids_by_status(db, &options.statuses)
             .await
@@ -172,7 +175,7 @@ pub(crate) async fn list_games(
     };
     let mut items = Vec::new();
     for chunk in ids.chunks(256) {
-        let games = GamesRepository::find_full_games_in_order(db, chunk)
+        let games = GamesRepository::find_full_games_in_order(db, chunk, &settings)
             .await
             .map_err(|e| format!("查询游戏目录失败: {e}"))?;
         for game in games {
@@ -204,7 +207,7 @@ pub(crate) async fn list_games(
             }
             items.push(GameSummary {
                 id: game.id,
-                name: game.display_name().map(str::to_owned),
+                name: game.display_name(&settings).map(str::to_owned),
                 clear: game.clear,
             });
         }

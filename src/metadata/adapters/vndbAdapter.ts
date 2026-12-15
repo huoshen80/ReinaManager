@@ -41,7 +41,6 @@ export const vndbAdapter: MetadataSourceAdapter<VndbData> = {
 		const games = await fetchVndbByName(
 			name,
 			ctx,
-			undefined,
 			ctx.limit ?? DEFAULT_METADATA_SEARCH_LIMIT,
 		);
 		return games.map(toVndbCandidate);

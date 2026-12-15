@@ -2,7 +2,7 @@ import {
 	fetchBgmTokenStatus,
 	fetchCurrentUserProfile,
 } from "@/metadata/api/bgm";
-import type { NetworkRequestContext } from "@/metadata/api/http";
+import type { NetworkRequestContext } from "@/metadata/sourceAdapter";
 import { queryClient, settingsKeys } from "@/providers/queryClient";
 import { settingsService } from "@/services/invoke";
 import type { BgmAuth } from "@/types";

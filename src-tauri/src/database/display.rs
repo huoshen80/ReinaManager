@@ -1,17 +1,21 @@
 //! 已入库游戏的本地展示规则，仅使用数据库聚合和本次请求的来源偏好。
-use super::dto::{FullGameData, GameSourceData};
+use super::dto::GameSourceData;
 use crate::entity::custom_data::CustomData;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::LazyLock;
 
-#[derive(Debug, Deserialize, Default, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(default)]
 pub struct SourcePriorities {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub title: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     image: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     summary: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     developer: Vec<String>,
 }
 
@@ -44,20 +48,6 @@ impl SourcePriorities {
             image: normalized_order(&self.image, &base.image),
             summary: normalized_order(&self.summary, &base.summary),
             developer: normalized_order(&self.developer, &base.developer),
-        }
-    }
-
-    pub(super) fn apply<'a>(&self, games: impl IntoIterator<Item = &'a mut FullGameData>) {
-        if self == &*DEFAULT_PRIORITIES {
-            return;
-        }
-        for game in games {
-            game.display.select(
-                &game.id_type,
-                &game.sources,
-                game.custom_data.as_ref(),
-                self,
-            );
         }
     }
 }
@@ -103,10 +93,16 @@ pub struct LocalDisplay {
 }
 
 impl LocalDisplay {
-    pub(super) fn resolve(
+    #[cfg(test)]
+    fn resolve(id_type: &str, sources: &[GameSourceData], custom: Option<&CustomData>) -> Self {
+        Self::resolve_with(id_type, sources, custom, &DEFAULT_PRIORITIES)
+    }
+
+    pub(super) fn resolve_with(
         id_type: &str,
         sources: &[GameSourceData],
         custom: Option<&CustomData>,
+        priorities: &SourcePriorities,
     ) -> Self {
         let data = |key: &str| sources.iter().find(|s| s.source == key)?.data.as_ref();
         let mixed = id_type == "mixed";
@@ -165,7 +161,7 @@ impl LocalDisplay {
             average_hours,
             ..Default::default()
         };
-        display.select(id_type, sources, custom, &DEFAULT_PRIORITIES);
+        display.select(id_type, sources, custom, priorities);
         display
     }
 

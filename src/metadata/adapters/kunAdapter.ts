@@ -26,13 +26,7 @@ export const kunAdapter: MetadataSourceAdapter<KunData> = {
 	getExternalUrl: (id) => `https://www.kungal.com/galgame/${id}`,
 	finalizeData: cleanNextmoeTags,
 	fetchById: (id, ctx) => {
-		return fetchNextmoeById(
-			id,
-			ctx.nextmoeToken,
-			ctx.spoilerLevel,
-			ctx,
-			ctx.referencesOnly,
-		);
+		return fetchNextmoeById(id, ctx.nextmoeToken, ctx, ctx.referencesOnly);
 	},
 	async searchByName(name, ctx) {
 		const games = await fetchNextmoeByName(
@@ -54,12 +48,7 @@ export const kunAdapter: MetadataSourceAdapter<KunData> = {
 	},
 	enrichOnSelect: (candidate, ctx) => {
 		return candidate.externalId
-			? fetchNextmoeById(
-					candidate.externalId,
-					ctx.nextmoeToken,
-					ctx.spoilerLevel,
-					ctx,
-				)
+			? fetchNextmoeById(candidate.externalId, ctx.nextmoeToken, ctx)
 			: Promise.resolve(sourceCandidateToDraft(candidate));
 	},
 	toDisplayFields: (data): SourceDisplayFields => ({

@@ -5,6 +5,7 @@ mod entity;
 mod game;
 mod install;
 mod lifecycle;
+mod metadata;
 mod oauth;
 mod utils;
 
@@ -38,7 +39,7 @@ use utils::{
         copy_file, delete_file, inspect_user_path, is_portable_mode, open_directory,
         open_savedata_location, resolve_dropped_local_path,
     },
-    http::{get_system_proxy_status, update_proxy_config},
+    http::get_system_proxy_status,
     image::register_image_proxy_protocol,
     logs::{get_reina_log_level, set_reina_log_level},
     runtime::{configure_runtime, is_development},
@@ -64,6 +65,7 @@ pub fn run() {
     let builder =
         register_image_proxy_protocol(register_game_cover_protocol(tauri::Builder::default()))
             .manage(restart_environment)
+            .manage(metadata::commands::Lookups::default())
             // 单实例插件必须最先注册，第二实例传入的深链接才能稳定转交给主实例。
             .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
                 if !lifecycle::is_headless(args) {
@@ -98,10 +100,11 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             cli::server::get_cli_revision,
+            metadata::commands::metadata_lookup,
+            metadata::commands::metadata_cancel_lookup,
             check_app_update,
             inspect_update_installation,
             // 工具类 commands
@@ -170,7 +173,8 @@ pub fn run() {
             // 用户设置相关 commands
             get_all_settings,
             update_settings,
-            update_proxy_config,
+            initialize_shared_preferences,
+            save_shared_preferences,
             get_system_proxy_status,
             oauth_get_session,
             oauth_logout,
