@@ -4,7 +4,7 @@
 
 ## 后台与界面启动
 
-`ReinaManager --headless` 只初始化后端业务与 CLI 服务，不创建 WebView 或加载 React。它与隐藏窗口的静默启动不同；前端承担的元数据匹配、托盘和自动备份调度不会在此模式运行。
+`ReinaManager --headless` 只初始化后端业务与 CLI 服务，不创建 WebView 或加载 React。它与隐藏窗口的静默启动不同；在线元数据查询和指定来源匹配可用，托盘和自动备份调度不会在此模式运行。
 
 后台常驻后，用户正常打开 ReinaManager 时，单实例机制会让原进程创建并显示主窗口，复用已有数据库连接；再次执行 CLI 或启动 `--headless` 不会弹出界面。需要结束后台时，可以正常打开界面后使用应用退出功能。
 
@@ -41,7 +41,49 @@ reinacli games list --nsfw false --all --json
 
 `--query` 匹配自定义名称、别名以及各绑定来源的名称和多语言标题。标签与 NSFW 筛选只使用当前展示模式合并后的数据。
 
-状态名称为 `wish`、`played`、`playing`、`on-hold`、`dropped`。分类和根分组分别用 `--collection`、`--group` 指定，不混用。游戏类型及普通排序字段沿用游戏库能力，完整选项见 `games list --help`；`manual` 只适用于指定分类。查询排序不修改已保存顺序，CLI 不读取前端界面的当前筛选状态或名称展示偏好。
+状态名称为 `wish`、`played`、`playing`、`on-hold`、`dropped`。分类和根分组分别用 `--collection`、`--group` 指定，不混用。游戏类型及普通排序字段沿用游戏库能力，完整选项见 `games list --help`；`manual` 只适用于指定分类。查询排序不修改已保存顺序，CLI 独立筛选，名称展示与排序沿用本机共享的来源顺序、原名偏好及设备语言。
+
+## 搜索和匹配在线元数据
+
+```text
+reinacli search "CLANNAD" --source vndb --limit 5
+reinacli search "CLANNAD" --json
+reinacli search --source vndb --id v4 --json
+reinacli metadata get --source vndb --id v4 --json > draft.json
+reinacli games update 123 --file draft.json
+reinacli search "CLANNAD" --sources bgm,vndb --spoiler-level 0 --json
+reinacli metadata get --source dlsite --id RJ123456 --language ja-JP
+```
+
+名称搜索默认使用应用设置中启用的 Mixed 来源，按来源返回候选及其作品 ID。指定单一来源时即使关键词为数字也按名称搜索。Mixed 查询有部分失败时会返回已取得的候选及失败来源。来源名称沿用应用的元数据来源键，账号与代理设置也沿用应用配置。
+
+顶层 `search` 按名称返回候选，带 `--source` 和 `--id` 时预览指定作品详情。两个入口分别复用 `metadata search` 和 `metadata get`，都走只读查询。
+
+确认作品和版本后，按每个候选的来源决定是否补详情，Mixed 搜索也适用。
+
+- `bgm`、`vndb` 的候选已有所需资料时可以跳过 `metadata get`。从 `candidates` 中取出选中的一项，将 `source` 和 `external_id` 之外的字段放入 `data`，组成 `{ id_type: source, sources: [{ source, external_id, data }] }`。不要直接提交整个搜索响应或扁平候选。
+- `hikarinagi`、`ymgal`、`kun`、`dlsite`、`erogamescape` 选定后按 ID 补一次详情。BGM 或 VNDB 候选缺少所需字段时也走这一步。更新会替换该来源的资料，写入前应确认内容完整。
+
+`games update` 可直接读取详情查询输出的 UTF-8 JSON 草稿，`--file -` 从标准输入读取。输入与封装后的请求均受 64 KiB 上限约束。写入时仅更新草稿主来源并切换到该来源展示，忽略仅含 ID 的关联来源，保留其他来源、自定义字段和本地路径。不会再次请求元数据。多源写入仍使用显式的 `upsert_sources` 补丁。
+
+按名称执行 `search` 或 `metadata search` 时，可以用 `--sources bgm,vndb` 临时选择 2 至 4 个不同来源，不能与 `--source` 同用。单源查询用 `--source`。
+
+搜索和详情预览都支持 `--language`（zh-CN、zh-TW、en-US、ja-JP）和 `--spoiler-level`（0 至 2），具体效果取决于来源。未指定的选项沿用应用偏好。覆盖只对本次刮削有效，不修改设置。
+
+旧版仅保存在 WebView 中的设置需打开一次 GUI 才能迁移。迁移完成前，后台优先采用已有的有效原生设置，缺失时使用内存默认值。没有已保存的语言时，后台使用简体中文，GUI 首启会检测系统语言。CLI 不保存这些默认偏好，但 Store 在进程正常退出时仍可能写入设置文件。后台仍由 ReinaManager 的 Tauri 进程托管，运行环境要求与该进程一致。
+
+
+### Agent 元数据工作流
+
+操作已有游戏前，用 `games get <游戏ID> --json` 读取原始 `sources`，并用 `games bindings <来源> --json` 查重。同一来源已绑定不同 ID、目标 ID 属于另一款游戏或作品版本不明确时，跳过并报告。耗时查询结束后，写入前再核对一次。
+
+| 目标 | 获取资料 | 写入方式 |
+| --- | --- | --- |
+| 补全关联来源 | 获取 Kun 或 Hikarinagi 详情，找出 `data: null` 的关联 ID。仅对缺少完整资料的来源按 ID 补查一层 | 仅向 `upsert_sources` 添加成功补全的记录，保留已有完整资料和展示模式 |
+| 组合 Mixed 资料 | 按来源确认候选，复用可用候选或补详情。每份草稿只取与 `id_type` 一致的完整主记录 | 确认至少两个完整来源后，新增用 `sources`，更新用 `upsert_sources`，指定 `"id_type": "mixed"` |
+| 刷新已有资料 | 按原绑定的来源和 ID 获取详情，核对返回身份 | 只提交成功的 `upsert_sources`，省略 `id_type`，避免切换展示来源 |
+
+CLI 不自动追查关联。详情只返回 Mixed 已启用的关联来源，未返回关联不代表原绑定失效。每个来源只保留一条完整记录，失败项不清空、不删除。将同一游戏的变更合成一次 `games update`，没有有效变更则跳过。写入后核对来源 ID 和展示模式。
 
 ## 修改游戏
 
@@ -144,7 +186,7 @@ reinacli savedata 123
 - 先查询、核对 ID，再提交局部修改。不要把连接失败当作空游戏库，也不要对结果不明的写操作自动重试。
 - `games get` 包含本地路径等原始游戏资料，处理输出时应遵循用户授权范围。
 
-目前不提供任意 SQL、启动游戏、备份或远端元数据识别命令。
+目前不提供任意 SQL、启动游戏、备份或从本地文件自动识别作品的命令。
 
 ## 开发与构建
 

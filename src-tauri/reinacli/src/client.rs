@@ -84,7 +84,10 @@ fn connect_or_start() -> Result<(TcpStream, Endpoint), String> {
 pub fn send_request(request: Request) -> Result<Response, String> {
     let (mut stream, endpoint) = connect_or_start()?;
     let timeout = Some(Duration::from_secs(
-        if matches!(request, Request::Scan { .. } | Request::Steam { .. }) {
+        if matches!(
+            request,
+            Request::Scan { .. } | Request::Steam { .. } | Request::Metadata { .. }
+        ) {
             180
         } else {
             30

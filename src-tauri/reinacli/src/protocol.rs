@@ -44,6 +44,13 @@ pub struct GameListOptions {
 #[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Ping,
+    Metadata {
+        operation: MetadataOperation,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        language: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        spoiler_level: Option<u8>,
+    },
     StatsSummary,
     StatsGame {
         game_id: i32,
@@ -158,6 +165,22 @@ pub enum Request {
     CollectionReorder {
         id: i32,
         game_ids: Vec<i32>,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MetadataOperation {
+    Search {
+        query: String,
+        source: String,
+        limit: u32,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sources: Vec<String>,
+    },
+    Get {
+        source: String,
+        external_id: String,
     },
 }
 

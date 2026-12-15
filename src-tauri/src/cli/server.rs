@@ -157,8 +157,8 @@ pub(super) async fn serve(
     gate: Arc<RwLock<()>>,
     changed: impl Fn() + Send,
 ) {
-    // 只有只读扫描独立运行，库内写入仍按接收顺序执行。
-    let mut scans = tokio::task::JoinSet::new();
+    // 只读扫描与元数据查询独立运行，库内写入仍按接收顺序执行。
+    let mut reads = tokio::task::JoinSet::new();
     loop {
         if *stop.borrow() {
             break;
@@ -166,7 +166,7 @@ pub(super) async fn serve(
         let accepted = tokio::select! {
             biased;
             _ = stop.changed() => break,
-            _ = scans.join_next(), if !scans.is_empty() => continue,
+            _ = reads.join_next(), if !reads.is_empty() => continue,
             accepted = listener.accept() => accepted,
         };
         let (mut stream, _) = match accepted {
@@ -207,16 +207,19 @@ pub(super) async fn serve(
         let response = match crate::backup::common::ensure_database_backup_available() {
             Err(error) => Response::error("database_unavailable", error),
             Ok(())
-                if matches!(
-                    request,
-                    reinacli::Request::Scan { .. } | reinacli::Request::Steam { .. }
-                ) =>
+                if !mutation
+                    && matches!(
+                        request,
+                        reinacli::Request::Scan { .. }
+                            | reinacli::Request::Steam { .. }
+                            | reinacli::Request::Metadata { .. }
+                    ) =>
             {
-                if scans.len() >= 2 {
-                    Response::error("scan_busy", "已有两个扫描任务正在执行，请稍后重试")
+                if reads.len() >= 2 {
+                    Response::error("scan_busy", "已有两个后台查询正在执行，请稍后重试")
                 } else {
                     let db = db.clone();
-                    scans.spawn(async move {
+                    reads.spawn(async move {
                         let response = match super::dispatch::execute(&db, request).await {
                             Ok(data) => Response::Ok { data },
                             Err(message) => Response::error("operation_failed", message),
@@ -248,6 +251,6 @@ pub(super) async fn serve(
         )
         .await;
     }
-    // 停止接收后，先释放扫描任务持有的数据库访问许可。
-    scans.shutdown().await;
+    // 停止接收后，先释放只读任务持有的数据库访问许可。
+    reads.shutdown().await;
 }

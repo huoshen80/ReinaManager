@@ -1,4 +1,4 @@
-use reinacli::{Request, Response};
+use reinacli::{MetadataOperation, Request, Response};
 use serde_json::Value;
 
 pub fn guide(json: bool) -> String {
@@ -26,6 +26,10 @@ pub fn formatter(request: &Request) -> fn(&Value) -> String {
                 text(&data["application"]),
                 text(&data["version"])
             )
+        },
+        Request::Metadata { operation, .. } => match operation {
+            MetadataOperation::Search { .. } => metadata_search,
+            MetadataOperation::Get { .. } => details,
         },
         Request::GamesList { .. } => games,
         Request::StatsSummary => |data| {
@@ -204,6 +208,34 @@ fn table(data: &Value, header: &str, keys: &[&str]) -> String {
     }
     if lines.len() == 1 {
         lines.push("暂无记录".into());
+    }
+    lines.join("\n")
+}
+
+fn metadata_search(data: &Value) -> String {
+    let mut lines = vec!["来源          作品 ID       名称".to_string()];
+    for item in data["candidates"].as_array().into_iter().flatten() {
+        let name = item
+            .get("name_cn")
+            .filter(|value| value.as_str().is_some_and(|name| !name.is_empty()))
+            .unwrap_or(&item["name"]);
+        lines.push(format!(
+            "{:<13} {:<13} {}",
+            text(&item["source"]),
+            text(&item["external_id"]),
+            text(name),
+        ));
+    }
+    if lines.len() == 1 {
+        lines.push("暂无匹配候选".into());
+    }
+    if let Some(failures) = data["failed_sources"].as_array()
+        && !failures.is_empty()
+    {
+        lines.push(format!(
+            "查询失败的来源：{}",
+            failures.iter().map(text).collect::<Vec<_>>().join("、")
+        ));
     }
     lines.join("\n")
 }

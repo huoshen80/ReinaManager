@@ -1,7 +1,40 @@
-use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
-use reinacli::{GameListOptions, MAX_REQUEST_BYTES, Request};
+use clap::{ArgGroup, CommandFactory, FromArgMatches, Parser, Subcommand};
+use reinacli::{GameListOptions, MAX_REQUEST_BYTES, MetadataOperation, Request};
+use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::io::Read;
 use std::path::PathBuf;
+
+const SEARCH_SOURCES: [&str; 8] = [
+    "mixed",
+    "bgm",
+    "vndb",
+    "hikarinagi",
+    "ymgal",
+    "kun",
+    "dlsite",
+    "erogamescape",
+];
+const DEFAULT_SOURCE: &str = "mixed";
+const DEFAULT_SEARCH_LIMIT: u32 = 10;
+
+#[derive(clap::Args)]
+struct ScrapeOptions {
+    /// 仅本次刮削使用的语言，实际支持取决于来源。
+    #[arg(long, global = true, value_parser = ["zh-CN", "zh-TW", "en-US", "ja-JP"])]
+    language: Option<String>,
+    /// 仅本次刮削使用的标签剧透等级（0 至 2）。
+    #[arg(long, global = true, value_parser = clap::value_parser!(u8).range(0..=2))]
+    spoiler_level: Option<u8>,
+}
+
+#[derive(clap::Args)]
+struct MixedSources {
+    /// 本次混合搜索使用的 2 至 4 个不同来源，例如 bgm,vndb。
+    #[arg(long, value_delimiter = ',', conflicts_with = "source",
+        value_parser = clap::builder::PossibleValuesParser::new(SEARCH_SOURCES.into_iter().skip(1)))]
+    sources: Vec<String>,
+}
 
 #[derive(Parser)]
 #[command(
@@ -24,8 +57,39 @@ pub struct Arguments {
 enum Command {
     /// 检查主程序连接和协议版本。
     Ping,
-    /// 输出英文 Agent 指南，无需启动主程序。
+    /// 只读搜索在线候选，或按来源 ID 预览可匹配的作品详情。
+    #[command(
+        group(ArgGroup::new("lookup").args(["query", "external_id"]).required(true)),
+        after_long_help = "示例\n  reinacli search \"<作品名称>\" --source vndb\n  reinacli search --source vndb --id <来源作品ID> --json"
+    )]
+    Search {
+        #[command(flatten)]
+        options: ScrapeOptions,
+        #[command(flatten)]
+        mixed: MixedSources,
+        /// 作品名称或关键词。
+        #[arg(value_name = "NAME")]
+        query: Option<String>,
+        /// 数据源。按名称搜索默认使用应用设置中的 Mixed。
+        #[arg(long, value_parser = SEARCH_SOURCES)]
+        source: Option<String>,
+        /// 来源作品 ID，需同时指定单一来源。
+        #[arg(long = "id", value_name = "EXTERNAL_ID", requires = "source")]
+        external_id: Option<String>,
+        /// 名称搜索时每个来源的最大候选数，默认 10。
+        #[arg(long, conflicts_with = "external_id", value_parser = clap::value_parser!(u32).range(1..=20))]
+        limit: Option<u32>,
+    },
+    /// 输出面向 Agent 的英文使用指南，无需连接主程序。
     Guide,
+    /// 搜索和获取远端游戏元数据，结果可交给 games update。
+    Metadata {
+        #[command(flatten)]
+        options: ScrapeOptions,
+        #[command(subcommand)]
+        command: Metadata,
+    },
+
     /// 查询游玩时长、分布和会话，支持手动补录和删除。
     Stats {
         #[command(subcommand)]
@@ -199,7 +263,7 @@ enum Games {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
     },
-    /// 应用游戏更新 JSON；custom_data 按字段合并，未提供字段保留。
+    /// 应用游戏更新补丁或 metadata get 的 JSON 草稿。--file - 从标准输入读取。
     Update {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
@@ -290,21 +354,82 @@ enum Collections {
     },
 }
 
+#[derive(Subcommand)]
+enum Metadata {
+    /// 按名称搜索候选，默认查询设置中启用的 Mixed 来源。
+    Search {
+        #[command(flatten)]
+        mixed: MixedSources,
+        /// 作品名称或关键词。
+        query: String,
+        /// 数据源：mixed、bgm、vndb、hikarinagi、ymgal、kun、dlsite、erogamescape。
+        #[arg(long, default_value = DEFAULT_SOURCE, value_parser=SEARCH_SOURCES)]
+        source: String,
+        /// 每个来源的最大候选数。
+        #[arg(long, default_value_t = DEFAULT_SEARCH_LIMIT, value_parser = clap::value_parser!(u32).range(1..=20))]
+        limit: u32,
+    },
+    /// 按明确的来源作品 ID 预览元数据。
+    Get {
+        /// 单一在线数据源。
+        #[arg(long,value_parser=clap::builder::PossibleValuesParser::new(SEARCH_SOURCES.into_iter().skip(1)))]
+        source: String,
+        /// 来源作品 ID。
+        #[arg(long = "id")]
+        external_id: String,
+    },
+}
+
 impl Arguments {
-    pub fn parse_cli(raw: Vec<std::ffi::OsString>) -> Result<Self, clap::Error> {
+    pub fn parse_cli(raw: impl IntoIterator<Item = OsString>) -> Result<Self, clap::Error> {
         let command = Self::command();
         let mut inventory = String::from("子命令一览");
         for group in command
             .get_subcommands()
-            .filter(|group| group.has_subcommands())
+            .filter(|command| command.has_subcommands())
         {
             let names = group
                 .get_subcommands()
                 .map(clap::Command::get_name)
                 .collect::<Vec<_>>();
-            inventory.push_str(&format!("\n  {}  {}", group.get_name(), names.join(", ")));
+            write!(inventory, "\n  {}  {}", group.get_name(), names.join(", "))
+                .expect("字符串写入不会失败");
         }
-        Self::from_arg_matches_mut(&mut command.after_help(inventory).try_get_matches_from(raw)?)
+        let mut command = command.after_help(inventory);
+        let parsed = Self::from_arg_matches_mut(&mut command.try_get_matches_from_mut(raw)?)?;
+        if let Command::Search {
+            source: Some(source),
+            external_id: Some(_),
+            ..
+        } = &parsed.command
+            && source == DEFAULT_SOURCE
+        {
+            return Err(command.error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "按 ID 预览时需要指定单一来源",
+            ));
+        }
+        if let Command::Search { mixed, .. }
+        | Command::Metadata {
+            command: Metadata::Search { mixed, .. },
+            ..
+        } = &parsed.command
+        {
+            let sources = &mixed.sources;
+            if !sources.is_empty()
+                && (!(2..=4).contains(&sources.len())
+                    || sources
+                        .iter()
+                        .enumerate()
+                        .any(|(i, s)| sources[..i].contains(s)))
+            {
+                return Err(command.error(
+                    clap::error::ErrorKind::ValueValidation,
+                    "--sources 须指定 2 至 4 个不同来源，单源搜索请用 --source",
+                ));
+            }
+        }
+        Ok(parsed)
     }
 
     /// 指南只使用客户端内嵌内容，无需初始化应用目录或发送请求。
@@ -312,6 +437,53 @@ impl Arguments {
         Ok(Some(match self.command {
             Command::Ping => Request::Ping,
             Command::Guide => return Ok(None),
+            Command::Search {
+                options,
+                mixed,
+                query,
+                source,
+                external_id,
+                limit,
+            } => Request::Metadata {
+                language: options.language,
+                spoiler_level: options.spoiler_level,
+                operation: match external_id {
+                    Some(external_id) => MetadataOperation::Get {
+                        source: source.expect("按 ID 预览要求指定来源"),
+                        external_id,
+                    },
+                    None => MetadataOperation::Search {
+                        sources: mixed.sources,
+                        query: query.expect("名称搜索要求关键词"),
+                        source: source.unwrap_or_else(|| DEFAULT_SOURCE.into()),
+                        limit: limit.unwrap_or(DEFAULT_SEARCH_LIMIT),
+                    },
+                },
+            },
+            Command::Metadata { command, options } => Request::Metadata {
+                language: options.language,
+                spoiler_level: options.spoiler_level,
+                operation: match command {
+                    Metadata::Search {
+                        mixed,
+                        query,
+                        source,
+                        limit,
+                    } => MetadataOperation::Search {
+                        sources: mixed.sources,
+                        query,
+                        source,
+                        limit,
+                    },
+                    Metadata::Get {
+                        source,
+                        external_id,
+                    } => MetadataOperation::Get {
+                        source,
+                        external_id,
+                    },
+                },
+            },
             Command::Savedata { game_id } => Request::Savedata { game_id },
             Command::Steam { exclude_existing } => Request::Steam { exclude_existing },
             Command::Scan {
@@ -465,7 +637,11 @@ impl Arguments {
 }
 
 fn read_json(path: PathBuf) -> Result<serde_json::Value, String> {
-    let file = std::fs::File::open(path).map_err(|e| format!("无法打开输入文件: {e}"))?;
+    let file: Box<dyn Read> = if path == std::path::Path::new("-") {
+        Box::new(std::io::stdin().lock())
+    } else {
+        Box::new(std::fs::File::open(path).map_err(|e| format!("无法打开输入文件: {e}"))?)
+    };
     let mut bytes = Vec::new();
     file.take((MAX_REQUEST_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
@@ -480,8 +656,47 @@ fn read_json(path: PathBuf) -> Result<serde_json::Value, String> {
 mod tests {
     use super::*;
 
+    fn parse(args: &[&str]) -> Result<Arguments, clap::Error> {
+        Arguments::parse_cli(
+            std::iter::once("reinacli")
+                .chain(args.iter().copied())
+                .map(OsString::from),
+        )
+    }
+
+    #[test]
+    fn standalone_search_uses_only_read_only_metadata_operations() {
+        let name = parse(&["search", "CLANNAD"])
+            .unwrap()
+            .request()
+            .unwrap()
+            .unwrap();
+        assert!(!name.is_mutation());
+        assert!(
+            matches!(name, Request::Metadata { operation: MetadataOperation::Search { query, source, limit: 10, .. }, .. } if query == "CLANNAD" && source == "mixed")
+        );
+        let id = parse(&["search", "--source", "vndb", "--id", "v4"])
+            .unwrap()
+            .request()
+            .unwrap()
+            .unwrap();
+        assert!(!id.is_mutation());
+        assert!(
+            matches!(id, Request::Metadata { operation: MetadataOperation::Get { source, external_id }, .. } if source == "vndb" && external_id == "v4")
+        );
+        for invalid in [
+            &["search"][..],
+            &["search", "--id", "v4"],
+            &["search", "--source", "mixed", "--id", "v4"],
+            &["search", "--source", "vndb", "--id", "v4", "CLANNAD"],
+            &["search", "--source", "vndb", "--id", "v4", "--limit", "3"],
+        ] {
+            assert!(parse(invalid).is_err(), "{invalid:?}");
+        }
+    }
+
     fn request(args: &[&str]) -> Request {
-        Arguments::parse_cli(args.iter().map(Into::into).collect())
+        Arguments::parse_cli(args.iter().map(Into::into))
             .unwrap()
             .request()
             .unwrap()

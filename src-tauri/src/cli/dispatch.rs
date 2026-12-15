@@ -7,6 +7,35 @@ use crate::database::service;
 
 pub(super) async fn execute(db: &DatabaseConnection, request: Request) -> Result<Value, String> {
     match request {
+        Request::Metadata {
+            operation,
+            language,
+            spoiler_level,
+        } => {
+            // 仅覆盖本次请求的快照，并发查询和 GUI 继续使用各自的偏好。
+            let mut preferences = crate::metadata::service::Preferences::read();
+            if let Some(language) = language {
+                preferences.language = language;
+            }
+            if let Some(level) = spoiler_level {
+                preferences.spoiler_level = level;
+            }
+            if let reinacli::MetadataOperation::Search {
+                source, sources, ..
+            } = &operation
+                && !sources.is_empty()
+            {
+                if source != "mixed" {
+                    return Err("仅混合搜索可指定多个来源".into());
+                }
+                preferences.mixed_sources = sources
+                    .iter()
+                    .map(|name| crate::metadata::lookup::parse_source(name).map_err(|e| e.message))
+                    .collect::<Result<_, _>>()?;
+            }
+            preferences.validate()?;
+            metadata(db, preferences, operation).await
+        }
         Request::Ping => {
             Ok(json!({"application": "ReinaManager", "version": env!("CARGO_PKG_VERSION")}))
         }
@@ -345,6 +374,10 @@ fn parse_game(value: Value) -> Result<InsertGameData, String> {
 
 /// 保留字段补丁语义，复用通用 DTO 和 service 处理来源、封面与运行配置。
 fn parse_updates(value: Value) -> Result<(UpdateGameData, Option<Map<String, Value>>), String> {
+    if value.get("sources").is_some() {
+        let update = crate::metadata::lookup::draft_update(value)?;
+        return Ok((update, None));
+    }
     let mut object = value
         .as_object()
         .cloned()
@@ -460,4 +493,40 @@ fn validate_page(limit: u64, offset: u64) -> Result<(), String> {
         return Err("每页应为 1 至 100 条，offset 不能超过 1000000".into());
     }
     Ok(())
+}
+
+async fn metadata(
+    db: &DatabaseConnection,
+    preferences: crate::metadata::service::Preferences,
+    operation: reinacli::MetadataOperation,
+) -> Result<Value, String> {
+    use crate::metadata::lookup;
+    use reinacli::MetadataOperation;
+    let timeout = std::time::Duration::from_secs(90);
+    match operation {
+        MetadataOperation::Search {
+            source,
+            query,
+            limit,
+            ..
+        } => tokio::time::timeout(
+            timeout,
+            lookup::search(db, &preferences, &source, &query, limit),
+        )
+        .await
+        .map_err(|_| "元数据请求超时")?
+        .map_err(|e| e.message),
+        MetadataOperation::Get {
+            source,
+            external_id,
+        } => encode(
+            tokio::time::timeout(
+                timeout,
+                lookup::detail(db, &preferences, &source, &external_id),
+            )
+            .await
+            .map_err(|_| "元数据请求超时")?
+            .map_err(|e| e.message)?,
+        ),
+    }
 }
