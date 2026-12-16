@@ -126,6 +126,8 @@ export function buildLibraryEnrichmentUpdate(
 	for (const record of upserts) sources.set(record.source, record);
 	return {
 		upsert_sources: upserts,
+		tag_origins: item.draft?.tag_origins,
+		tag_refs: item.draft?.tag_refs,
 		...(upserts.length &&
 		[...sources.values()].filter((record) => record.data != null).length >= 2
 			? { id_type: "mixed" }

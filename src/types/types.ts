@@ -359,6 +359,7 @@ export interface GameMetadataDraft extends GameCustomPayload {
 	sources: SourceCandidateRecord[];
 	/** 仅供分阶段增强使用，最终采用来源时由后端清洗，不写入游戏。 */
 	tag_origins?: { source: SourceType | null; name: string }[];
+	tag_refs?: SourceCandidateRecord[];
 	id?: never;
 }
 
@@ -416,6 +417,8 @@ export interface UpdateGameParams {
 	custom_data?: Nullable<CustomData>;
 	refresh_source_covers?: boolean;
 	upsert_sources?: GameSourceRecord[];
+	tag_origins?: GameMetadataDraft["tag_origins"];
+	tag_refs?: GameMetadataDraft["tag_refs"];
 	remove_sources?: string[];
 }
 

@@ -231,7 +231,7 @@ impl GamesRepository {
         let source_data = game
             .sources
             .iter()
-            .map(|source| (source.source.clone(), source.data.clone()))
+            .map(|source| (source.source.clone(), source))
             .collect();
         game.date = Self::resolve_source_date(&source_data);
     }
@@ -244,11 +244,11 @@ impl GamesRepository {
             .map(ToOwned::to_owned)
     }
 
-    fn resolve_source_date(source_data: &HashMap<String, Option<Value>>) -> Option<String> {
+    fn resolve_source_date(source_data: &HashMap<String, &UpsertGameSourceData>) -> Option<String> {
         for source in &DEFAULT_PRIORITIES.title {
             if let Some(date) = source_data
                 .get(source)
-                .and_then(|data| Self::extract_source_date(data.as_ref()))
+                .and_then(|record| Self::extract_source_date(record.data.as_ref()))
             {
                 return Some(date);
             }
@@ -263,32 +263,13 @@ impl GamesRepository {
         other_sources.into_iter().find_map(|source| {
             source_data
                 .get(source)
-                .and_then(|data| Self::extract_source_date(data.as_ref()))
+                .and_then(|record| Self::extract_source_date(record.data.as_ref()))
         })
     }
 
     // ==================== 私有方法 ====================
 
-    async fn current_source_data<C>(
-        db: &C,
-        game_id: i32,
-    ) -> Result<HashMap<String, Option<Value>>, DbErr>
-    where
-        C: ConnectionTrait,
-    {
-        GameSources::find()
-            .filter(game_sources::Column::GameId.eq(game_id))
-            .all(db)
-            .await
-            .map(|sources| {
-                sources
-                    .into_iter()
-                    .map(|source| (source.source, source.data))
-                    .collect()
-            })
-    }
-
-    async fn normalize_update_date<C>(
+    async fn normalize_source_updates<C>(
         db: &C,
         game_id: i32,
         mut updates: UpdateGameData,
@@ -304,11 +285,33 @@ impl GamesRepository {
                 .remove_sources
                 .as_ref()
                 .is_some_and(|sources| !sources.is_empty());
-        if !(matches!(updates.date, Some(None)) || updates.date.is_none() && has_source_changes) {
+        let recalc_date =
+            matches!(updates.date, Some(None)) || updates.date.is_none() && has_source_changes;
+        let clean_tags = !updates.tag_origins.is_empty()
+            && updates
+                .upsert_sources
+                .iter()
+                .flatten()
+                .any(|s| s.source == "kun" && s.data.as_ref().is_some_and(Value::is_object));
+        if !recalc_date && !clean_tags {
             return Ok(updates);
         }
 
-        let mut source_data = Self::current_source_data(db, game_id).await?;
+        let existing = GameSources::find()
+            .filter(game_sources::Column::GameId.eq(game_id))
+            .all(db)
+            .await?
+            .into_iter()
+            .map(|r| UpsertGameSourceData {
+                source: r.source,
+                external_id: r.external_id,
+                data: r.data,
+            })
+            .collect::<Vec<_>>();
+        let mut source_data = existing
+            .iter()
+            .map(|s| (s.source.clone(), s))
+            .collect::<HashMap<_, _>>();
 
         for source in updates.remove_sources.as_deref().unwrap_or_default() {
             source_data.remove(source);
@@ -318,10 +321,34 @@ impl GamesRepository {
             if source.data.is_none() && source_data.contains_key(&source.source) {
                 continue;
             }
-            source_data.insert(source.source.clone(), source.data.clone());
+            source_data.insert(source.source.clone(), source);
         }
 
-        updates.date = Some(Self::resolve_source_date(&source_data));
+        if recalc_date {
+            updates.date = Some(Self::resolve_source_date(&source_data));
+        }
+        if clean_tags {
+            let tags =
+                reina_metadata::tags::retained(&updates.tag_origins, &updates.tag_refs, |source| {
+                    let record = source_data.get(source)?;
+                    record.data.as_ref()?;
+                    record.external_id.as_deref()
+                });
+            if let Some(data) = updates
+                .upsert_sources
+                .iter_mut()
+                .flatten()
+                .find(|s| s.source == "kun")
+                .and_then(|s| s.data.as_mut())
+                .and_then(Value::as_object_mut)
+            {
+                if tags.is_empty() {
+                    data.remove("tags");
+                } else {
+                    data.insert("tags".into(), serde_json::json!(tags));
+                }
+            }
+        }
         Ok(updates)
     }
 
@@ -680,7 +707,7 @@ impl GamesRepository {
             updates.upsert_sources.as_deref().unwrap_or_default(),
             updates.remove_sources.as_deref().unwrap_or_default(),
         )?;
-        let updates = Self::normalize_update_date(db, game_id, updates).await?;
+        let updates = Self::normalize_source_updates(db, game_id, updates).await?;
         let updates = Self::normalize_update_path_state(db, game_id, updates).await?;
         let updates = Self::normalize_update_launch_state(db, game_id, updates).await?;
 
@@ -1778,6 +1805,59 @@ pub(crate) mod tests {
                 "name": "新标题"
             }))
         );
+    }
+
+    #[tokio::test]
+    async fn kun_refresh_uses_final_identities_even_with_explicit_date() {
+        let db = setup_database().await;
+        let game = GamesRepository::insert(
+            &db,
+            insert_data(
+                "bgm",
+                None,
+                vec![
+                    source("bgm", "13", json!({"name":"保留"})),
+                    source("vndb", "v4", Value::Null),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        let draft = json!({"id_type":"kun","sources":[
+            {"source":"kun","external_id":"86","data":{"name":"游戏","tags":["原生","译名","关联"]}},
+            {"source":"bgm","external_id":"13","data":null},
+            {"source":"vndb","external_id":"v4","data":null}
+        ],"tag_origins":[{"source":null,"name":"原生"},{"source":"bgm","name":"译名"},{"source":"vndb","name":"关联"}]});
+        let mut patch = crate::metadata::lookup::draft_update(draft).unwrap();
+        patch.date = Some(Some("2024-01-02".into()));
+        let saved = GamesRepository::update(&db, game.id, patch.clone())
+            .await
+            .unwrap();
+        let tags = |game: &FullGameData| {
+            game.sources
+                .iter()
+                .find(|s| s.source == "kun")
+                .unwrap()
+                .data
+                .as_ref()
+                .unwrap()["tags"]
+                .clone()
+        };
+        assert_eq!(saved.date.as_deref(), Some("2024-01-02"));
+        assert_eq!(tags(&saved), json!(["原生", "关联"]));
+        patch.upsert_sources.as_mut().unwrap().push(source(
+            "bgm",
+            "14",
+            json!({"name":"另一版本"}),
+        ));
+        let changed = GamesRepository::update(&db, game.id, patch.clone())
+            .await
+            .unwrap();
+        assert_eq!(tags(&changed), json!(["原生", "译名", "关联"]));
+        patch.upsert_sources.as_mut().unwrap().pop();
+        patch.remove_sources = Some(vec!["bgm".into()]);
+        let removed = GamesRepository::update(&db, game.id, patch).await.unwrap();
+        assert_eq!(tags(&removed), json!(["原生", "译名", "关联"]));
     }
 
     #[tokio::test]

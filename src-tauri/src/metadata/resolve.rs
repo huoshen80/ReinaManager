@@ -265,10 +265,15 @@ fn finish(matches: Matches, keep: impl Fn(&Record) -> bool, cli: bool) -> Result
     };
     reina_metadata::tags::clean(&mut records, &Source::Kun, &origins, &refs);
     let mut result = json!({"data":{"id_type":id_type,"sources":records},"failed_sources":matches.failed_sources});
-    if cli && !origins.is_empty() {
-        // 离线 compose 可再取消某个来源，届时需要从原始归属重算转译标签。
-        result["tag_origins"] = json!(origins);
-        result["tag_refs"] = json!(refs);
+    if !origins.is_empty() {
+        // 离线重新选源和更新时保留旧来源都需要原始归属。
+        let target = if cli {
+            &mut result
+        } else {
+            &mut result["data"]
+        };
+        target["tag_origins"] = json!(origins);
+        target["tag_refs"] = json!(refs);
     }
     Ok(result)
 }

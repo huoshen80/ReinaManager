@@ -2,7 +2,7 @@ use crate::Record;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TagOrigin<S> {
     pub source: Option<S>,
     pub name: String,
@@ -18,27 +18,41 @@ pub fn clean<S: PartialEq>(
     if origins.is_empty() {
         return;
     }
-    let mut seen = HashSet::new();
-    let tags = origins
-        .iter()
-        .filter(|tag| {
-            !records.iter().any(|record| {
-                !record.data.is_null()
-                    && tag.source.as_ref() == Some(&record.source)
-                    && !refs
-                        .iter()
-                        .any(|r| r.source == record.source && r.external_id != record.external_id)
-            })
-        })
-        .map(|tag| tag.name.trim())
-        .filter(|name| !name.is_empty() && seen.insert(*name))
-        .collect::<Vec<_>>();
+    let tags = retained(origins, refs, |source| {
+        records
+            .iter()
+            .find(|r| &r.source == source && !r.data.is_null())
+            .map(|r| r.external_id.as_str())
+    });
     if let Some(record) = records
         .iter_mut()
         .find(|r| &r.source == kun && r.data.is_object())
     {
         record.data["tags"] = serde_json::json!(tags);
     }
+}
+
+pub fn retained<'a, 'b, S: PartialEq>(
+    origins: &'a [TagOrigin<S>],
+    refs: &[Record<S>],
+    adopted: impl Fn(&S) -> Option<&'b str>,
+) -> Vec<&'a str> {
+    let mut seen = HashSet::new();
+    origins
+        .iter()
+        .filter(|tag| {
+            let Some(source) = &tag.source else {
+                return true;
+            };
+            let Some(id) = adopted(source) else {
+                return true;
+            };
+            refs.iter()
+                .any(|r| &r.source == source && r.external_id != id)
+        })
+        .map(|tag| tag.name.trim())
+        .filter(|name| !name.is_empty() && seen.insert(*name))
+        .collect()
 }
 
 #[cfg(test)]

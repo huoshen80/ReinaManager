@@ -220,6 +220,8 @@ export function buildMetadataUpdatePayload(
 	return {
 		id_type: gameData.id_type,
 		upsert_sources: records,
+		tag_origins: gameData.tag_origins,
+		tag_refs: gameData.tag_refs,
 		// 关联字段缺失不能删除旧身份；失败来源也保留。
 		// 日期由后端根据实际写入、删除和保留的来源统一重算。
 		remove_sources: SEARCHABLE_SOURCE_KEYS.filter(

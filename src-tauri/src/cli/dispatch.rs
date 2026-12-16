@@ -386,6 +386,7 @@ fn parse_game(value: Value) -> Result<InsertGameData, String> {
         && object.contains_key("sources")
     {
         object.remove("tag_origins");
+        object.remove("tag_refs");
     }
     for key in object.keys() {
         if !matches!(
@@ -463,6 +464,8 @@ fn parse_updates(value: Value) -> Result<(UpdateGameData, Option<Map<String, Val
                 | "le_launch"
                 | "magpie"
                 | "refresh_source_covers"
+                | "tag_origins"
+                | "tag_refs"
                 | "upsert_sources"
                 | "remove_sources"
         ) {

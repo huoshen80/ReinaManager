@@ -68,18 +68,45 @@ pub(crate) async fn detail(
         )
         .await;
     }
+    // 未启用的关联不进入候选，但仍需用其 ID 区分库中已保留的其他版本。
+    let refs = if !draft.tag_origins.is_empty() {
+        Some(json!(
+            draft
+                .sources
+                .iter()
+                .filter(|r| r.data.is_null())
+                .collect::<Vec<_>>()
+        ))
+    } else {
+        None
+    };
     draft.sources.retain(|record| {
         record.source == source || preferences.mixed_sources.contains(&record.source)
     });
-    resolve::with_tag_origins(draft)
+    let mut result = resolve::with_tag_origins(draft)?;
+    if let Some(refs) = refs {
+        result["tag_refs"] = refs;
+    }
+    Ok(result)
 }
 
 /// 只采用明确选择的完整来源，不让关联身份覆盖其他来源或用户资料。
-pub(crate) fn draft_update(value: Value) -> std::result::Result<UpdateGameData, String> {
+pub(crate) fn draft_update(mut value: Value) -> std::result::Result<UpdateGameData, String> {
     let source = value["id_type"]
         .as_str()
         .ok_or("元数据草稿缺少 id_type")?
         .to_owned();
+    let mut update = UpdateGameData::default();
+    if source == "kun"
+        && let Some(origins) = value.get("tag_origins")
+    {
+        update.tag_origins = serde::Deserialize::deserialize(origins).map_err(|e| e.to_string())?;
+        let refs = value.as_object_mut().and_then(|o| o.remove("tag_refs"));
+        update.tag_refs =
+            serde::Deserialize::deserialize(refs.as_ref().unwrap_or(&value["sources"]))
+                .map_err(|e| e.to_string())?;
+        update.tag_refs.retain(|r| r.data.is_null());
+    }
     let draft: super::provider::Draft =
         serde_json::from_value(value).map_err(|e| format!("元数据草稿格式无效: {e}"))?;
     let mut records = draft
@@ -101,7 +128,7 @@ pub(crate) fn draft_update(value: Value) -> std::result::Result<UpdateGameData, 
             external_id: Some(record.external_id),
             data: Some(record.data),
         }]),
-        ..Default::default()
+        ..update
     })
 }
 

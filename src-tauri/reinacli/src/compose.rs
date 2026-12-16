@@ -114,6 +114,7 @@ fn select(
         });
     }
     let mut records = merge_sources(records, &SEARCH_SOURCES[1..]);
+    let mut result = json!({});
     if let Some(input) = kun_input.map(|i| &inputs[i])
         && let Some(origins) = input.get("tag_origins")
     {
@@ -121,8 +122,12 @@ fn select(
         let refs = Vec::deserialize(input.get("tag_refs").unwrap_or(&input["sources"]))
             .map_err(|e| format!("关联来源无效: {e}"))?;
         tags::clean(&mut records, &"kun", &origins, &refs);
+        if update {
+            result["tag_origins"] = json!(origins);
+            result["tag_refs"] =
+                json!(refs.iter().filter(|r| r.data.is_null()).collect::<Vec<_>>());
+        }
     }
-    let mut result = json!({});
     if !update || mixed {
         result["id_type"] = if records.len() == 1 {
             json!(records[0].source)
@@ -169,6 +174,10 @@ mod tests {
         let kun_hit =
             json!({"candidates":[{"source":"kun","external_id":"86","summary":"搜索摘要"}]});
         let one = select(&mut [batch.clone(), kun_hit], &picks[..1], false, false).unwrap();
+        assert!(one.get("tag_origins").is_none());
+        let patch = select(&mut [batch.clone()], &picks[..1], true, false).unwrap();
+        assert_eq!(patch["tag_refs"], batch["tag_refs"]);
+        assert_eq!(patch["tag_origins"], batch["tag_origins"]);
         assert!(one["sources"][0]["data"].get("summary").is_none());
         assert_eq!(one["sources"][0]["data"]["tags"], json!(["转译", "原生"]));
         let two = select(&mut [batch.clone()], &picks[..2], false, false).unwrap();

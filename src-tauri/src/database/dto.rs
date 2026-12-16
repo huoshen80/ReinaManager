@@ -348,6 +348,11 @@ pub struct UpdateGameData {
     #[serde(default)]
     pub refresh_source_covers: bool,
     pub upsert_sources: Option<Vec<UpsertGameSourceData>>,
+    /// 只在本次更新事务内重算 Kun 标签，归属与关联不入库。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tag_origins: Vec<reina_metadata::tags::TagOrigin<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tag_refs: Vec<reina_metadata::Record<String>>,
     pub remove_sources: Option<Vec<String>>,
 }
 
