@@ -220,6 +220,10 @@ class FileService extends BaseService {
 		return this.invoke<BackupResult>("backup_database");
 	}
 
+	async backupAlbum(): Promise<BackupResult> {
+		return this.invoke<BackupResult>("backup_album");
+	}
+
 	async openDatabaseBackupFolder(): Promise<void> {
 		return this.invoke<void>("open_database_backup_folder");
 	}

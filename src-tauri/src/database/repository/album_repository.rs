@@ -20,6 +20,15 @@ impl AlbumRepository {
             .await
     }
 
+    pub async fn list_all<C: ConnectionTrait>(db: &C) -> Result<Vec<album_image::Model>, DbErr> {
+        album_image::Entity::find()
+            .order_by_asc(album_image::Column::GameId)
+            .order_by_asc(album_image::Column::SortOrder)
+            .order_by_asc(album_image::Column::CreatedAt)
+            .all(db)
+            .await
+    }
+
     pub async fn find<C: ConnectionTrait>(
         db: &C,
         id: &str,
@@ -60,6 +69,19 @@ impl AlbumRepository {
         album_image::Entity::insert_many(records)
             .exec(transaction)
             .await?;
+        Ok(())
+    }
+
+    pub async fn replace_all_in_transaction(
+        transaction: &DatabaseTransaction,
+        records: Vec<album_image::ActiveModel>,
+    ) -> Result<(), DbErr> {
+        album_image::Entity::delete_many().exec(transaction).await?;
+        if !records.is_empty() {
+            album_image::Entity::insert_many(records)
+                .exec(transaction)
+                .await?;
+        }
         Ok(())
     }
 

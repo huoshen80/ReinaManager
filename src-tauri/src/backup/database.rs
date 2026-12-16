@@ -1,4 +1,7 @@
-use crate::backup::albums::{scan_and_copy_albums, valid_archive_directory, valid_archive_file};
+use crate::backup::albums::{
+    ALBUM_MANIFEST_FILE, AlbumBackupManifest, backup_album_archive_to, scan_and_copy_albums,
+    valid_archive_directory, valid_archive_file, validate_manifest_files,
+};
 use crate::backup::archive::{create_7z_archive, verify_7z_archive};
 use crate::backup::common::{
     BackupResult, acquire_database_backup_operation_lock, ensure_database_backup_available,
@@ -6,9 +9,11 @@ use crate::backup::common::{
     temporary_sibling_path,
 };
 use crate::backup::covers::scan_and_copy_custom_covers;
+use crate::database::repository::album_repository::{AlbumInsert, AlbumRepository};
 use migration::{Migrator, MigratorTrait};
 use sea_orm::{
     ConnectOptions, ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement,
+    TransactionTrait,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -16,6 +21,12 @@ use std::path::{Path, PathBuf};
 use tauri::{State, command};
 
 use reina_path::get_db_path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BackupArchiveKind {
+    Data,
+    Album,
+}
 
 /// 数据库导入结果
 #[derive(Debug, Serialize, Deserialize)]
@@ -49,19 +60,7 @@ async fn backup_data_file(db: &DatabaseConnection, covers: &Path) -> Result<Back
     let backup_dir = resolve_backup_dir(db).await?;
     let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
     let name = next_backup_filename(&backup_dir, "reina_data_", &timestamp, ".7z")?;
-    let albums = covers
-        .parent()
-        .ok_or_else(|| "无法确定相册备份位置".to_string())?
-        .join("albums");
-    backup_data_archive_with_albums_to(
-        db,
-        &[covers],
-        &[albums.as_path()],
-        &backup_dir.join(name),
-        None,
-        false,
-    )
-    .await
+    backup_data_archive_to(db, &[covers], &backup_dir.join(name), None, false).await
 }
 
 /// 将迁移前数据库快照和所有待迁移自定义封面发布为同一恢复包。
@@ -106,7 +105,6 @@ pub(crate) async fn complete_migration_backup(
     })
 }
 
-#[cfg(test)]
 pub(super) async fn backup_data_archive_to(
     db: &DatabaseConnection,
     covers_dirs: &[&Path],
@@ -325,6 +323,13 @@ async fn import_database_at_paths(
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("7z"))
     {
+        let albums = covers
+            .parent()
+            .ok_or_else(|| "无法确定相册恢复位置".to_string())?
+            .join("albums");
+        if inspect_backup_archive_kind(source)? == BackupArchiveKind::Album {
+            return import_album_backup_archive(source, &albums, allow_backup_failure, db).await;
+        }
         let extracted = temporary_sibling_path(covers, "reina-extracted")?;
         fs::create_dir(&extracted).map_err(|e| format!("创建解压目录失败: {e}"))?;
         let result = async {
@@ -351,6 +356,85 @@ async fn import_database_at_paths(
     } else {
         import_prepared_database(source, target, covers, allow_backup_failure, db, None, None).await
     }
+}
+
+fn inspect_backup_archive_kind(source: &Path) -> Result<BackupArchiveKind, String> {
+    use sevenz_rust2::{ArchiveReader, Password};
+    let reader = ArchiveReader::open(source, Password::empty())
+        .map_err(|error| format!("打开备份数据包失败: {error}"))?;
+    let (entries, _) =
+        crate::backup::savedata::archive::inspect::validate_entries(&reader.archive().files, false)
+            .map_err(|error| format!("数据包不安全: {error}"))?;
+    let mut has_database = false;
+    let mut has_albums = false;
+    let mut has_manifest = false;
+    let mut has_non_album_entries = false;
+    for (parts, directory) in entries {
+        let name = parts.join("/");
+        if parts.first().is_some_and(|part| part == "albums") {
+            has_albums = true;
+            let valid = if directory {
+                valid_archive_directory(&parts)
+            } else {
+                valid_archive_file(&parts)
+            };
+            if !valid {
+                return Err(format!("相册备份包含不支持的路径: {name}"));
+            }
+            continue;
+        }
+        if !directory && name == ALBUM_MANIFEST_FILE {
+            has_manifest = true;
+            continue;
+        }
+        has_non_album_entries = true;
+        if !directory && name == "data/reina_manager.db" {
+            has_database = true;
+        }
+    }
+    if has_database {
+        Ok(BackupArchiveKind::Data)
+    } else if has_albums && has_manifest && !has_non_album_entries {
+        Ok(BackupArchiveKind::Album)
+    } else {
+        Err("数据包缺少 data/reina_manager.db，且不是有效的相册备份".into())
+    }
+}
+
+fn extract_album_archive(source: &Path, output: &Path) -> Result<(), String> {
+    use sevenz_rust2::{ArchiveReader, Password};
+    let mut reader = ArchiveReader::open(source, Password::empty())
+        .map_err(|error| format!("打开相册备份失败: {error}"))?;
+    let (entries, _) =
+        crate::backup::savedata::archive::inspect::validate_entries(&reader.archive().files, false)
+            .map_err(|error| format!("相册备份不安全: {error}"))?;
+    let mut has_manifest = false;
+    for (parts, directory) in entries {
+        let name = parts.join("/");
+        let allowed = if parts.first().is_some_and(|part| part == "albums") {
+            if directory {
+                valid_archive_directory(&parts)
+            } else {
+                valid_archive_file(&parts)
+            }
+        } else if !directory && name == ALBUM_MANIFEST_FILE {
+            has_manifest = true;
+            true
+        } else {
+            false
+        };
+        if !allowed {
+            return Err(format!("相册备份包含不支持的路径: {name}"));
+        }
+    }
+    if !has_manifest {
+        return Err("相册备份缺少 album_manifest.json".into());
+    }
+    crate::backup::savedata::restore::common::extract_archive(&mut reader, output)
+        .map_err(|error| format!("解压相册备份失败: {error}"))?;
+    fs::create_dir_all(output.join("albums"))
+        .map_err(|error| format!("准备相册恢复目录失败: {error}"))?;
+    Ok(())
 }
 
 fn extract_data_archive(source: &Path, output: &Path) -> Result<bool, String> {
@@ -402,6 +486,168 @@ fn extract_data_archive(source: &Path, output: &Path) -> Result<bool, String> {
         fs::create_dir_all(output.join("albums")).map_err(|e| format!("准备相册目录失败: {e}"))?;
     }
     Ok(has_albums)
+}
+
+async fn import_album_backup_archive(
+    source: &Path,
+    albums: &Path,
+    allow_backup_failure: bool,
+    db: &DatabaseConnection,
+) -> Result<ImportResult, String> {
+    let _operation_guard = acquire_database_backup_operation_lock().await;
+    ensure_database_backup_available()?;
+    let extracted = temporary_sibling_path(albums, "reina-album-extracting")?;
+    fs::create_dir(&extracted).map_err(|error| format!("创建相册解压目录失败: {error}"))?;
+
+    let result = async {
+        extract_album_archive(source, &extracted)?;
+        let manifest_bytes = fs::read(extracted.join(ALBUM_MANIFEST_FILE))
+            .map_err(|error| format!("读取相册备份元数据失败: {error}"))?;
+        let manifest: AlbumBackupManifest = serde_json::from_slice(&manifest_bytes)
+            .map_err(|error| format!("相册备份元数据格式错误: {error}"))?;
+        manifest.validate()?;
+        let imported_albums = extracted.join("albums");
+        validate_manifest_files(&manifest, &imported_albums)?;
+        let mut game_ids = std::collections::HashSet::new();
+        for image in &manifest.images {
+            if !game_ids.insert(image.game_id) {
+                continue;
+            }
+            if !AlbumRepository::game_exists(db, image.game_id)
+                .await
+                .map_err(|error| format!("检查相册所属游戏失败: {error}"))?
+            {
+                return Err(format!(
+                    "相册备份引用的游戏 {} 已不存在，无法恢复",
+                    image.game_id
+                ));
+            }
+        }
+
+        let backup_dir = resolve_backup_dir(db).await?;
+        let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+        let backup_name = next_backup_filename(
+            &backup_dir,
+            "reina_album_before_restore_",
+            &timestamp,
+            ".7z",
+        )?;
+        let backup_result =
+            match backup_album_archive_to(db, albums, &backup_dir.join(backup_name)).await {
+                Ok(result) => result,
+                Err(error) => {
+                    if !allow_backup_failure {
+                        return Ok(ImportResult {
+                            success: false,
+                            message: import_error("恢复前相册备份失败", error),
+                            backup_path: None,
+                            requires_backup_confirmation: true,
+                            restart_required: false,
+                            warning: None,
+                            recovery_path: None,
+                            covers_recovery_path: None,
+                            albums_recovery_path: None,
+                        });
+                    }
+                    BackupResult {
+                        success: true,
+                        path: None,
+                        message: "已跳过失败的恢复前相册备份".into(),
+                    }
+                }
+            };
+
+        let rollback = temporary_sibling_path(albums, "reina-album-before-restore")?;
+        let old_moved = match fs::symlink_metadata(albums) {
+            Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
+                ensure_target_does_not_exist(&rollback, "相册回滚目录")?;
+                fs::rename(albums, &rollback)
+                    .map_err(|error| import_error("无法保留旧相册，已停止恢复", error))?;
+                true
+            }
+            Ok(_) => return Err("现有相册路径不是普通目录".into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(import_error("无法读取现相册目录", error)),
+        };
+        if let Some(parent) = albums.parent() {
+            fs::create_dir_all(parent).map_err(|error| import_error("准备相册目录失败", error))?;
+        }
+        if let Err(error) = fs::rename(&imported_albums, albums) {
+            if old_moved {
+                let _ = fs::rename(&rollback, albums);
+            }
+            return Err(import_error("替换相册目录失败", error));
+        }
+
+        let transaction = match db.begin().await {
+            Ok(transaction) => transaction,
+            Err(error) => {
+                let _ = fs::rename(albums, &imported_albums);
+                if old_moved {
+                    let _ = fs::rename(&rollback, albums);
+                }
+                return Err(format!("开始相册恢复事务失败: {error}"));
+            }
+        };
+        let records = manifest
+            .images
+            .into_iter()
+            .map(|record| {
+                AlbumRepository::active_model(
+                    record.id,
+                    AlbumInsert {
+                        game_id: record.game_id,
+                        extension: record.extension,
+                        original_name: record.original_name,
+                        width: record.width,
+                        height: record.height,
+                        sort_order: record.sort_order,
+                        created_at: record.created_at,
+                    },
+                )
+            })
+            .collect();
+        let db_result = async {
+            AlbumRepository::replace_all_in_transaction(&transaction, records)
+                .await
+                .map_err(|error| format!("恢复相册元数据失败: {error}"))?;
+            transaction
+                .commit()
+                .await
+                .map_err(|error| format!("提交相册恢复失败: {error}"))
+        }
+        .await;
+        if let Err(error) = db_result {
+            let _ = fs::rename(albums, &imported_albums);
+            if old_moved {
+                let _ = fs::rename(&rollback, albums);
+            }
+            return Err(error);
+        }
+
+        let mut warnings = Vec::new();
+        if old_moved && let Err(error) = fs::remove_dir_all(&rollback) {
+            log::warn!("清理旧相册回滚目录失败 {}: {error}", rollback.display());
+            warnings.push("相册已恢复，但旧相册回滚副本未能清理".to_string());
+        }
+        Ok(ImportResult {
+            success: true,
+            message: "相册备份恢复成功".into(),
+            backup_path: backup_result.path,
+            requires_backup_confirmation: false,
+            restart_required: true,
+            warning: (!warnings.is_empty()).then(|| warnings.join("；")),
+            recovery_path: None,
+            covers_recovery_path: None,
+            albums_recovery_path: None,
+        })
+    }
+    .await;
+
+    if let Err(error) = fs::remove_dir_all(&extracted) {
+        log::warn!("清理相册恢复临时目录失败 {}: {error}", extracted.display());
+    }
+    result
 }
 
 async fn import_prepared_database(
@@ -1031,12 +1277,12 @@ fn copy_file_fully(source: &Path, target: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        backup_database_file_to, commit_import_files, commit_import_files_with,
-        commit_import_files_with_albums, copy_database_file_cold_to, ensure_database_logs_flushed,
-        import_database_at_paths, validate_and_migrate_import,
+        ALBUM_MANIFEST_FILE, AlbumBackupManifest, backup_database_file_to, commit_import_files,
+        commit_import_files_with, commit_import_files_with_albums, copy_database_file_cold_to,
+        ensure_database_logs_flushed, import_database_at_paths, validate_and_migrate_import,
     };
     use migration::{Migrator, MigratorTrait};
-    use sea_orm::{ConnectOptions, ConnectionTrait, Database};
+    use sea_orm::{ConnectOptions, ConnectionTrait, Database, DbBackend, Statement};
     use std::fs;
     use std::path::{Path, PathBuf};
     use url::Url;
@@ -1990,6 +2236,124 @@ mod tests {
         );
         assert!(!output.join("albums/.trash").exists());
         assert!(!output.join("albums/.staging").exists());
+        db.close().await.unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn normal_data_backup_excludes_albums() {
+        let root = test_directory("data_without_albums");
+        let source = root.join("source.db");
+        let db = test_connection(&source).await;
+        Migrator::up(&db, None).await.unwrap();
+        let covers = root.join("covers");
+        fs::create_dir_all(&covers).unwrap();
+        let albums = root.join("albums");
+        fs::create_dir_all(albums.join("7/originals")).unwrap();
+        fs::write(albums.join("7/originals/keep-out.png"), b"album").unwrap();
+        let archive = root.join("data.7z");
+        super::backup_data_archive_to(&db, &[&covers], &archive, None, true)
+            .await
+            .unwrap();
+        let output = root.join("output");
+        fs::create_dir(&output).unwrap();
+        assert!(!super::extract_data_archive(&archive, &output).unwrap());
+        assert!(!output.join("albums").exists());
+        db.close().await.unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn album_archive_is_detected_and_replaces_only_album_data() {
+        let root = test_directory("album_restore");
+        let target = root.join("current.db");
+        let db = test_connection(&target).await;
+        Migrator::up(&db, None).await.unwrap();
+        db.execute_unprepared(
+            "INSERT INTO games(id, id_type, launch_type) VALUES(7, 'custom', 'local')",
+        )
+        .await
+        .unwrap();
+        let backups = root.join("backups");
+        fs::create_dir_all(&backups).unwrap();
+        let backup_path = backups.to_string_lossy().replace('\\', "/");
+        db.execute_unprepared("INSERT OR IGNORE INTO user(id) VALUES(1)")
+            .await
+            .unwrap();
+        db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "UPDATE user SET db_backup_path = ? WHERE id = 1",
+            [backup_path.into()],
+        ))
+        .await
+        .unwrap();
+        let covers = root.join("covers");
+        fs::create_dir_all(&covers).unwrap();
+        let albums = root.join("albums");
+        let old_id = uuid::Uuid::now_v7().to_string();
+        fs::create_dir_all(albums.join("7/originals")).unwrap();
+        fs::create_dir_all(albums.join("7/thumbs")).unwrap();
+        fs::write(albums.join(format!("7/originals/{old_id}.png")), b"old").unwrap();
+        fs::write(albums.join(format!("7/thumbs/{old_id}.webp")), b"old-thumb").unwrap();
+        db.execute_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "INSERT INTO album_images(id, game_id, extension, original_name, width, height, sort_order, created_at) \
+             VALUES(?, 7, 'png', 'old.png', 1280, 720, 0, 1765830000)",
+            [old_id.clone().into()],
+        ))
+        .await
+        .unwrap();
+
+        let input = root.join("input");
+        let new_id = uuid::Uuid::now_v7().to_string();
+        fs::create_dir_all(input.join("albums/7/originals")).unwrap();
+        fs::create_dir_all(input.join("albums/7/thumbs")).unwrap();
+        fs::write(
+            input.join(format!("albums/7/originals/{new_id}.png")),
+            b"new",
+        )
+        .unwrap();
+        fs::write(
+            input.join(format!("albums/7/thumbs/{new_id}.webp")),
+            b"new-thumb",
+        )
+        .unwrap();
+        let manifest = AlbumBackupManifest::new(vec![crate::game::album::AlbumImageRecord {
+            id: new_id.clone(),
+            game_id: 7,
+            extension: "png".into(),
+            original_name: "new.png".into(),
+            width: 1920,
+            height: 1080,
+            sort_order: 0,
+            created_at: 1765830100,
+        }]);
+        fs::write(
+            input.join(ALBUM_MANIFEST_FILE),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        let archive = root.join("album.7z");
+        crate::backup::archive::create_7z_archive(&input, &archive).unwrap();
+
+        let result = import_database_at_paths(&archive, &target, &covers, false, &db)
+            .await
+            .unwrap();
+        assert!(result.success);
+        assert_eq!(result.message, "相册备份恢复成功");
+        assert!(result.restart_required);
+        assert!(albums.join(format!("7/originals/{new_id}.png")).is_file());
+        assert!(!albums.join(format!("7/originals/{old_id}.png")).exists());
+        let images = crate::database::repository::album_repository::AlbumRepository::list(&db, 7)
+            .await
+            .unwrap();
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].id, new_id);
+        assert_ne!(
+            fs::read_dir(&backups).unwrap().count(),
+            0,
+            "恢复前应保留相册保护备份"
+        );
         db.close().await.unwrap();
         fs::remove_dir_all(root).unwrap();
     }

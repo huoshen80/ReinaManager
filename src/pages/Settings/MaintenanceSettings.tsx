@@ -1,6 +1,7 @@
 import BackupIcon from "@mui/icons-material/Backup";
 import CleaningServicesIcon from "@mui/icons-material/CleaningServices";
 import FolderOpenIcon from "@mui/icons-material/FolderOpen";
+import PhotoLibraryIcon from "@mui/icons-material/PhotoLibrary";
 import RestoreIcon from "@mui/icons-material/Restore";
 import {
 	CircularProgress,
@@ -29,6 +30,7 @@ import {
 	restartApp,
 } from "@/services/appExit";
 import {
+	backupAlbum,
 	backupDatabase,
 	importDatabase,
 	selectDatabaseImportFile,
@@ -44,6 +46,7 @@ export const DatabaseBackupSettings = () => {
 	const { t } = useTranslation();
 	const refreshSettings = useRefreshSettings();
 	const [isBackingUp, setIsBackingUp] = useState(false);
+	const [isBackingUpAlbum, setIsBackingUpAlbum] = useState(false);
 	const [isImporting, setIsImporting] = useState(false);
 	const [needsRestart, setNeedsRestart] = useState(false);
 	const [importRecovery, setImportRecovery] = useState<{
@@ -166,6 +169,46 @@ export const DatabaseBackupSettings = () => {
 					},
 				),
 			);
+		}
+	};
+
+	const handleBackupAlbum = async () => {
+		setIsBackingUpAlbum(true);
+		try {
+			const result = await backupAlbum();
+			if (result.success) {
+				refreshSettings();
+				snackbar.success(
+					t(
+						"pages.Settings.databaseBackup.albumBackupSuccess",
+						"相册备份成功: {{path}}",
+						{ path: result.path },
+					),
+				);
+			} else {
+				snackbar.error(
+					t(
+						"pages.Settings.databaseBackup.albumBackupError",
+						"相册备份失败: {{error}}",
+						{ error: result.message },
+					),
+				);
+			}
+		} catch (error) {
+			const errorMessage = getUserErrorMessage(
+				error,
+				t,
+				t("pages.Settings.databaseBackup.albumBackupFailed", "相册备份失败"),
+			);
+			snackbar.error(
+				t(
+					"pages.Settings.databaseBackup.albumBackupError",
+					"相册备份失败: {{error}}",
+					{ error: errorMessage },
+				),
+			);
+		} finally {
+			setIsBackingUpAlbum(false);
 		}
 	};
 
@@ -302,7 +345,7 @@ export const DatabaseBackupSettings = () => {
 			title={t("pages.Settings.databaseBackup.title", "数据备份与恢复")}
 			description={t(
 				"pages.Settings.databaseBackup.restoreWarning",
-				"恢复前会备份当前数据，成功后重启，失败时尝试回滚。数据包恢复包含封面。",
+				"恢复前会为对应数据创建保护备份，成功后重启，失败时尝试回滚。数据备份与相册备份相互独立。",
 			)}
 		>
 			<Dialog
@@ -359,7 +402,9 @@ export const DatabaseBackupSettings = () => {
 				<Button
 					variant="contained"
 					onClick={handleBackupDatabase}
-					disabled={isBackingUp || isImporting || needsRestart}
+					disabled={
+						isBackingUp || isBackingUpAlbum || isImporting || needsRestart
+					}
 					startIcon={
 						isBackingUp ? (
 							<CircularProgress size={16} color="inherit" />
@@ -376,9 +421,32 @@ export const DatabaseBackupSettings = () => {
 
 				<Button
 					variant="outlined"
+					color="primary"
+					onClick={handleBackupAlbum}
+					disabled={
+						isBackingUp || isBackingUpAlbum || isImporting || needsRestart
+					}
+					startIcon={
+						isBackingUpAlbum ? (
+							<CircularProgress size={16} color="inherit" />
+						) : (
+							<PhotoLibraryIcon />
+						)
+					}
+					className="px-6 py-2"
+				>
+					{isBackingUpAlbum
+						? t("pages.Settings.databaseBackup.backingAlbum", "正在备份相册...")
+						: t("pages.Settings.databaseBackup.backupAlbum", "备份相册")}
+				</Button>
+
+				<Button
+					variant="outlined"
 					color="warning"
 					onClick={handleImportDatabase}
-					disabled={isImporting || isBackingUp || needsRestart}
+					disabled={
+						isImporting || isBackingUp || isBackingUpAlbum || needsRestart
+					}
 					startIcon={
 						isImporting ? (
 							<CircularProgress size={16} color="inherit" />
@@ -407,7 +475,7 @@ export const DatabaseBackupSettings = () => {
 			<Typography variant="caption" color="text.secondary" className="block">
 				{t(
 					"pages.Settings.databaseBackup.backupContentsHelp",
-					"数据备份包含数据库和自定义封面；恢复支持 .7z 数据包和 .db 数据库文件。",
+					"数据备份包含数据库和自定义封面；相册备份包含相册原图和缩略图。恢复时会自动识别备份类型。",
 				)}
 			</Typography>
 
@@ -418,7 +486,7 @@ export const DatabaseBackupSettings = () => {
 				)}
 				description={t(
 					"pages.Settings.databaseBackup.scheduledBackupDescription",
-					"应用运行或驻留托盘时按周期备份；启动时若已逾期，会在约 60 秒后补做一次。",
+					"应用运行或驻留托盘时按周期备份数据库和自定义封面；相册由“备份相册”单独创建。",
 				)}
 			>
 				<Switch

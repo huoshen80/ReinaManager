@@ -10,6 +10,7 @@ mod network;
 mod oauth;
 mod utils;
 
+use backup::albums::backup_album;
 use backup::automatic::create_auto_backup;
 use backup::database::{backup_database, import_database, open_database_backup_folder};
 use backup::savedata::{
@@ -149,6 +150,7 @@ pub fn run() {
             delete_file,
             import_clipboard_image_to_temp,
             backup_database,
+            backup_album,
             create_auto_backup,
             open_database_backup_folder,
             clean_unused_covers,

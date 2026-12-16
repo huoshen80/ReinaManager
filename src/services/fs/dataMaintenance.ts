@@ -20,6 +20,18 @@ export async function backupDatabase(): Promise<BackupResult> {
 	}
 }
 
+/** 仅备份相册原图、缩略图及相册元数据，不包含数据库和自定义封面。 */
+export async function backupAlbum(): Promise<BackupResult> {
+	try {
+		const result = await fileService.backupAlbum();
+		console.log(`相册备份已保存到: ${result.path}`);
+		return result;
+	} catch (error) {
+		console.error("相册备份失败:", error);
+		throw error;
+	}
+}
+
 /**
  * 创建自动备份批次。
  *
@@ -54,9 +66,8 @@ export async function selectDatabaseImportFile(): Promise<string | null> {
 }
 
 /**
- * 使用指定数据库文件覆盖当前数据库。
- * 后端先验证并迁移临时库，备份失败时保持旧库可用，仅在用户确认后重试。
- * 调用方须预先取得重启许可，并按结果处理关闭连接后的恢复重启。
+ * 恢复数据或相册备份；后端自动识别类型。
+ * 数据备份恢复数据库和自定义封面，相册备份仅恢复相册目录与相册元数据。
  */
 export async function importDatabase(filePath: string): Promise<ImportResult> {
 	const result = await fileService.importDatabase(filePath);
