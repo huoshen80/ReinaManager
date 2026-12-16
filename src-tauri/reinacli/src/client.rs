@@ -30,7 +30,7 @@ fn connect() -> Result<Option<(TcpStream, Endpoint)>, String> {
 }
 
 fn connect_or_start() -> Result<(TcpStream, Endpoint), String> {
-    if let Ok(Some(connection)) = connect() {
+    if let Some(connection) = connect()? {
         return Ok(connection);
     }
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -59,29 +59,48 @@ fn connect_or_start() -> Result<(TcpStream, Endpoint), String> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000); // CREATE_NO_WINDOW：后台唤醒不弹出控制台。
     }
-    let mut child = command
-        .spawn()
-        .map_err(|e| format!("启动 ReinaManager 后台失败: {e}"))?;
+    start_host(|| command.spawn(), connect)
+}
+
+fn start_host(
+    mut launch: impl FnMut() -> std::io::Result<std::process::Child>,
+    mut connect: impl FnMut() -> Result<Option<(TcpStream, Endpoint)>, String>,
+) -> Result<(TcpStream, Endpoint), String> {
+    let mut spawn = || launch().map_err(|e| format!("启动 ReinaManager 后台失败: {e}"));
+    let mut child = spawn()?;
+    let mut retried = false;
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     loop {
-        if let Ok(Some(connection)) = connect() {
+        if let Some(connection) = connect()? {
             // 后台是常驻进程，回收句柄由独立线程负责，不阻塞本次命令。
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
             return Ok(connection);
         }
-        if let Some(status) = child.try_wait().map_err(|e| e.to_string())?
-            && !status.success()
-        {
-            return Err(format!(
-                "ReinaManager 后台启动失败（{status}），请检查配套版本、--dev 选项和主程序日志"
-            ));
-        }
         if std::time::Instant::now() >= deadline {
             return Err(
                 "等待 ReinaManager 后台就绪超时，请检查主程序日志；后台可能仍在迁移数据".into(),
             );
+        }
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            if !status.success() {
+                return Err(format!(
+                    "ReinaManager 后台启动失败（{status}），请检查配套版本、--dev 选项和主程序日志"
+                ));
+            }
+            // 旧实例可能已删除连接文件但仍持有单实例锁。先等其他实例就绪，只补启动一次。
+            if !retried {
+                std::thread::sleep(Duration::from_millis(300));
+                if let Some(connection) = connect()? {
+                    return Ok(connection);
+                }
+                if std::time::Instant::now() < deadline {
+                    child = spawn()?;
+                    retried = true;
+                }
+                continue;
+            }
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -89,12 +108,13 @@ fn connect_or_start() -> Result<(TcpStream, Endpoint), String> {
 
 /// 每次调用独立连接，写操作不会自动重试，避免回包丢失后重复应用。
 pub fn send_request(request: Request) -> Result<Response, String> {
-    let quitting = matches!(request, Request::AppQuit);
+    let waits_for_exit = matches!(request, Request::AppQuit | Request::DatabaseRestore { .. });
     let (mut stream, endpoint) = if matches!(request, Request::AppStatus | Request::AppQuit) {
         let Some(connection) = connect()? else {
             return Ok(Response::Ok {
                 data: serde_json::json!({
-                    "running": false, "gui": false, "visible": false, "headless": false
+                    "running": false, "gui": false, "visible": false, "headless": false,
+                    "game_busy": false, "install_busy": false
                 }),
             });
         };
@@ -128,7 +148,7 @@ pub fn send_request(request: Request) -> Result<Response, String> {
         .map_err(|e| e.to_string())?;
     let bytes = serde_json::to_vec(&Envelope {
         version: PROTOCOL_VERSION,
-        token: endpoint.token,
+        token: endpoint.token.clone(),
         request,
     })
     .map_err(|e| e.to_string())?;
@@ -153,16 +173,60 @@ pub fn send_request(request: Request) -> Result<Response, String> {
         .map_err(|_| "读取结果中断，请查询当前数据确认操作结果".to_string())?;
     let response: Response =
         serde_json::from_slice(&bytes).map_err(|_| "主程序返回了无效响应，请确认客户端版本一致")?;
-    if quitting && matches!(response, Response::Ok { .. }) {
+    if waits_for_exit && matches!(response, Response::Ok { .. }) {
         // 退出响应先于服务端清理连接文件，避免下一条还原命令误连旧实例。
         let path = endpoint_path()?;
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while path.try_exists().map_err(|e| e.to_string())? {
+        loop {
+            match std::fs::File::open(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Ok(ref file)
+                    if serde_json::from_reader::<_, Endpoint>(file.take(4096))
+                        .is_ok_and(|current| current.token != endpoint.token) =>
+                {
+                    break;
+                }
+                _ => {}
+            }
             if std::time::Instant::now() >= deadline {
-                return Err("退出后仍有连接信息，请用 app status 确认实例状态".into());
+                return Err(
+                    "操作已成功，旧实例尚未清理连接信息，请用 app status 确认状态，勿重复操作"
+                        .into(),
+                );
             }
             std::thread::sleep(Duration::from_millis(50));
         }
     }
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_retries_once_when_the_first_host_exits_cleanly() {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.arg("--list").stdout(Stdio::null());
+        let mut launches = 0;
+        let mut checks = 0;
+        let result = start_host(
+            || {
+                launches += 1;
+                let mut child = command.spawn()?;
+                assert!(child.wait()?.success());
+                Ok(child)
+            },
+            || {
+                checks += 1;
+                if checks == 5 {
+                    Err("停止轮询".into())
+                } else {
+                    Ok(None)
+                }
+            },
+        );
+        assert_eq!(launches, 2);
+        assert!(matches!(result, Err(message) if message == "停止轮询"));
+    }
 }
