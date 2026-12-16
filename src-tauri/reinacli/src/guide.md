@@ -48,7 +48,8 @@ Serialize the patch as UTF-8 JSON. Run `reinacli games update <game-id> --file p
 
 ## Run games and manage library backups
 
-- Check `app status --json` before restore. A hidden tray window still has `gui: true`. If authorized to close the app, use `app quit` and wait for success. It exits the whole instance, including the GUI, and refuses while games or installation jobs are active. Use `app status`, not `ping`, to recheck without starting the host.
+- Check `app status --json` before restore. A hidden tray window still has `gui: true`. If authorized to close the app, use `app quit` and wait for success. It exits the whole instance, including the GUI, and refuses while games or installation jobs are active. Use `app status` to recheck without starting the host.
+- On `manual_recovery_required`, report all paths before quitting. Only `app status` and `app quit` remain available. The user must restore the files manually after quitting and before restarting the host.
 
 - Use `games running --json` to check sessions tracked by this instance. `games launch <game-id>` tracks active time by default. Add `--elapsed` for wall time. Only use `games stop <game-id>` when termination was requested. Unsaved progress can be lost. Recheck after session settlement.
 - `database backup --json` returns the archive path. This includes the library and custom covers, not saved games. Restore only a user-selected backup with explicit authorization to replace the library. `database restore "<path>" --confirm` requires an idle headless instance. A .7z package also replaces custom covers. A .db file replaces only the database. On success the host exits and the next command can start it again. On recovery errors report the preserved paths and do not retry.

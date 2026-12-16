@@ -150,15 +150,45 @@ async fn write_response(stream: &mut TcpStream, response: Response) -> Result<()
     stream.write_all(&bytes).await.map_err(|e| e.to_string())
 }
 
+pub(super) fn restore_response(
+    result: crate::backup::database::ImportResult,
+    recovery: &mut Option<String>,
+) -> (Response, bool) {
+    if result.success {
+        return (
+            Response::Ok {
+                data: serde_json::json!(result),
+            },
+            result.restart_required,
+        );
+    }
+    let mut message = result.message;
+    if let Some(backup) = result.backup_path {
+        message.push_str(&format!("\n保护备份位置：{backup}"));
+    }
+    if let Some(path) = result.recovery_path {
+        message.push_str(&format!("\n请用 app quit 关闭应用后手动恢复旧数据，恢复前不要重启或重新导入。\n旧数据库位置：{path}"));
+        if let Some(covers) = result.covers_recovery_path {
+            message.push_str(&format!("\n旧自定义封面位置：{covers}"));
+        }
+        *recovery = Some(message.clone());
+        return (Response::error("manual_recovery_required", message), false);
+    }
+    (
+        Response::error("operation_failed", message),
+        result.restart_required,
+    )
+}
+
 async fn quit(app: &AppHandle, stop: &mut watch::Receiver<bool>) -> Result<(), String> {
     let _window = crate::lifecycle::WINDOW_CREATION.lock().await;
-    crate::backup::common::ensure_database_backup_available()?;
     if crate::game::monitor::has_sessions()
         || app.state::<crate::install::TaskRuntimeState>().is_busy()
     {
         return Err("有游戏或安装任务正在运行，无法退出".into());
     }
     if let Some(window) = app.get_webview_window("main") {
+        crate::backup::common::ensure_database_backup_available()?;
         // GUI 持有退出备份偏好，只能通过正常退出流程关闭窗口。
         let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
         let listener = app.listen("cli-quit-result", move |event| {
@@ -202,6 +232,7 @@ pub(super) async fn serve(
     changed: impl Fn() + Send,
 ) {
     // 只读扫描与元数据查询独立运行，库内写入仍按接收顺序执行。
+    let mut recovery: Option<String> = None;
     let mut reads = tokio::task::JoinSet::new();
     loop {
         if *stop.borrow() {
@@ -261,56 +292,77 @@ pub(super) async fn serve(
             continue;
         }
         let mutation = request.is_mutation();
-        // 还原流程自行获取独占许可，不能再持有读许可。
-        let restoring = matches!(request, reinacli::Request::DatabaseRestore { .. });
-        let guard = if restoring {
-            None
+        let mut exit_after_reply = false;
+        let mut guard = None;
+        // 回滚失败时保留实例和恢复提示，直到用户主动退出。
+        let response = if let Some(message) = &recovery {
+            if matches!(request, reinacli::Request::AppStatus) {
+                Response::Ok {
+                    data: serde_json::json!({
+                        "running":true, "gui":false, "visible":false, "headless":true,
+                        "game_busy":false, "install_busy":false, "manual_recovery_required":message
+                    }),
+                }
+            } else {
+                Response::error("manual_recovery_required", message.clone())
+            }
+        } else if let reinacli::Request::DatabaseRestore { path, confirm } = request {
+            // 还原自行获取独占许可，不能持有读许可。
+            match super::dispatch::restore(&db, app.as_ref(), path, confirm).await {
+                Ok(result) => {
+                    let (response, exit) = restore_response(result, &mut recovery);
+                    exit_after_reply = exit;
+                    response
+                }
+                Err(message) => Response::error("operation_failed", message),
+            }
         } else {
-            Some(tokio::select! {
+            guard = Some(tokio::select! {
                 biased;
                 _ = stop.changed() => break,
                 guard = gate.clone().read_owned() => guard,
-            })
-        };
-        let response = match crate::backup::common::ensure_database_backup_available() {
-            Err(error) => Response::error("database_unavailable", error),
-            Ok(())
-                if !mutation
-                    && matches!(
-                        request,
-                        reinacli::Request::Scan { .. }
-                            | reinacli::Request::Steam { .. }
-                            | reinacli::Request::Metadata { .. }
-                    ) =>
-            {
-                if reads.len() >= 2 {
-                    Response::error("scan_busy", "已有两个后台查询正在执行，请稍后重试")
-                } else {
-                    let db = db.clone();
-                    reads.spawn(async move {
-                        let response = match super::dispatch::execute(&db, request).await {
-                            Ok(data) => Response::Ok { data },
-                            Err(message) => Response::error("operation_failed", message),
-                        };
-                        drop(guard);
-                        let _ = tokio::time::timeout(
-                            Duration::from_secs(3),
-                            write_response(&mut stream, response),
-                        )
-                        .await;
-                    });
-                    continue;
-                }
-            }
-            Ok(()) => match super::dispatch::execute_with_app(&db, request, app.as_ref()).await {
-                Ok(data) => {
-                    if mutation && !restoring {
-                        changed();
+            });
+            match crate::backup::common::ensure_database_backup_available() {
+                Err(error) => Response::error("database_unavailable", error),
+                Ok(())
+                    if !mutation
+                        && matches!(
+                            request,
+                            reinacli::Request::Scan { .. }
+                                | reinacli::Request::Steam { .. }
+                                | reinacli::Request::Metadata { .. }
+                        ) =>
+                {
+                    if reads.len() >= 2 {
+                        Response::error("scan_busy", "已有两个后台查询正在执行，请稍后重试")
+                    } else {
+                        let db = db.clone();
+                        reads.spawn(async move {
+                            let response = match super::dispatch::execute(&db, request).await {
+                                Ok(data) => Response::Ok { data },
+                                Err(message) => Response::error("operation_failed", message),
+                            };
+                            drop(guard);
+                            let _ = tokio::time::timeout(
+                                Duration::from_secs(3),
+                                write_response(&mut stream, response),
+                            )
+                            .await;
+                        });
+                        continue;
                     }
-                    Response::Ok { data }
                 }
-                Err(message) => Response::error("operation_failed", message),
-            },
+                Ok(()) => match super::dispatch::execute_with_app(&db, request, app.as_ref()).await
+                {
+                    Ok(data) => {
+                        if mutation {
+                            changed();
+                        }
+                        Response::Ok { data }
+                    }
+                    Err(message) => Response::error("operation_failed", message),
+                },
+            }
         };
         drop(guard);
         let _ = tokio::time::timeout(
@@ -318,12 +370,7 @@ pub(super) async fn serve(
             write_response(&mut stream, response),
         )
         .await;
-        if restoring
-            && crate::backup::common::ensure_database_backup_available().is_err()
-            && app
-                .as_ref()
-                .is_some_and(|app| app.get_webview_window("main").is_none())
-        {
+        if exit_after_reply {
             if let Some(app) = &app {
                 app.exit(0);
             }

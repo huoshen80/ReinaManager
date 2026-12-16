@@ -60,45 +60,7 @@ pub(super) async fn execute_with_app(
             encode(result)
         }
         Request::DatabaseBackup => encode(crate::backup::database::backup_library(db).await?),
-        Request::DatabaseRestore { path, confirm } => {
-            if !confirm {
-                return Err("还原需要 --confirm".into());
-            }
-            let app = app.ok_or("主程序未就绪")?;
-            let _window = crate::lifecycle::WINDOW_CREATION.lock().await;
-            if !crate::lifecycle::is_headless(std::env::args_os())
-                || app.get_webview_window("main").is_some()
-            {
-                return Err("请先退出图形界面，再通过 CLI 还原数据库".into());
-            }
-            if monitor::has_sessions() || app.state::<crate::install::TaskRuntimeState>().is_busy()
-            {
-                return Err("游戏或安装任务正在运行，无法还原数据库".into());
-            }
-            if !path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("7z") || e.eq_ignore_ascii_case("db"))
-            {
-                return Err("仅支持 .7z 或 .db 备份".into());
-            }
-            let result = crate::backup::database::restore_library(&path, false, db).await?;
-            if !result.success {
-                let mut message = result.message;
-                for path in [
-                    result.backup_path,
-                    result.recovery_path,
-                    result.covers_recovery_path,
-                ]
-                .into_iter()
-                .flatten()
-                {
-                    message.push_str(&format!("\n保留文件: {path}"));
-                }
-                return Err(message);
-            }
-            encode(result)
-        }
+        Request::DatabaseRestore { .. } => Err("还原请求需要由主程序处理".into()),
         Request::Metadata {
             operation,
             language,
@@ -621,4 +583,34 @@ async fn metadata(
             .map_err(|e| e.message)?,
         ),
     }
+}
+
+pub(super) async fn restore(
+    db: &DatabaseConnection,
+    app: Option<&AppHandle>,
+    path: std::path::PathBuf,
+    confirm: bool,
+) -> Result<crate::backup::database::ImportResult, String> {
+    use crate::game::monitor;
+    if !confirm {
+        return Err("还原需要 --confirm".into());
+    }
+    let app = app.ok_or("主程序未就绪")?;
+    let _window = crate::lifecycle::WINDOW_CREATION.lock().await;
+    if !crate::lifecycle::is_headless(std::env::args_os())
+        || app.get_webview_window("main").is_some()
+    {
+        return Err("请先退出图形界面，再通过 CLI 还原数据库".into());
+    }
+    if monitor::has_sessions() || app.state::<crate::install::TaskRuntimeState>().is_busy() {
+        return Err("游戏或安装任务正在运行，无法还原数据库".into());
+    }
+    if !path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("7z") || e.eq_ignore_ascii_case("db"))
+    {
+        return Err("仅支持 .7z 或 .db 备份".into());
+    }
+    crate::backup::database::restore_library(&path, false, db).await
 }

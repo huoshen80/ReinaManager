@@ -14,6 +14,31 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{RwLock, watch};
 
+#[test]
+fn failed_rollback_keeps_manual_recovery_instructions_after_reply() {
+    let mut recovery = None;
+    let result = crate::backup::database::ImportResult {
+        success: false,
+        message: "回滚失败".into(),
+        backup_path: Some("safe.7z".into()),
+        requires_backup_confirmation: false,
+        restart_required: false,
+        warning: None,
+        recovery_path: Some("old.db".into()),
+        covers_recovery_path: Some("old/custom".into()),
+    };
+    let (response, exit) = server::restore_response(result, &mut recovery);
+    assert!(!exit);
+    let Response::Error { code, message } = response else {
+        panic!("回滚失败不能返回成功");
+    };
+    assert_eq!(code, "manual_recovery_required");
+    assert_eq!(recovery.as_ref(), Some(&message));
+    for item in ["app quit", "old.db", "old/custom", "safe.7z"] {
+        assert!(message.contains(item));
+    }
+}
+
 async fn call(port: u16, token: &str, request: Request) -> Response {
     let mut stream = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
         .await
