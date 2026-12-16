@@ -113,8 +113,6 @@ reinacli database restore "D:\Backups\reina.7z" --confirm
 - Windows 上停止监控后游戏进程可能仍在运行。请核对进程是否已退出。
 - Linux 上停止 Steam 游戏时会读取当前启动配置。运行期间不要改绑 Steam ID，以免停止其他游戏。
 
-可将 [reinacli Skill](../skills/reinacli/SKILL.md) 所在目录复制到 Agent 的技能目录，配合 `reinacli guide` 使用。
-
 ## 修改游戏
 
 游戏新增、更新和删除复用 GUI 的 service；不会联网搜索或识别元数据。修改前先读取游戏详情，核对目标。更新 JSON 可提交现有游戏 DTO 的配置、来源变更和自定义资料，封面替换仍经过统一资产处理流程。
@@ -142,7 +140,7 @@ reinacli games delete 123 456
 reinacli games update 123 --file changes.json
 ```
 
-`custom_data` 按字段更新，未提供的字段保留；将其中某个字段设为 `null` 会移除该字段的自定义覆盖。数组字段按整组替换。未知字段和空修改会被拒绝，其他允许字段以 `games update --help` 和应用侧校验为准。写入成功后，主程序通知界面刷新相关缓存。
+`custom_data` 按字段更新，未提供的字段保留。将其中某个字段设为 `null` 会移除该字段的自定义覆盖。数组字段按整组替换。未知字段和空修改会被拒绝，其他允许字段见 `reinacli guide games`。写入成功后，主程序通知界面刷新相关缓存。
 
 游玩状态字段 `clear` 沿用项目定义：`1` 想玩、`2` 玩过、`3` 在玩、`4` 搁置、`5` 弃坑。
 
@@ -206,7 +204,7 @@ reinacli savedata 123
 
 ## Agent 和脚本
 
-`reinacli guide` 在本地输出英文操作指南，也支持 `--json`。CLI 修改仅写入本地库，不触发云端状态或评价同步。
+Agent 无需安装独立 Skill。先执行 `reinacli guide` 阅读通用规则和专题导航，再用 `reinacli guide <专题>` 查询数据格式与工作流，例如 `reinacli guide import`。原先依赖完整指南的脚本请改用 `reinacli guide --all`。所有指南均内嵌于客户端，可离线读取，`--json` 仍返回含 `guide` 字符串的对象。具体语法以 `reinacli help <命令> [子命令]` 为准。CLI 修改仅写入本地库，不触发云端状态或评价同步。
 
 
 - Agent 和脚本应显式传入 `--json`；默认展示内容不作为解析契约。既有 JSON 调用需要补充此参数。
@@ -216,7 +214,7 @@ reinacli savedata 123
 - 先查询、核对 ID，再提交局部修改。不要把连接失败当作空游戏库，也不要对结果不明的写操作自动重试。
 - `games get` 包含本地路径等原始游戏资料，处理输出时应遵循用户授权范围。
 
-目前不提供任意 SQL、启动游戏、备份或从本地文件自动识别作品的命令。
+目前不提供任意 SQL。要从本地目录识别作品并入库，请按 `reinacli guide import` 组合扫描、元数据查询和写入命令。
 
 ## 开发与构建
 

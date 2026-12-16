@@ -1,5 +1,6 @@
 mod arguments;
 mod client;
+mod guide;
 mod output;
 
 use client::send_request;
@@ -25,10 +26,10 @@ fn main() -> ExitCode {
     };
     let json = arguments.json;
     let dev = arguments.dev;
-    let request = match arguments.request() {
-        Ok(Some(request)) => request,
-        Ok(None) => {
-            println!("{}", output::guide(json));
+    let request = match arguments.into_action() {
+        Ok(arguments::Action::Request(request)) => request,
+        Ok(arguments::Action::Guide(text)) => {
+            println!("{text}");
             return ExitCode::SUCCESS;
         }
         Err(message) => {

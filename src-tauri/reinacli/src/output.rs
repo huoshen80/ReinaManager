@@ -1,15 +1,6 @@
 use reinacli::{MetadataOperation, Request, Response};
 use serde_json::Value;
 
-pub fn guide(json: bool) -> String {
-    let guide = include_str!("guide.md").trim_end();
-    if json {
-        serde_json::json!({ "guide": guide }).to_string()
-    } else {
-        guide.into()
-    }
-}
-
 pub fn error(json: bool, code: &str, message: &str) -> String {
     if json {
         serde_json::to_string(&Response::error(code, message)).expect("错误可序列化")

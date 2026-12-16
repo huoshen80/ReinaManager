@@ -20,17 +20,15 @@ const DEFAULT_SEARCH_LIMIT: u32 = 10;
 
 #[derive(clap::Args)]
 struct ScrapeOptions {
-    /// 仅本次刮削使用的语言，实际支持取决于来源。
-    #[arg(long, global = true, value_parser = ["zh-CN", "zh-TW", "en-US", "ja-JP"])]
+    #[arg(help = "Language for this lookup only, where supported by the provider", long, global = true, value_parser = ["zh-CN", "zh-TW", "en-US", "ja-JP"])]
     language: Option<String>,
-    /// 仅本次刮削使用的标签剧透等级（0 至 2）。
-    #[arg(long, global = true, value_parser = clap::value_parser!(u8).range(0..=2))]
+    #[arg(help = "Tag spoiler level for this lookup only (0-2)", long, global = true, value_parser = clap::value_parser!(u8).range(0..=2))]
     spoiler_level: Option<u8>,
 }
 
 #[derive(clap::Args)]
 struct MixedSources {
-    /// 本次混合搜索使用的 2 至 4 个不同来源，例如 bgm,vndb。
+    #[arg(help = "Search 2 to 4 distinct providers together, e.g. bgm,vndb")]
     #[arg(long, value_delimiter = ',', conflicts_with = "source",
         value_parser = clap::builder::PossibleValuesParser::new(SEARCH_SOURCES.into_iter().skip(1)))]
     sources: Vec<String>,
@@ -40,14 +38,20 @@ struct MixedSources {
 #[command(
     name = "reinacli",
     version,
-    about = "ReinaManager 本地命令行客户端（按需启动无窗口后台，支持 --json）"
+    about = "Manage your ReinaManager library. Starts a headless instance when needed."
 )]
 pub struct Arguments {
-    /// 连接开发版，默认连接正式版（含便携版）。
-    #[arg(long, global = true)]
+    #[arg(
+        help = "Use the development library instead of the production library (including portable installs)",
+        long,
+        global = true
+    )]
     pub dev: bool,
-    /// 以 JSON 输出结果和错误，适合脚本和 Agent。
-    #[arg(long, global = true)]
+    #[arg(
+        help = "Print results and errors as JSON for scripts and agents",
+        long,
+        global = true
+    )]
     pub json: bool,
     #[command(subcommand)]
     command: Command,
@@ -55,44 +59,55 @@ pub struct Arguments {
 
 #[derive(Subcommand)]
 enum Command {
-    /// 检查主程序连接和协议版本。
+    #[command(about = "Check the connection and protocol version")]
     Ping,
-    /// 查询或退出当前实例，不自动启动主程序。
+    #[command(about = "Check or quit the current instance without starting it")]
     App {
         #[command(subcommand)]
         command: App,
     },
-    /// 手动备份或还原游戏库。
+    #[command(about = "Back up or restore the game library")]
     Database {
         #[command(subcommand)]
         command: Database,
     },
-    /// 只读搜索在线候选，或按来源 ID 预览可匹配的作品详情。
-    #[command(
+    #[command(about = "Search online by title or preview a game by provider ID",
         group(ArgGroup::new("lookup").args(["query", "external_id"]).required(true)),
-        after_long_help = "示例\n  reinacli search \"<作品名称>\" --source vndb\n  reinacli search --source vndb --id <来源作品ID> --json"
+        after_long_help = "Examples\n  reinacli search \"CLANNAD\" --source vndb\n  reinacli search --source vndb --id v4 --json"
     )]
     Search {
         #[command(flatten)]
         options: ScrapeOptions,
         #[command(flatten)]
         mixed: MixedSources,
-        /// 作品名称或关键词。
-        #[arg(value_name = "NAME")]
+        #[arg(help = "Game title or keyword", value_name = "NAME")]
         query: Option<String>,
-        /// 数据源。按名称搜索默认使用应用设置中的 Mixed。
-        #[arg(long, value_parser = SEARCH_SOURCES)]
+        #[arg(help = "Provider to search (defaults to the configured Mixed providers)", long, value_parser = SEARCH_SOURCES)]
         source: Option<String>,
-        /// 来源作品 ID，需同时指定单一来源。
-        #[arg(long = "id", value_name = "EXTERNAL_ID", requires = "source")]
+        #[arg(
+            help = "External game ID. Requires a single provider via --source",
+            long = "id",
+            value_name = "EXTERNAL_ID",
+            requires = "source"
+        )]
         external_id: Option<String>,
-        /// 名称搜索时每个来源的最大候选数，默认 10。
-        #[arg(long, conflicts_with = "external_id", value_parser = clap::value_parser!(u32).range(1..=20))]
+        #[arg(help = "Maximum results per provider for title searches (default 10)", long, conflicts_with = "external_id", value_parser = clap::value_parser!(u32).range(1..=20))]
         limit: Option<u32>,
     },
-    /// 输出面向 Agent 的英文使用指南，无需连接主程序。
-    Guide,
-    /// 搜索和获取远端游戏元数据，结果可交给 games update。
+    #[command(
+        about = "Read the offline agent guide and workflows",
+        after_help = "Examples\n  reinacli guide games\n  reinacli guide --all --json"
+    )]
+    Guide {
+        #[arg(
+            help = "Read one topic. Omit for an overview and common rules",
+            value_enum
+        )]
+        topic: Option<crate::guide::Topic>,
+        #[arg(help = "Print the complete manual", long, conflicts_with = "topic")]
+        all: bool,
+    },
+    #[command(about = "Find online metadata and fetch drafts for games update")]
     Metadata {
         #[command(flatten)]
         options: ScrapeOptions,
@@ -100,42 +115,38 @@ enum Command {
         command: Metadata,
     },
 
-    /// 查询游玩时长、分布和会话，支持手动补录和删除。
+    #[command(about = "Analyze playtime and manage recorded sessions")]
     Stats {
         #[command(subcommand)]
         command: Stats,
     },
-    /// 扫描尚未导入的游戏目录，不执行导入。
+    #[command(about = "Find games in a directory without importing them")]
     Scan {
-        /// 目录路径，相对路径按当前终端所在目录解析。
+        #[arg(help = "Directory to scan. Relative paths start at the current working directory")]
         path: PathBuf,
-        /// 最大扫描深度（2 至 5）。
-        #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u8).range(2..=5))]
+        #[arg(help = "Maximum scan depth (2-5)", long, default_value_t = 3, value_parser = clap::value_parser!(u8).range(2..=5))]
         max_depth: u8,
-        /// 按可执行文件或一级子目录发现游戏。
-        #[arg(long, default_value = "executable", value_parser = ["executable", "first_level_directory"])]
+        #[arg(help = "Find games by executable or by top-level directory", long, default_value = "executable", value_parser = ["executable", "first_level_directory"])]
         scan_mode: String,
-        /// 一级子目录模式下同时查找可执行文件。
-        #[arg(long)]
+        #[arg(help = "Also look for executables in top-level directory mode", long)]
         scan_executables: bool,
     },
-    /// 只读扫描 Steam 启动项。
+    #[command(about = "List Steam launch targets without importing them")]
     Steam {
-        /// 隐藏已导入游戏。
-        #[arg(long)]
+        #[arg(help = "Hide games already in the library", long)]
         exclude_existing: bool,
     },
-    /// 查询游戏存档备份数量和记录。
+    #[command(about = "List save backups and their count for a game")]
     Savedata {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         game_id: i32,
     },
-    /// 查询和修改本地游戏（不执行远端元数据搜索）。
+    #[command(about = "Query and edit local games without searching online")]
     Games {
         #[command(subcommand)]
         command: Games,
     },
-    /// 管理真实分组和分类。
+    #[command(about = "Manage library groups, categories and membership")]
     Collections {
         #[command(subcommand)]
         command: Collections,
@@ -144,128 +155,128 @@ enum Command {
 
 #[derive(clap::Args)]
 struct SessionPage {
-    /// 每页数量，最多 100。
-    #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u64).range(1..=100))]
+    #[arg(help = "Sessions per page (up to 100)", long, default_value_t = 20, value_parser = clap::value_parser!(u64).range(1..=100))]
     limit: u64,
-    /// 跳过的会话数量。
-    #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u64).range(0..=1_000_000))]
+    #[arg(help = "Number of sessions to skip", long, default_value_t = 0, value_parser = clap::value_parser!(u64).range(0..=1_000_000))]
     offset: u64,
 }
 
 #[derive(Subcommand)]
 enum Stats {
-    /// 查看全库累计时长和各游戏统计。
+    #[command(about = "Show total playtime and per-game statistics")]
     Summary,
-    /// 查看单个游戏的游玩统计。
+    #[command(about = "Show playtime statistics for one game")]
     Game {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         game_id: i32,
     },
-    /// 按时间倒序查看游戏会话。
+    #[command(about = "List sessions for one game, newest first")]
     Sessions {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         game_id: i32,
         #[command(flatten)]
         page: SessionPage,
     },
-    /// 查询全库最近会话。
+    #[command(about = "List recent sessions across the library")]
     Recent {
         #[command(flatten)]
         page: SessionPage,
     },
-    /// 按会话开始的本地小时和星期统计分钟数，含起止日。
+    #[command(about = "Group minutes by local start hour and weekday, including both dates")]
     Distribution {
         #[arg(long, value_name = "YYYY-MM-DD")]
         start_date: String,
         #[arg(long, value_name = "YYYY-MM-DD")]
         end_date: String,
-        /// 可重复指定游戏 ID，默认统计全库。
-        #[arg(long = "game-id", value_parser = clap::value_parser!(i32).range(1..))]
+        #[arg(help = "Limit results to these games. Repeat for multiple IDs or omit for the entire library", long = "game-id", value_parser = clap::value_parser!(i32).range(1..))]
         game_ids: Vec<i32>,
     },
-    /// 补录指定游戏的一次游玩会话。
+    #[command(about = "Record a play session for a game")]
     AddSession {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         game_id: i32,
-        /// 会话开始时间，Unix 秒级时间戳。
-        #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
+        #[arg(help = "Session start time in Unix seconds", long, value_parser = clap::value_parser!(i32).range(1..))]
         start_time: i32,
-        /// 游玩时长，单位为分钟。
-        #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
+        #[arg(help = "Session duration in minutes", long, value_parser = clap::value_parser!(i32).range(1..))]
         duration: i32,
     },
-    /// 删除单条游玩会话，同时更新游戏统计。
+    #[command(about = "Delete one session and update playtime statistics")]
     DeleteSession {
-        /// 会话 ID，可通过 stats sessions 或 stats recent 查询。
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
+        #[arg(help = "Session ID from stats sessions or stats recent", value_parser = clap::value_parser!(i32).range(1..))]
         session_id: i32,
     },
 }
 
 #[derive(Subcommand)]
 enum App {
-    /// 查询运行状态、窗口和后台任务。
+    #[command(about = "Show app, window and background task status")]
     Status,
-    /// 正常退出整个主程序，游戏或安装任务运行时拒绝退出。
+    #[command(about = "Quit the entire app unless a game or installation is running")]
     Quit,
 }
 
 #[derive(Subcommand)]
 enum Database {
-    /// 备份数据库和自定义封面，返回备份文件路径。
+    #[command(about = "Back up the database and custom covers and return the archive path")]
     Backup,
-    /// 用 7z 数据包或 db 文件替换当前库，仅限无界面且空闲的后台。
+    #[command(
+        about = "Replace the library from a 7z or db file. Requires an idle headless instance"
+    )]
     Restore {
         path: PathBuf,
-        /// 确认替换当前数据库。保护备份失败时中止。
-        #[arg(long, required = true)]
+        #[arg(
+            help = "Confirm replacement. Restore stops if the protective backup fails",
+            long,
+            required = true
+        )]
         confirm: bool,
     },
 }
 
 #[derive(Subcommand)]
 enum Games {
-    /// 启动库中游戏并监控游玩时间。
+    #[command(about = "Launch a game and track playtime")]
     Launch {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
-        /// 记录启动到退出的总时间，默认仅记录活跃时间。
-        #[arg(long)]
+        #[arg(
+            help = "Track elapsed time from launch to exit instead of active time",
+            long
+        )]
         elapsed: bool,
     },
-    /// 终止正在监控的游戏，未保存的进度可能丢失。
+    #[command(about = "Terminate a tracked game. Unsaved progress may be lost")]
     Stop {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
     },
-    /// 列出当前主程序监控的游戏。
+    #[command(about = "List games tracked by this instance")]
     Running,
-    /// 列出指定来源的本地游戏 ID 和来源作品 ID。
+    #[command(about = "List local game IDs and their external IDs for one provider")]
     Bindings {
-        /// 来源标识，例如 bgm、vndb 或 kun。
+        #[arg(help = "Provider key, e.g. bgm, vndb or kun")]
         source: String,
     },
-    /// 按名称或别名查询，支持筛选排序，默认按游戏 ID 升序分页。
+    #[command(
+        about = "Find games by title or alias. Defaults to ascending game ID",
+        after_help = "Example\n  reinacli games list --status playing --tag Story --sort lastplayed --order desc --json"
+    )]
     List {
-        #[arg(long)]
+        #[arg(help = "Match names, aliases and titles in other languages", long)]
         query: Option<String>,
-        /// 每页数量，0 表示全部；默认 20，分页时最多 100。
-        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(0..=100))]
+        #[arg(help = "Games per page (1-100). Use 0 for all matches", long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(0..=100))]
         limit: u32,
-        /// 输出全部匹配游戏，等同于 --limit 0。
-        #[arg(long, conflicts_with_all = ["limit", "offset"])]
+        #[arg(help = "Return all matches, equivalent to --limit 0", long, conflicts_with_all = ["limit", "offset"])]
         all: bool,
         #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u32).range(0..=1_000_000))]
         offset: u32,
-        /// 多选状态取 OR：wish、played、playing、on-hold、dropped。
-        #[arg(long, value_parser = ["wish", "played", "playing", "on-hold", "dropped"], action = clap::ArgAction::Append)]
+        #[arg(help = "Match any of the specified statuses. Repeat to include more", long, value_parser = ["wish", "played", "playing", "on-hold", "dropped"], action = clap::ArgAction::Append)]
         status: Vec<String>,
-        /// 可重复传入；多个标签必须全部满足（AND）。
-        #[arg(long, action = clap::ArgAction::Append)]
+        #[arg(help = "Require every specified tag. Repeat to combine tags", long, action = clap::ArgAction::Append)]
         tag: Vec<String>,
-        #[arg(long, value_parser = clap::value_parser!(i32).range(1..), conflicts_with = "group")]
+        #[arg(help = "Category ID. Supports --sort manual", long, value_parser = clap::value_parser!(i32).range(1..), conflicts_with = "group")]
         collection: Option<i32>,
-        #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
+        #[arg(help = "Root group ID. Includes games in its categories", long, value_parser = clap::value_parser!(i32).range(1..))]
         group: Option<i32>,
         #[arg(long = "type", value_parser = ["all", "local", "online", "iscustom"])]
         game_type: Option<String>,
@@ -273,92 +284,108 @@ enum Games {
         sort: Option<String>,
         #[arg(long, value_parser = ["asc", "desc"])]
         order: Option<String>,
-        /// 按现有成人内容判定筛选，true=成人，false=非成人。
-        #[arg(long)]
+        #[arg(help = "Use true for adult content or false to exclude it", long)]
         nsfw: Option<bool>,
     },
-    /// 从 JSON 对象新增游戏，不执行在线元数据识别。
+    #[command(
+        about = "Add one game from a JSON object without an online lookup",
+        after_help = "Example\n  reinacli games create --file game.json\n  {\"custom_data\":{\"name\":\"Game title\"}}\nSee reinacli guide games"
+    )]
     Create {
-        #[arg(long)]
+        #[arg(help = "UTF-8 JSON object. Use - to read from stdin", long)]
         file: PathBuf,
     },
-    /// 从 JSON 数组批量新增，逐项返回成功与失败结果。
+    #[command(
+        about = "Import a JSON array and report successes and failures",
+        after_help = "Example\n  reinacli games import --file games.json --json\n  [{\"custom_data\":{\"name\":\"Game title\"}}]\nSee reinacli guide import"
+    )]
     Import {
-        #[arg(long)]
+        #[arg(
+            help = "UTF-8 JSON array of 1 to 100 games. Use - to read from stdin",
+            long
+        )]
         file: PathBuf,
     },
-    /// 删除游戏记录和关联封面，不删除游戏安装目录。
+    #[command(about = "Delete game records and associated covers. Keep installation directories")]
     Delete {
         #[arg(required = true, num_args = 1.., value_parser = clap::value_parser!(i32).range(1..))]
         ids: Vec<i32>,
     },
-    /// 查看游戏所在的分类 ID。
+    #[command(about = "List the category IDs for a game")]
     Collections {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
     },
-    /// 完整替换游戏所属分类，空列表表示移出所有分类。
+    #[command(about = "Replace all categories for a game. Omit category IDs to clear membership")]
     SetCollections {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         collection_ids: Vec<i32>,
     },
-    /// 读取游戏原始详情，包含本地路径，请勿公开输出。
+    #[command(about = "Read full game details. Keep local paths private")]
     Get {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
     },
-    /// 应用游戏更新补丁或 metadata get 的 JSON 草稿。--file - 从标准输入读取。
+    #[command(
+        about = "Apply a game patch or a JSON draft from metadata get",
+        after_help = "Example\n  reinacli games update 123 --file patch.json\n  {\"clear\":3,\"custom_data\":{\"user_rating\":8}}\nSee reinacli guide games and reinacli guide metadata"
+    )]
     Update {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
-        #[arg(long)]
+        #[arg(help = "UTF-8 JSON object. Use - to read from stdin", long)]
         file: PathBuf,
     },
 }
 
 #[derive(Subcommand)]
 enum Collections {
-    /// 读取分组或分类详情。
+    #[command(about = "Show details for a group or category")]
     Get {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
     },
-    /// 更新 name、parent_id、icon；使用 JSON 字段补丁。
+    #[command(
+        about = "Update name, parent_id or icon using a JSON patch",
+        after_help = "Example\n  reinacli collections update 9 --file patch.json\n  {\"name\":\"Next up\",\"icon\":null}\nSee reinacli guide collections"
+    )]
     Update {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
-        #[arg(long)]
+        #[arg(help = "UTF-8 JSON object. Use - to read from stdin", long)]
         file: PathBuf,
     },
-    /// 删除分组或分类及其下属分类和成员关联，不删除游戏。
+    #[command(
+        about = "Delete a group or category, its subcategories and membership links. Keep games"
+    )]
     Delete {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
     },
-    /// 将分类移动到另一个根分组。
+    #[command(about = "Move a category to another root group")]
     Move {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
         #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
         parent_id: i32,
     },
-    /// 完整替换分类成员；空列表表示清空分类。
+    #[command(about = "Replace all games in a category. Omit game IDs to clear it")]
     SetGames {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         game_ids: Vec<i32>,
     },
-    /// 按提供顺序保存分类内全部游戏的手动顺序，不改变成员。
+    #[command(about = "Save the order of all games in a category without changing membership")]
     Reorder {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         game_ids: Vec<i32>,
     },
-    /// 不传 parent-id 列出分组，传入分组 ID 列出其分类。
+    #[command(about = "List root groups or use --parent-id to list their categories")]
     List {
         #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
         parent_id: Option<i32>,
@@ -367,31 +394,31 @@ enum Collections {
         #[arg(long, value_parser = ["asc", "desc"], requires = "sort")]
         order: Option<String>,
     },
-    /// 创建分组；传 parent-id 则在该分组中创建分类。
+    #[command(about = "Create a group or use --parent-id to create a category in a group")]
     Create {
         name: String,
         #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
         parent_id: Option<i32>,
     },
-    /// 重命名分组或分类。
+    #[command(about = "Rename a group or category")]
     Rename {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
         name: String,
     },
-    /// 列出分类中的游戏 ID。
+    #[command(about = "List game IDs in a category")]
     Games {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
     },
-    /// 将游戏加入分类。
+    #[command(about = "Add games to a category")]
     Add {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
         #[arg(required = true, num_args = 1.., value_parser = clap::value_parser!(i32).range(1..))]
         game_ids: Vec<i32>,
     },
-    /// 将游戏移出分类，不删除游戏。
+    #[command(about = "Remove games from a category without deleting them")]
     Remove {
         #[arg(value_parser = clap::value_parser!(i32).range(1..))]
         id: i32,
@@ -402,34 +429,35 @@ enum Collections {
 
 #[derive(Subcommand)]
 enum Metadata {
-    /// 按名称搜索候选，默认查询设置中启用的 Mixed 来源。
+    #[command(about = "Search by title using the configured Mixed providers by default")]
     Search {
         #[command(flatten)]
         mixed: MixedSources,
-        /// 作品名称或关键词。
+        #[arg(help = "Game title or keyword")]
         query: String,
-        /// 数据源：mixed、bgm、vndb、hikarinagi、ymgal、kun、dlsite、erogamescape。
-        #[arg(long, default_value = DEFAULT_SOURCE, value_parser=SEARCH_SOURCES)]
+        #[arg(help = "Provider to search", long, default_value = DEFAULT_SOURCE, value_parser=SEARCH_SOURCES)]
         source: String,
-        /// 每个来源的最大候选数。
-        #[arg(long, default_value_t = DEFAULT_SEARCH_LIMIT, value_parser = clap::value_parser!(u32).range(1..=20))]
+        #[arg(help = "Maximum results per provider", long, default_value_t = DEFAULT_SEARCH_LIMIT, value_parser = clap::value_parser!(u32).range(1..=20))]
         limit: u32,
     },
-    /// 按明确的来源作品 ID 预览元数据。
+    #[command(about = "Preview metadata by provider ID")]
     Get {
-        /// 单一在线数据源。
-        #[arg(long,value_parser=clap::builder::PossibleValuesParser::new(SEARCH_SOURCES.into_iter().skip(1)))]
+        #[arg(help = "A single online provider", long,value_parser=clap::builder::PossibleValuesParser::new(SEARCH_SOURCES.into_iter().skip(1)))]
         source: String,
-        /// 来源作品 ID。
-        #[arg(long = "id")]
+        #[arg(help = "External game ID", long = "id")]
         external_id: String,
     },
+}
+
+pub enum Action {
+    Guide(String),
+    Request(Request),
 }
 
 impl Arguments {
     pub fn parse_cli(raw: impl IntoIterator<Item = OsString>) -> Result<Self, clap::Error> {
         let command = Self::command();
-        let mut inventory = String::from("子命令一览");
+        let mut inventory = String::from("Subcommands");
         for group in command
             .get_subcommands()
             .filter(|command| command.has_subcommands())
@@ -441,6 +469,7 @@ impl Arguments {
             write!(inventory, "\n  {}  {}", group.get_name(), names.join(", "))
                 .expect("字符串写入不会失败");
         }
+        inventory.push_str("\n\nFor agents: run 'reinacli guide' for topics or 'reinacli guide --all' for the full manual. Use --json for scripts.");
         let mut command = command.after_help(inventory);
         let parsed = Self::from_arg_matches_mut(&mut command.try_get_matches_from_mut(raw)?)?;
         if let Command::Search {
@@ -479,8 +508,8 @@ impl Arguments {
     }
 
     /// 指南只使用客户端内嵌内容，无需初始化应用目录或发送请求。
-    pub fn request(self) -> Result<Option<Request>, String> {
-        Ok(Some(match self.command {
+    pub fn into_action(self) -> Result<Action, String> {
+        Ok(Action::Request(match self.command {
             Command::Ping => Request::Ping,
             Command::App { command } => match command {
                 App::Status => Request::AppStatus,
@@ -494,7 +523,9 @@ impl Arguments {
                     confirm,
                 },
             },
-            Command::Guide => return Ok(None),
+            Command::Guide { topic, all } => {
+                return Ok(Action::Guide(crate::guide::render(topic, all, self.json)));
+            }
             Command::Search {
                 options,
                 mixed,
@@ -727,20 +758,12 @@ mod tests {
 
     #[test]
     fn standalone_search_uses_only_read_only_metadata_operations() {
-        let name = parse(&["search", "CLANNAD"])
-            .unwrap()
-            .request()
-            .unwrap()
-            .unwrap();
+        let name = request(&["reinacli", "search", "CLANNAD"]);
         assert!(!name.is_mutation());
         assert!(
             matches!(name, Request::Metadata { operation: MetadataOperation::Search { query, source, limit: 10, .. }, .. } if query == "CLANNAD" && source == "mixed")
         );
-        let id = parse(&["search", "--source", "vndb", "--id", "v4"])
-            .unwrap()
-            .request()
-            .unwrap()
-            .unwrap();
+        let id = request(&["reinacli", "search", "--source", "vndb", "--id", "v4"]);
         assert!(!id.is_mutation());
         assert!(
             matches!(id, Request::Metadata { operation: MetadataOperation::Get { source, external_id }, .. } if source == "vndb" && external_id == "v4")
@@ -757,17 +780,45 @@ mod tests {
     }
 
     fn request(args: &[&str]) -> Request {
-        Arguments::parse_cli(args.iter().map(Into::into))
+        match Arguments::parse_cli(args.iter().map(Into::into))
             .unwrap()
-            .request()
+            .into_action()
             .unwrap()
-            .expect("应生成服务端请求")
+        {
+            Action::Request(request) => request,
+            Action::Guide(_) => panic!("应生成服务端请求"),
+        }
     }
 
     #[test]
-    fn guide_is_local_and_scans_resolve_relative_paths_in_the_client() {
-        let guide = Arguments::try_parse_from(["reinacli", "guide", "--json"]).unwrap();
-        assert!(guide.request().unwrap().is_none());
+    fn guide_is_local_and_all_includes_each_topic_once() {
+        use clap::ValueEnum;
+
+        let guide = |args: &[&str]| {
+            let Action::Guide(text) = parse(args).unwrap().into_action().unwrap() else {
+                panic!("指南不应连接主程序");
+            };
+            text
+        };
+        let overview = guide(&["guide"]);
+        let json = guide(&["--json", "guide", "--all"]);
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let full = value["guide"].as_str().unwrap();
+        assert!(full.starts_with(&overview));
+        for topic in crate::guide::Topic::value_variants() {
+            let name = topic.to_possible_value().unwrap();
+            let topic = name.get_name();
+            let page = guide(&["guide", topic]);
+            assert!(overview.contains(&format!("reinacli guide {topic}")));
+            assert!(!overview.contains(&page));
+            assert_eq!(full.matches(&page).count(), 1);
+        }
+        assert!(parse(&["guide", "--all", "games"]).is_err());
+        assert!(parse(&["guide", "unknown"]).is_err());
+    }
+
+    #[test]
+    fn scans_resolve_relative_paths_in_the_client() {
         let scan = request(&["reinacli", "scan", "games"]);
         assert!(!scan.is_mutation());
         assert!(
@@ -816,7 +867,7 @@ mod tests {
 
     #[test]
     fn existing_filters_and_empty_membership_commands_map_to_explicit_requests() {
-        let filters = Arguments::try_parse_from([
+        let filters = request(&[
             "reinacli",
             "games",
             "list",
@@ -832,11 +883,8 @@ mod tests {
             "9",
             "--sort",
             "manual",
-        ])
-        .unwrap()
-        .request()
-        .unwrap();
-        let Some(Request::GamesList { options, .. }) = filters else {
+        ]);
+        let Request::GamesList { options, .. } = filters else {
             panic!("应为游戏列表请求")
         };
         assert_eq!(options.statuses, vec![3, 2]);
@@ -878,7 +926,7 @@ mod tests {
                 "reinacli", "games", "list", "--limit", "0", "--offset", "1"
             ])
             .unwrap()
-            .request()
+            .into_action()
             .is_err()
         );
         assert!(matches!(
@@ -896,8 +944,8 @@ mod tests {
             let arguments = Arguments::try_parse_from(args).unwrap();
             assert!(arguments.json);
             assert!(matches!(
-                arguments.request().unwrap(),
-                Some(Request::GameGet { id: 7 })
+                arguments.into_action().unwrap(),
+                Action::Request(Request::GameGet { id: 7 })
             ));
         }
         assert!(
