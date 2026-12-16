@@ -55,11 +55,36 @@ fn connect_or_start() -> Result<(TcpStream, Endpoint), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000); // CREATE_NO_WINDOW：后台唤醒不弹出控制台。
-    }
+    configure_headless_command(&mut command).map_err(|e| format!("无法禁用标准句柄继承: {e}"))?;
     start_host(|| command.spawn(), connect)
+}
+
+#[cfg(windows)]
+fn configure_headless_command(command: &mut Command) -> std::io::Result<()> {
+    use std::io::{stderr, stdin, stdout};
+    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::Foundation::{
+        HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
+    };
+
+    // Stdio::null 不阻止后台继承原管道，调用方会一直等不到 EOF。
+    // CommandExt::inherit_handles 稳定后可改用 inherit_handles(false)。
+    for handle in [
+        stdin().as_raw_handle(),
+        stdout().as_raw_handle(),
+        stderr().as_raw_handle(),
+    ] {
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            continue;
+        }
+        // 只清除当前进程标准句柄的继承位，句柄仍由标准库管理。
+        if unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW：后台唤醒不弹出控制台。
+    Ok(())
 }
 
 fn start_host(
@@ -203,6 +228,39 @@ pub fn send_request(request: Request) -> Result<Response, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn headless_start_does_not_leave_agent_pipes_inheritable() {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::{GetHandleInformation, HANDLE_FLAG_INHERIT};
+
+        // 用独立进程接收真实管道，避免改动并行测试的标准句柄。
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        if std::env::var_os("REINACLI_PIPE_TEST").is_none() {
+            let output = command
+                .args(["--exact", std::thread::current().name().unwrap()])
+                .env("REINACLI_PIPE_TEST", "1")
+                .stdin(Stdio::piped())
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            return;
+        }
+        let handles = [
+            std::io::stdin().as_raw_handle(),
+            std::io::stdout().as_raw_handle(),
+            std::io::stderr().as_raw_handle(),
+        ];
+        let inheritable = |handle| {
+            let mut flags = 0;
+            assert_ne!(unsafe { GetHandleInformation(handle, &mut flags) }, 0);
+            flags & HANDLE_FLAG_INHERIT != 0
+        };
+        assert!(handles.into_iter().all(inheritable));
+        configure_headless_command(&mut command).unwrap();
+        assert!(!handles.into_iter().any(inheritable));
+    }
 
     #[test]
     fn startup_retries_once_when_the_first_host_exits_cleanly() {
