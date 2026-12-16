@@ -105,6 +105,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             cli::server::get_cli_revision,
             metadata::commands::metadata_lookup,
+            metadata::commands::metadata_resolve,
             metadata::commands::metadata_cancel_lookup,
             check_app_update,
             inspect_update_installation,

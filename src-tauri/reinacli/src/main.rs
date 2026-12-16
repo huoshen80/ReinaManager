@@ -1,10 +1,12 @@
 mod arguments;
 mod client;
+mod compose;
 mod guide;
 mod output;
 
 use client::send_request;
 use reinacli::Response;
+use std::io::IsTerminal;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -28,8 +30,15 @@ fn main() -> ExitCode {
     let dev = arguments.dev;
     let request = match arguments.into_action() {
         Ok(arguments::Action::Request(request)) => request,
-        Ok(arguments::Action::Guide(text)) => {
-            println!("{text}");
+        Ok(arguments::Action::Local(text)) => {
+            println!(
+                "{}",
+                if json {
+                    output::json_text(text, std::io::stdout().is_terminal())
+                } else {
+                    text
+                }
+            );
             return ExitCode::SUCCESS;
         }
         Err(message) => {
@@ -50,7 +59,10 @@ fn main() -> ExitCode {
             println!(
                 "{}",
                 if json {
-                    serde_json::to_string_pretty(&data).expect("JSON 值可序列化")
+                    output::json_text(
+                        serde_json::to_string_pretty(&data).expect("JSON 值可序列化"),
+                        std::io::stdout().is_terminal(),
+                    )
                 } else {
                     format(&data)
                 }

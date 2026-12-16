@@ -1,9 +1,30 @@
 use reinacli::{MetadataOperation, Request, Response};
 use serde_json::Value;
+use std::io::IsTerminal;
+
+// Windows 管道可能按本地代码页解码。JSON 转义兼容旧终端，解析后仍是原始 Unicode。
+pub fn json_text(text: String, terminal: bool) -> String {
+    if !cfg!(windows) || terminal || text.is_ascii() {
+        return text;
+    }
+    use std::fmt::Write;
+    let mut output = String::with_capacity(text.len());
+    for unit in text.encode_utf16() {
+        if unit < 128 {
+            output.push(unit as u8 as char);
+        } else {
+            write!(output, "\\u{unit:04x}").unwrap();
+        }
+    }
+    output
+}
 
 pub fn error(json: bool, code: &str, message: &str) -> String {
     if json {
-        serde_json::to_string(&Response::error(code, message)).expect("错误可序列化")
+        json_text(
+            serde_json::to_string(&Response::error(code, message)).expect("错误可序列化"),
+            std::io::stderr().is_terminal(),
+        )
     } else {
         format!("错误 [{code}]: {}", text(&Value::String(message.into())))
     }
@@ -37,7 +58,7 @@ pub fn formatter(request: &Request) -> fn(&Value) -> String {
         },
         Request::Metadata { operation, .. } => match operation {
             MetadataOperation::Search { .. } => metadata_search,
-            MetadataOperation::Get { .. } => details,
+            MetadataOperation::Get { .. } | MetadataOperation::Resolve { .. } => details,
         },
         Request::GamesList { .. } => games,
         Request::StatsSummary => |data| {
@@ -366,6 +387,16 @@ fn text(value: &Value) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[cfg(windows)]
+    #[test]
+    fn redirected_json_survives_legacy_code_pages() {
+        let data = json!({"名称":"日本語🎮\n\\u1234"});
+        let text = json_text(data.to_string(), false);
+        assert!(text.is_ascii());
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), data);
+        assert_eq!(json_text(data.to_string(), true), data.to_string());
+    }
 
     #[test]
     fn unmarked_games_have_no_status_and_all_results_have_no_paging_footer() {

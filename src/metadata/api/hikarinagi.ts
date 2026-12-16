@@ -1,15 +1,7 @@
 import type { NetworkRequestContext } from "@/metadata/sourceAdapter";
 import { metadataService } from "@/services/invoke/metadataService";
-import type { GameMetadataDraft, HikarinagiData, SourceType } from "@/types";
+import type { HikarinagiData, SourceType } from "@/types";
 import type { SourceDisplayFields } from "../sourceCandidate";
-import {
-	createSourceCandidate,
-	getCandidateSourceData,
-	getCandidateSourceId,
-	mergeCandidateDetailData,
-	type SourceCandidate,
-} from "../sourceCandidate";
-
 export const HIKARINAGI_ASSOCIATED_SOURCE_KEYS = [
 	"bgm",
 	"vndb",
@@ -69,44 +61,6 @@ export interface HikarinagiRateUpdatePayload {
 	rate_content?: string;
 	time_to_finish_minutes?: number;
 	status?: HikarinagiStatus;
-}
-
-export function fetchHikarinagiById(
-	id: string,
-	token?: string,
-	context: NetworkRequestContext = {},
-) {
-	return metadataService.get("hikarinagi", id, context, token);
-}
-
-export async function fetchHikarinagiByName(
-	name: string,
-	token?: string,
-	limit = 8,
-	context: NetworkRequestContext = {},
-): Promise<SourceCandidate<HikarinagiData>[]> {
-	const results = await metadataService.search(
-		"hikarinagi",
-		name,
-		context,
-		limit,
-		token,
-	);
-	return results.map((draft) => {
-		const data = getCandidateSourceData<HikarinagiData>(draft, "hikarinagi");
-		if (!data) throw new Error("Missing Hikarinagi search data");
-		return createSourceCandidate({
-			source: "hikarinagi",
-			externalId: getCandidateSourceId(draft, "hikarinagi"),
-			data,
-			display: {
-				image: data.image,
-				name: data.name,
-				developer: data.developer,
-				date: data.date,
-			},
-		});
-	});
 }
 
 export function fetchHikarinagiCurrentUserProfile(
@@ -180,11 +134,4 @@ export function getHikarinagiDataDisplayFields(
 		nsfw: data.nsfw,
 		date: data.date,
 	};
-}
-
-export function mergeHikarinagiSearchCandidate(
-	candidate: SourceCandidate<HikarinagiData>,
-	details: GameMetadataDraft,
-) {
-	return mergeCandidateDetailData(candidate, details);
 }

@@ -2,7 +2,8 @@ use super::provider::{Context, Draft, Source, registry};
 use super::providers::{bgm_account, hikarinagi_account, nextmoe_account, vndb_account};
 use super::transport::{Error, HttpTransport, Result};
 pub(crate) use crate::database::preferences::Preferences;
-use crate::oauth::session::{ensure_generation, get_session, logout_session};
+use crate::entity::user::OAuthProvider;
+use crate::oauth::session::{Snapshot, ensure_generation, get_session, logout_session};
 use crate::utils::http::metadata_client;
 use sea_orm::DatabaseConnection;
 use serde::Deserialize;
@@ -106,6 +107,19 @@ pub(super) async fn execute(
     }
 }
 
+async fn lookup_session(
+    db: &DatabaseConnection,
+    provider: OAuthProvider,
+    rejected: Option<String>,
+    generation: Option<u64>,
+) -> std::result::Result<Snapshot, String> {
+    // 取消查询时仍须保存服务端已轮换的凭据；仅会话操作可独立完成。
+    let db = db.clone();
+    tokio::spawn(async move { get_session(&db, provider, rejected, generation).await })
+        .await
+        .map_err(|_| "OAuth 会话读取任务中断".to_owned())?
+}
+
 pub(crate) async fn with_session(
     db: &DatabaseConnection,
     source: Source,
@@ -121,12 +135,12 @@ pub(crate) async fn with_session(
         return execute(source, &operation, &options).await;
     };
     let fallback = source == Source::Kun;
-    let snapshot = match get_session(db, provider, None, None).await {
+    let snapshot = match lookup_session(db, provider, None, None).await {
         Ok(snapshot) => snapshot,
         Err(message) if fallback && !message.starts_with("oauth_session_changed:") => {
             return execute(source, &operation, &options).await;
         }
-        Err(message) => return Err(Error::new("oauth_session_failed", message)),
+        Err(message) => return Err(session_error(message)),
     };
     options.token = snapshot.access_token().map(str::to_owned);
     options.user_id = snapshot.user_id().map(str::to_owned);
@@ -141,7 +155,7 @@ pub(crate) async fn with_session(
         .is_err_and(|error| error.status == Some(401))
         && options.token.is_some()
     {
-        let refresh = get_session(db, provider, options.token.take(), Some(generation)).await;
+        let refresh = lookup_session(db, provider, options.token.take(), Some(generation)).await;
         let refreshed = match refresh {
             Ok(snapshot) => snapshot,
             Err(message) if !fallback || message.starts_with("oauth_session_changed:") => {
@@ -179,7 +193,11 @@ pub(crate) async fn with_session(
 }
 
 fn session_error(message: String) -> Error {
-    Error::new("oauth_session_failed", message)
+    if message.starts_with("oauth_session_changed:") {
+        Error::new("metadata_lookup_cancelled", "账号会话已更改")
+    } else {
+        Error::new("oauth_session_failed", message)
+    }
 }
 
 async fn with_public_fallback(

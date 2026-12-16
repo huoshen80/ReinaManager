@@ -1,5 +1,5 @@
 [workspace]
-members = ["reina-path", "migration", "reina-download", "reinacli"]
+members = ["reina-path", "migration", "reina-download", "reina-metadata", "reinacli"]
 
 [package]
 name = "ReinaManager"
@@ -76,6 +76,7 @@ parking_lot = "0.13.0"
 sha2 = "0.11.2"
 blake3 = "1.8.8"
 reina-download = { path = "reina-download" }
+reina-metadata = { path = "reina-metadata" }
 reinacli = { path = "reinacli", default-features = false }
 
 # Async runtime / DB

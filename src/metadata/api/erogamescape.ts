@@ -1,6 +1,3 @@
-import { metadataService } from "@/services/invoke/metadataService";
-import type { NetworkRequestContext } from "../sourceAdapter";
-
 const erogamescapeGameQueryRegex = /(?:\?|&|#|\/)game=(\d+)/i;
 
 function normalizeNumericId(value: string): string | undefined {
@@ -28,19 +25,4 @@ export function normalizeErogameScapeId(raw: string): string | undefined {
 	}
 
 	return normalizeNumericId(value);
-}
-
-export function fetchErogameScapeByName(
-	name: string,
-	limit = 8,
-	context: NetworkRequestContext = {},
-) {
-	return metadataService.search("erogamescape", name, context, limit);
-}
-
-export function fetchErogameScapeById(
-	id: string,
-	context: NetworkRequestContext = {},
-) {
-	return metadataService.get("erogamescape", id, context);
 }

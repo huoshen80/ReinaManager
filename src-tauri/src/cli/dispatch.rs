@@ -381,6 +381,12 @@ fn parse_game(value: Value) -> Result<InsertGameData, String> {
         .as_object()
         .cloned()
         .ok_or("新增游戏必须是 JSON 对象")?;
+    // 仅用于离线组合时清理转译标签，不属于游戏入库字段。
+    if object.get("id_type").and_then(Value::as_str) == Some("kun")
+        && object.contains_key("sources")
+    {
+        object.remove("tag_origins");
+    }
     for key in object.keys() {
         if !matches!(
             key.as_str(),
@@ -557,32 +563,26 @@ async fn metadata(
     use crate::metadata::lookup;
     use reinacli::MetadataOperation;
     let timeout = std::time::Duration::from_secs(90);
-    match operation {
-        MetadataOperation::Search {
-            source,
-            query,
-            limit,
-            ..
-        } => tokio::time::timeout(
-            timeout,
-            lookup::search(db, &preferences, &source, &query, limit),
-        )
-        .await
-        .map_err(|_| "元数据请求超时")?
-        .map_err(|e| e.message),
-        MetadataOperation::Get {
-            source,
-            external_id,
-        } => encode(
-            tokio::time::timeout(
-                timeout,
-                lookup::detail(db, &preferences, &source, &external_id),
-            )
-            .await
-            .map_err(|_| "元数据请求超时")?
-            .map_err(|e| e.message)?,
-        ),
-    }
+    tokio::time::timeout(timeout, async {
+        match operation {
+            MetadataOperation::Search {
+                source,
+                query,
+                limit,
+                ..
+            } => lookup::search(db, &preferences, &source, &query, limit).await,
+            MetadataOperation::Get {
+                source,
+                external_id,
+            } => lookup::detail(db, &preferences, &source, &external_id, false).await,
+            MetadataOperation::Resolve { picks, expand } => {
+                lookup::resolve_ids(db, &preferences, picks, expand).await
+            }
+        }
+    })
+    .await
+    .map_err(|_| "元数据请求超时")?
+    .map_err(|e| e.message)
 }
 
 pub(super) async fn restore(

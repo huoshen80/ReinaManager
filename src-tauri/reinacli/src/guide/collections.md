@@ -15,6 +15,8 @@ Only real groups and categories are managed here. Developer views are derived. R
 
 ### Replace or reorder only on request
 
+Separate selection from ordering. For "take the first two by ascending ID, then store them descending", select two IDs from the ascending query first. Reverse only those two. Verify the exact ordered IDs against that selection after moving or renaming the category.
+
 Read the full current set again immediately before writing. Stop if it changed unexpectedly. Add or remove at most 100 games per call. Replacing a game's categories accepts up to 100 category IDs. Replacing a category's games accepts up to 10,000 IDs. Never split a replacement across calls.
 
 - `reinacli collections set-games 9 123 456` replaces all games in category 9.

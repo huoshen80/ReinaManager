@@ -1,5 +1,6 @@
 use super::provider::Source;
-use super::service::{Operation, Preferences, Reply, with_session};
+use super::resolve::{self, Policy};
+use super::service::Preferences;
 use super::transport::{Error, Result};
 use crate::database::dto::{UpdateGameData, UpsertGameSourceData};
 use sea_orm::DatabaseConnection;
@@ -12,29 +13,39 @@ pub(crate) async fn search(
     query: &str,
     limit: u32,
 ) -> Result<Value> {
-    let query = query.trim();
-    if query.is_empty() || query.chars().count() > 256 || query.contains('\0') {
-        return Err(Error::new(
-            "metadata_query_invalid",
-            "搜索关键词须为 1 至 256 个字符",
-        ));
-    }
-    if !(1..=20).contains(&limit) {
-        return Err(Error::new(
-            "metadata_limit_invalid",
-            "每源结果数须在 1 至 20 之间",
-        ));
-    }
-    let operation = Operation::Search {
-        query: query.to_owned(),
-        limit,
+    let sources = if source == "mixed" {
+        preferences.mixed_sources.clone()
+    } else {
+        vec![parse_source(source)?]
     };
-    if source == "mixed" {
-        return search_mixed(db, preferences, operation, limit as usize).await;
+    let matches = resolve::search(db, preferences, query, limit, &sources, Policy::Cli).await?;
+    Ok(candidates(matches, limit as usize))
+}
+
+pub(crate) async fn resolve_ids(
+    db: &DatabaseConnection,
+    preferences: &Preferences,
+    picks: Vec<String>,
+    expand: bool,
+) -> Result<Value> {
+    if picks.is_empty() || picks.len() > Source::ALL.len() || (expand && picks.len() != 1) {
+        return Err(Error::invalid_id());
     }
-    let source = parse_source(source)?;
-    let reply = with_session(db, source, operation, preferences).await?;
-    Ok(json!({"candidates":candidates(source,reply,limit as usize),"failed_sources":[]}))
+    let mut ids = std::collections::HashMap::new();
+    for pick in picks {
+        let (source, id) = pick.split_once(':').ok_or_else(Error::invalid_id)?;
+        let key = parse_source(source)?;
+        if expand {
+            return detail(db, preferences, source, id, true).await;
+        }
+        if ids.insert(key, id.to_owned()).is_some() {
+            return Err(Error::new(
+                "metadata_source_invalid",
+                "同一来源只能选择一个 ID",
+            ));
+        }
+    }
+    resolve::by_ids(db, preferences, ids, true).await
 }
 
 pub(crate) async fn detail(
@@ -42,22 +53,25 @@ pub(crate) async fn detail(
     preferences: &Preferences,
     source: &str,
     id: &str,
-) -> Result<super::provider::Draft> {
+    expand: bool,
+) -> Result<Value> {
     let source = parse_source(source)?;
-    let id = id.trim();
-    if id.is_empty() || id.len() > 256 {
-        return Err(Error::invalid_id());
+    let mut draft = resolve::detail(db, preferences, source, id.into()).await?;
+    if expand {
+        return resolve::complete(
+            db,
+            preferences,
+            draft,
+            &preferences.mixed_sources,
+            true,
+            true,
+        )
+        .await;
     }
-    let operation = Operation::Get {
-        external_id: id.to_owned(),
-    };
-    let Reply::Detail(mut draft) = with_session(db, source, operation, preferences).await? else {
-        return Err(Error::not_found());
-    };
     draft.sources.retain(|record| {
         record.source == source || preferences.mixed_sources.contains(&record.source)
     });
-    Ok(draft)
+    resolve::with_tag_origins(draft)
 }
 
 /// 只采用明确选择的完整来源，不让关联身份覆盖其他来源或用户资料。
@@ -96,13 +110,18 @@ pub(crate) fn parse_source(source: &str) -> Result<Source> {
         .map_err(|_| Error::new("metadata_source_invalid", format!("无效的数据源：{source}")))
 }
 
-fn candidates(source: Source, reply: Reply, limit: usize) -> Vec<Value> {
-    let Reply::Candidates(drafts) = reply else {
-        return Vec::new();
-    };
-    drafts
+fn candidates(matches: resolve::Matches, limit: usize) -> Value {
+    let mut counts = std::collections::HashMap::new();
+    let items: Vec<_> = matches
+        .drafts
         .into_iter()
         .filter_map(|draft| {
+            let source = draft.id_type;
+            let count = counts.entry(source).or_insert(0);
+            if *count >= limit {
+                return None;
+            }
+            *count += 1;
             let record = draft
                 .sources
                 .into_iter()
@@ -130,71 +149,8 @@ fn candidates(source: Source, reply: Reply, limit: usize) -> Vec<Value> {
             data.insert("external_id".into(), json!(record.external_id));
             Some(Value::Object(data))
         })
-        .take(limit)
-        .collect()
-}
-
-async fn search_mixed(
-    db: &DatabaseConnection,
-    preferences: &Preferences,
-    operation: Operation,
-    limit: usize,
-) -> Result<Value> {
-    let db = db.clone();
-    let preferences = std::sync::Arc::new(preferences.clone());
-    let mut tasks = tokio::task::JoinSet::new();
-    for source in Source::ALL
-        .into_iter()
-        .filter(|source| preferences.mixed_sources.contains(source))
-    {
-        let (db, preferences, operation) = (db.clone(), preferences.clone(), operation.clone());
-        tasks.spawn(async move {
-            (
-                source,
-                with_session(&db, source, operation, &preferences).await,
-            )
-        });
-    }
-    let mut results = std::collections::HashMap::new();
-    while let Some(result) = tasks.join_next().await {
-        let (source, result) =
-            result.map_err(|_| Error::new("mixed_sources_failed", "混合元数据查询失败"))?;
-        // 保留其他来源的可用候选，单源失败通过 failed_sources 报告。
-        results.insert(source, result);
-    }
-    collect_mixed(results, limit)
-}
-
-fn collect_mixed(
-    mut results: std::collections::HashMap<Source, Result<Reply>>,
-    limit: usize,
-) -> Result<Value> {
-    if results.is_empty() {
-        return Err(Error::new("metadata_source_invalid", "未启用任何混合来源"));
-    }
-    if results.values().all(Result::is_err) {
-        if results.values().all(|result| {
-            result
-                .as_ref()
-                .is_err_and(|error| error.code == "metadata_not_found" || error.status == Some(404))
-        }) {
-            return Err(Error::not_found());
-        }
-        return Err(Error::new(
-            "mixed_sources_failed",
-            "已尝试的混合来源均未返回搜索结果",
-        ));
-    }
-    let mut items = Vec::new();
-    let mut failed = Vec::new();
-    for source in Source::ALL {
-        match results.remove(&source) {
-            Some(Ok(result)) => items.extend(candidates(source, result, limit)),
-            Some(Err(_)) => failed.push(source),
-            None => {}
-        }
-    }
-    Ok(json!({ "candidates": items, "failed_sources": failed }))
+        .collect();
+    json!({"candidates":items,"failed_sources":matches.failed_sources})
 }
 
 #[cfg(test)]
@@ -210,14 +166,13 @@ mod tests {
     fn partial_search_keeps_candidates_and_reports_unavailable_sources() {
         let drafts =
             ["v4", "v5"].map(|id| Draft::new(Source::Vndb, id.into(), serde_json::Map::new()));
-        let results = std::collections::HashMap::from([
-            (Source::Vndb, Ok(Reply::Candidates(drafts.into()))),
-            (
-                Source::Bgm,
-                Err(Error::new("metadata_rate_limited", "限流")),
-            ),
-        ]);
-        let result = collect_mixed(results, 1).unwrap();
+        let result = candidates(
+            resolve::Matches {
+                drafts: drafts.into(),
+                failed_sources: vec![Source::Bgm],
+            },
+            1,
+        );
         assert_eq!(
             result,
             json!({"candidates":[{"source":"vndb","external_id":"v4"}],"failed_sources":["bgm"]})

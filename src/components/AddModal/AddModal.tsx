@@ -424,6 +424,7 @@ const AddModal: React.FC = () => {
 			await metadataSearchFlow.searchMetadata({
 				query: formText,
 				source: addMode === "single" ? apiSource : "mixed",
+				signal: controller.signal,
 				withAbort,
 			});
 		} catch (error) {

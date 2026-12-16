@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::io::Read;
 use std::path::PathBuf;
 
-const SEARCH_SOURCES: [&str; 8] = [
+pub(crate) const SEARCH_SOURCES: [&str; 8] = [
     "mixed",
     "bgm",
     "vndb",
@@ -429,6 +429,35 @@ enum Collections {
 
 #[derive(Subcommand)]
 enum Metadata {
+    #[command(
+        about = "Compose create JSON or an update patch offline from saved search results and details",
+        after_help = "Example\n  reinacli metadata compose --file hits.json --pick bgm:13 --pick vndb:v4\nSee reinacli guide metadata. No network calls or writes."
+    )]
+    Compose {
+        #[arg(
+            long,
+            required = true,
+            help = "Raw search or metadata get JSON. Repeat for more files or use - for stdin"
+        )]
+        file: Vec<PathBuf>,
+        #[arg(
+            long,
+            required = true,
+            value_name = "SOURCE:ID",
+            help = "Select one exact ID per provider. Repeat to combine providers"
+        )]
+        pick: Vec<String>,
+        #[arg(
+            long,
+            help = "Emit upsert_sources for games update, preserving the display mode"
+        )]
+        update: bool,
+        #[arg(
+            long,
+            help = "Use Mixed display with at least two sources (automatic on create)"
+        )]
+        mixed: bool,
+    },
     #[command(about = "Search by title using the configured Mixed providers by default")]
     Search {
         #[command(flatten)]
@@ -440,17 +469,31 @@ enum Metadata {
         #[arg(help = "Maximum results per provider", long, default_value_t = DEFAULT_SEARCH_LIMIT, value_parser = clap::value_parser!(u32).range(1..=20))]
         limit: u32,
     },
-    #[command(about = "Preview metadata by provider ID")]
+    #[command(
+        about = "Preview one work by ID or fetch several provider IDs in parallel",
+        after_help = "Examples\n  reinacli metadata get --source kun --id 86 --expand --json\n  reinacli metadata get --pick bgm:13 --pick vndb:v4 --json\nUse metadata compose before writing expanded or multi-ID results."
+    )]
     Get {
-        #[arg(help = "A single online provider", long,value_parser=clap::builder::PossibleValuesParser::new(SEARCH_SOURCES.into_iter().skip(1)))]
-        source: String,
-        #[arg(help = "External game ID", long = "id")]
-        external_id: String,
+        #[arg(help = "A single online provider", long, required_unless_present="pick", value_parser=clap::builder::PossibleValuesParser::new(SEARCH_SOURCES.into_iter().skip(1)))]
+        source: Option<String>,
+        #[arg(
+            help = "External game ID",
+            long = "id",
+            required_unless_present = "pick"
+        )]
+        external_id: Option<String>,
+        #[arg(long, conflicts_with_all=["source","external_id","expand"], value_name="SOURCE:ID", help="Fetch only the specified IDs. Repeat once per provider")]
+        pick: Vec<String>,
+        #[arg(
+            long,
+            help = "Also fetch linked details once using the enabled Mixed providers"
+        )]
+        expand: bool,
     },
 }
 
 pub enum Action {
-    Guide(String),
+    Local(String),
     Request(Request),
 }
 
@@ -507,7 +550,7 @@ impl Arguments {
         Ok(parsed)
     }
 
-    /// 指南只使用客户端内嵌内容，无需初始化应用目录或发送请求。
+    /// 本地操作不初始化应用目录，也不发送请求。
     pub fn into_action(self) -> Result<Action, String> {
         Ok(Action::Request(match self.command {
             Command::Ping => Request::Ping,
@@ -524,7 +567,7 @@ impl Arguments {
                 },
             },
             Command::Guide { topic, all } => {
-                return Ok(Action::Guide(crate::guide::render(topic, all, self.json)));
+                return Ok(Action::Local(crate::guide::render(topic, all, self.json)));
             }
             Command::Search {
                 options,
@@ -550,9 +593,19 @@ impl Arguments {
                 },
             },
             Command::Metadata { command, options } => Request::Metadata {
-                language: options.language,
-                spoiler_level: options.spoiler_level,
                 operation: match command {
+                    Metadata::Compose {
+                        file,
+                        pick,
+                        update,
+                        mixed,
+                    } => {
+                        if options.language.is_some() || options.spoiler_level.is_some() {
+                            return Err("离线组合不能更改刮削偏好".into());
+                        }
+                        let data = crate::compose::compose(file, pick, update, mixed)?;
+                        return Ok(Action::Local(data.to_string()));
+                    }
                     Metadata::Search {
                         mixed,
                         query,
@@ -565,13 +618,31 @@ impl Arguments {
                         limit,
                     },
                     Metadata::Get {
-                        source,
-                        external_id,
+                        source: Some(source),
+                        external_id: Some(external_id),
+                        expand: false,
+                        ..
                     } => MetadataOperation::Get {
                         source,
                         external_id,
                     },
+                    Metadata::Get {
+                        source,
+                        external_id,
+                        mut pick,
+                        expand,
+                    } => {
+                        if let (Some(source), Some(id)) = (source, external_id) {
+                            pick.push(format!("{source}:{id}"));
+                        }
+                        MetadataOperation::Resolve {
+                            picks: pick,
+                            expand,
+                        }
+                    }
                 },
+                language: options.language,
+                spoiler_level: options.spoiler_level,
             },
             Command::Savedata { game_id } => Request::Savedata { game_id },
             Command::Steam { exclude_existing } => Request::Steam { exclude_existing },
@@ -728,7 +799,7 @@ impl Arguments {
     }
 }
 
-fn read_json(path: PathBuf) -> Result<serde_json::Value, String> {
+pub(crate) fn read_json(path: PathBuf) -> Result<serde_json::Value, String> {
     let file: Box<dyn Read> = if path == std::path::Path::new("-") {
         Box::new(std::io::stdin().lock())
     } else {
@@ -741,7 +812,8 @@ fn read_json(path: PathBuf) -> Result<serde_json::Value, String> {
     if bytes.len() > MAX_REQUEST_BYTES {
         return Err("输入超过 8 MiB".into());
     }
-    serde_json::from_slice(&bytes).map_err(|e| format!("输入文件不是有效 JSON: {e}"))
+    serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
+        .map_err(|e| format!("输入文件不是有效 JSON: {e}"))
 }
 
 #[cfg(test)]
@@ -754,6 +826,24 @@ mod tests {
                 .chain(args.iter().copied())
                 .map(OsString::from),
         )
+    }
+
+    #[test]
+    fn expanded_and_explicit_lookups_are_mutually_exclusive() {
+        let mixed = request(&[
+            "reinacli", "metadata", "get", "--pick", "bgm:13", "--pick", "vndb:v4",
+        ]);
+        assert!(
+            matches!(mixed, Request::Metadata { operation: MetadataOperation::Resolve { picks, expand: false }, .. } if picks == ["bgm:13", "vndb:v4"])
+        );
+        let expanded = request(&[
+            "reinacli", "metadata", "get", "--source", "kun", "--id", "86", "--expand",
+        ]);
+        assert!(
+            matches!(expanded, Request::Metadata { operation: MetadataOperation::Resolve { picks, expand: true }, .. } if picks == ["kun:86"])
+        );
+        assert!(parse(&["metadata", "get", "--pick", "kun:86", "--expand"]).is_err());
+        assert!(parse(&["metadata", "get", "--source", "kun"]).is_err());
     }
 
     #[test]
@@ -786,7 +876,7 @@ mod tests {
             .unwrap()
         {
             Action::Request(request) => request,
-            Action::Guide(_) => panic!("应生成服务端请求"),
+            Action::Local(_) => panic!("应生成服务端请求"),
         }
     }
 
@@ -795,7 +885,7 @@ mod tests {
         use clap::ValueEnum;
 
         let guide = |args: &[&str]| {
-            let Action::Guide(text) = parse(args).unwrap().into_action().unwrap() else {
+            let Action::Local(text) = parse(args).unwrap().into_action().unwrap() else {
                 panic!("指南不应连接主程序");
             };
             text

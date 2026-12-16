@@ -11,7 +11,7 @@
 | `hooks/queries/` | 查询、写入及其缓存更新和失效策略 |
 | `hooks/features/` | 组合查询、客户端状态和 service 的业务门面 |
 | `services/invoke/` | 通过 `BaseService` 封装 Tauri command，归一化 IPC 错误 |
-| `services/`、`metadata/` | 文件、运行时、账号等工作流；外部元数据请求、适配和合并 |
+| `services/`、`metadata/` | 文件、运行时、账号等工作流，元数据候选展示、选源与更新策略 |
 | `store/`、`providers/` | 客户端状态与持久化；全局上下文和基础设施 |
 
 本地数据通常沿 `页面 → 业务门面 → Query hook → invoke service → Tauri command` 读写，写入后由 Query 层更新缓存。跨数据源或跨状态的工作流在业务门面和 service 中编排。组件不直接发起 IPC，也不自行维护 Query 缓存。

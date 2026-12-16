@@ -1,7 +1,7 @@
-import type { GameMetadataDraft, SourceType } from "@/types";
+import type { SourceType } from "@/types";
 import { AppError } from "@/utils/errors";
 import { isDeprecatedSource } from "./constants";
-import type { SourceCandidate, SourceDisplayFields } from "./sourceCandidate";
+import type { SourceDisplayFields } from "./sourceCandidate";
 
 export type SourceIdMap = Partial<Record<SourceType, string>>;
 
@@ -43,16 +43,6 @@ export interface MetadataRequestContext
 	) => Promise<T>;
 }
 
-export interface MetadataSourceContext extends MetadataRequestContext {
-	limit?: number;
-	referencesOnly?: boolean;
-}
-
-export type MetadataSourceOptions = Pick<
-	MetadataSourceContext,
-	"limit" | "referencesOnly"
->;
-
 export interface MetadataSourceAdapter<TData = unknown> {
 	key: SourceType;
 	label: string;
@@ -61,72 +51,5 @@ export interface MetadataSourceAdapter<TData = unknown> {
 	associatedSourceKeys?: readonly SourceType[];
 	validateId: (id: string) => boolean;
 	getExternalUrl(id: string): string;
-	finalizeData?(data: TData, adoptedIds: SourceIdMap): TData;
-	fetchById(id: string, ctx: MetadataSourceContext): Promise<GameMetadataDraft>;
-	searchByName(
-		name: string,
-		ctx: MetadataSourceContext,
-	): Promise<SourceCandidate<TData>[]>;
-	enrichOnSelect?(
-		candidate: SourceCandidate<TData>,
-		ctx: MetadataSourceContext,
-	): Promise<GameMetadataDraft>;
 	toDisplayFields(data: TData): SourceDisplayFields;
-}
-
-export type BoundMetadataSourceAdapter<TData = unknown> = Omit<
-	MetadataSourceAdapter<TData>,
-	"fetchById" | "searchByName" | "enrichOnSelect"
-> & {
-	fetchById(
-		id: string,
-		options?: MetadataSourceOptions,
-	): Promise<GameMetadataDraft>;
-	searchByName(
-		name: string,
-		options?: MetadataSourceOptions,
-	): Promise<SourceCandidate<TData>[]>;
-	enrichOnSelect?(
-		candidate: SourceCandidate<TData>,
-		options?: MetadataSourceOptions,
-	): Promise<GameMetadataDraft>;
-};
-
-export function bindMetadataSourceAdapter<TData>(
-	adapter: MetadataSourceAdapter<TData>,
-	context: MetadataRequestContext,
-): BoundMetadataSourceAdapter<TData> {
-	const { fetchById, searchByName, enrichOnSelect, ...definition } = adapter;
-	const request = <T>(task: (ctx: MetadataRequestContext) => Promise<T>) => {
-		assertSourceAvailable(adapter.key);
-		return context.authenticateSource
-			? context.authenticateSource(adapter.key, (tokens) =>
-					task({ ...context, ...tokens }),
-				)
-			: task(context);
-	};
-
-	return {
-		...definition,
-		fetchById: (id, options = {}) =>
-			request((ctx) => fetchById.call(adapter, id, { ...ctx, ...options })),
-		searchByName: (name, options = {}) =>
-			request((ctx) =>
-				searchByName.call(adapter, name, { ...ctx, ...options }),
-			),
-		...(enrichOnSelect
-			? {
-					enrichOnSelect: (
-						candidate: SourceCandidate<TData>,
-						options: MetadataSourceOptions = {},
-					) =>
-						request((ctx) =>
-							enrichOnSelect.call(adapter, candidate, {
-								...ctx,
-								...options,
-							}),
-						),
-				}
-			: {}),
-	};
 }

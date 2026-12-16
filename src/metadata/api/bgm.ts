@@ -53,15 +53,6 @@ export function fetchBgmById(
 	return metadataService.get("bgm", id, context, token);
 }
 
-export function fetchBgmByName(
-	name: string,
-	token?: string,
-	limit = 25,
-	context: NetworkRequestContext = {},
-) {
-	return metadataService.search("bgm", name, context, limit, token);
-}
-
 /**
  * 批量获取 BGM 游戏信息（支持任意数量 ID）
  *

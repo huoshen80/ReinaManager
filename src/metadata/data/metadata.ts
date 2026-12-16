@@ -26,7 +26,6 @@ import { normalizeSteamLaunchId } from "@/utils/steam";
 import { isDeprecatedSource, SEARCHABLE_SOURCE_KEYS } from "../constants";
 import { assertSourceAvailable, type SourceIdMap } from "../sourceAdapter";
 import {
-	buildGameCandidateFromSourceSelection,
 	candidateSourcesToGameSources,
 	type SourceCandidate,
 } from "../sourceCandidate";
@@ -35,11 +34,7 @@ import {
 	getSourceData,
 	type SourceIdentityPayload,
 } from "../sourceRecord";
-import {
-	getSourceAdapter,
-	MIXED_SOURCE_KEYS,
-	REGISTERED_SOURCE_KEYS,
-} from "../sourceRegistry";
+import { getSourceAdapter, REGISTERED_SOURCE_KEYS } from "../sourceRegistry";
 import type { GameMetadataSession } from "./gameMetadataService";
 
 export interface GameProfileUpdateDraft {
@@ -96,12 +91,6 @@ interface SourceUpdateParams {
 	session: GameMetadataSession;
 }
 
-export type MixedSourceResult = Partial<
-	Record<SourceType, SourceCandidate | null>
->;
-export type MixedSourceListResult = Partial<
-	Record<SourceType, SourceCandidate[]>
->;
 export type MixedSourceCandidates = Record<SourceType, SourceCandidate[]>;
 export type MixedSourceSelection = Partial<
 	Record<SourceType, SourceCandidate | null>
@@ -111,59 +100,6 @@ export type MixedSourceEnabled = Partial<Record<SourceType, boolean>>;
 export interface MetadataFetchResult {
 	data: GameMetadataDraft;
 	failedSources: SourceType[];
-}
-
-export function mergeMixedResult(
-	result: MixedSourceResult,
-): GameMetadataDraft | null {
-	const selection = Object.fromEntries(
-		MIXED_SOURCE_KEYS.map((source) => [source, result[source] ?? null]),
-	) as MixedSourceSelection;
-	if (!MIXED_SOURCE_KEYS.some((source) => selection[source])) {
-		return null;
-	}
-
-	return buildGameCandidateFromSourceSelection({ selection });
-}
-
-export function pickFirstMixedResult(
-	result: MixedSourceListResult,
-): MixedSourceResult {
-	return Object.fromEntries(
-		MIXED_SOURCE_KEYS.map((source) => [source, result[source]?.[0] ?? null]),
-	) as MixedSourceResult;
-}
-
-export function buildGameFromMixedSelection(params: {
-	selection: MixedSourceSelection;
-	enabled: MixedSourceEnabled;
-}): GameMetadataDraft {
-	const { selection, enabled } = params;
-	const selectedEntries = MIXED_SOURCE_KEYS.map((source) => ({
-		source,
-		candidate: enabled[source] ? selection[source] : null,
-	})).filter(
-		(entry): entry is { source: SourceType; candidate: SourceCandidate } =>
-			Boolean(entry.candidate),
-	);
-
-	if (selectedEntries.length === 0) {
-		throw new Error("At least one mixed source must be selected");
-	}
-
-	const draft = buildGameCandidateFromSourceSelection({
-		selection: Object.fromEntries(
-			MIXED_SOURCE_KEYS.map((source) => [
-				source,
-				enabled[source] ? selection[source] : null,
-			]),
-		) as MixedSourceSelection,
-	});
-	// Mixed 的来源由用户逐项选择，不能通过另一候选的关联身份补回未采用来源。
-	return {
-		...draft,
-		sources: draft.sources.filter((record) => enabled[record.source]),
-	};
 }
 
 // ---------------------- 核心业务逻辑区 ----------------------

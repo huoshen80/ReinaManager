@@ -22,6 +22,7 @@ dependencies = [
  "pinyin",
  "regex",
  "reina-download",
+ "reina-metadata",
  "reina-path",
  "reinacli",
  "scraper",
@@ -4454,6 +4455,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "reina-metadata"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "reina-path"
 version = "0.1.0"
 dependencies = [
@@ -4465,6 +4474,7 @@ name = "reinacli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "reina-metadata",
  "reina-path",
  "serde",
  "serde_json",

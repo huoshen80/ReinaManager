@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { NetworkRequestContext } from "@/metadata/sourceAdapter";
-import { DEFAULT_METADATA_SEARCH_LIMIT } from "@/metadata/sourceAdapter";
+import type {
+	NetworkRequestContext,
+	SourceIdMap,
+} from "@/metadata/sourceAdapter";
 import type { GameMetadataDraft, SourceType } from "@/types";
 import type { ApiRateLimitInfo, ApiRateLimitSource } from "@/utils/errors";
 import {
@@ -27,7 +29,6 @@ export interface MetadataLookupContext extends NetworkRequestContext {
 }
 
 type Operation =
-	| { action: "search"; query: string; limit: number }
 	| { action: "get"; external_id: string }
 	| { action: "batch"; ids: readonly string[] }
 	| {
@@ -37,7 +38,38 @@ type Operation =
 
 type AccountSource = Extract<SourceType, "bgm" | "hikarinagi" | "kun" | "vndb">;
 
+type ResolveRequest =
+	| {
+			action: "get";
+			source: SourceType;
+			id: string;
+			sources: readonly SourceType[];
+			expand: boolean;
+	  }
+	| {
+			action: "search";
+			query: string;
+			limit: number;
+			sources: readonly SourceType[];
+	  }
+	| { action: "ids"; ids: SourceIdMap }
+	| {
+			action: "select";
+			drafts: GameMetadataDraft[];
+			sources: readonly SourceType[];
+			mixed: boolean;
+			expand: boolean;
+			finalize: boolean;
+	  }
+	| {
+			action: "expand";
+			drafts: GameMetadataDraft[];
+			sources: readonly SourceType[];
+			expand: boolean;
+	  };
+
 interface LookupFailure {
+	source?: SourceType;
 	message: string;
 	status?: number;
 	host?: string;
@@ -51,15 +83,22 @@ interface LookupFailure {
 
 function convertFailure(
 	error: unknown,
-	source: SourceType,
-	operation: Operation,
+	source: SourceType | undefined,
+	operation: Operation | ResolveRequest,
 ) {
 	if (!(error instanceof AppError)) return error;
 	const failure = error.cause as LookupFailure | undefined;
 	const limit = failure?.rate_limit;
-	if (limit) {
+	if (
+		error.code === "metadata_lookup_cancelled" ||
+		error.code === "oauth_session_changed" ||
+		failure?.message?.startsWith("oauth_session_changed:")
+	)
+		return new DOMException(error.message, "AbortError");
+	const limitedSource = failure?.source ?? source;
+	if (limit && limitedSource) {
 		return new ApiRateLimitError({
-			source: rateLimitSources[source],
+			source: rateLimitSources[limitedSource],
 			reason: limit.reason,
 			status: limit.status,
 			retryAt: limit.retry_at ?? undefined,
@@ -90,13 +129,42 @@ class MetadataService extends BaseService {
 		context: MetadataLookupContext,
 		token?: string,
 	): Promise<T> {
-		const { signal } = context;
+		return this.request<T>(
+			{
+				source,
+				operation,
+				options: {
+					token,
+					referencesOnly: context.referencesOnly,
+					userId: context.nextmoeUserId,
+				},
+			},
+			context.signal,
+		);
+	}
+
+	resolve<T extends ResolveRequest>(request: T, signal?: AbortSignal) {
+		type Payload = T extends { action: "search" }
+			? { drafts: (GameMetadataDraft & { id_type: SourceType })[] }
+			: { data: GameMetadataDraft };
+		return this.request<Payload & { failed_sources: SourceType[] }>(
+			{ request },
+			signal,
+		);
+	}
+
+	private async request<T>(
+		args:
+			| {
+					source: SourceType;
+					operation: Operation;
+					options: MetadataLookupContext & { token?: string; userId?: string };
+			  }
+			| { request: ResolveRequest },
+		signal?: AbortSignal,
+	): Promise<T> {
 		signal?.throwIfAborted();
-		const options = {
-			token,
-			referencesOnly: context.referencesOnly,
-			userId: context.nextmoeUserId,
-		};
+		const command = "request" in args ? "metadata_resolve" : "metadata_lookup";
 		const lookupId = `${requestNamespace}-${++nextLookupId}`;
 		const cancel = () => {
 			void this.invoke<void>("metadata_cancel_lookup", { lookupId }).catch(
@@ -105,39 +173,19 @@ class MetadataService extends BaseService {
 		};
 		signal?.addEventListener("abort", cancel, { once: true });
 		try {
-			const result = await invoke<T>("metadata_lookup", {
-				source,
-				operation,
-				options,
-				lookupId,
-			});
+			const result = await invoke<T>(command, { ...args, lookupId });
 			signal?.throwIfAborted();
 			return result;
 		} catch (error) {
 			signal?.throwIfAborted();
 			throw convertFailure(
-				normalizeTauriError(error, { command: "metadata_lookup" }),
-				source,
-				operation,
+				normalizeTauriError(error, { command }),
+				"source" in args ? args.source : undefined,
+				"operation" in args ? args.operation : args.request,
 			);
 		} finally {
 			signal?.removeEventListener("abort", cancel);
 		}
-	}
-
-	search(
-		source: SourceType,
-		query: string,
-		context: MetadataLookupContext = {},
-		limit = DEFAULT_METADATA_SEARCH_LIMIT,
-		token?: string,
-	): Promise<GameMetadataDraft[]> {
-		return this.lookup(
-			source,
-			{ action: "search", query, limit },
-			context,
-			token,
-		);
 	}
 
 	get(

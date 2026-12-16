@@ -38,27 +38,16 @@ impl Source {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Record {
-    pub source: Source,
-    pub external_id: String,
-    pub data: Value,
-}
+pub(crate) type Record = reina_metadata::Record<Source>;
+pub(crate) type TagOrigin = reina_metadata::tags::TagOrigin<Source>;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Draft {
     pub id_type: Source,
     pub sources: Vec<Record>,
-    #[serde(skip)]
+    #[serde(default, skip_serializing)]
     pub tag_origins: Vec<TagOrigin>,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct TagOrigin {
-    pub source: Option<Source>,
-    pub name: String,
 }
 
 impl Draft {

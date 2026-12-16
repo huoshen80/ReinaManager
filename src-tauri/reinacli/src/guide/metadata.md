@@ -8,36 +8,40 @@ Replace `<game-name>` with the title you want to search. The online examples use
 2. Run `reinacli search "<game-name>" --source vndb --limit 5 --json` to find online candidates. Omit source flags for the configured Mixed sources or use `--sources bgm,vndb` for 2–4 distinct sources in one name search. Inspect both `candidates` and `failed_sources`. A failed source leaves its results unknown.
    Search and preview accept `--language` (zh-CN, zh-TW, en-US, ja-JP) and `--spoiler-level` (0–2) where supported by the provider. They never change saved preferences.
 3. Confirm the work and edition before selecting a candidate. Keep its `source` and `external_id` together. Local game IDs identify different records. For Mixed results, decide separately for each selected source.
-   - For `bgm` and `vndb`, reuse the selected candidate when it contains the data you need. Skip the detail request. Convert the flat candidate to a draft by moving all fields except `source` and `external_id` into `data`. For example, in JavaScript:
+   - For `bgm` and `vndb`, save the raw search JSON and reuse the selected candidates if complete. For `hikarinagi`, `ymgal`, `kun`, `dlsite`, `erogamescape` or missing fields, fetch the selected detail once with `reinacli metadata get --source <source> --id <external-id> --json`. Repeat any language or spoiler overrides.
 
-     ```js
-     const { source, external_id, ...data } = candidate;
-     const draft = { id_type: source, sources: [{ source, external_id, data }] };
-     ```
+### Fetch confirmed IDs or expand one work
 
-   - For `hikarinagi`, `ymgal`, `kun`, `dlsite`, `erogamescape`, or missing fields, fetch the selected detail once with `reinacli metadata get --source <source> --id <external-id> --json`. Repeat any language or spoiler overrides. The result is already a draft.
+Use one of these read-only requests when details are missing. Do not repeat a successful detail request for composition.
 
-- Save the draft as UTF-8 JSON and use `reinacli games update <game-id> --file draft.json --json` or pass it on stdin with `--file -`. Do not pass the search response or a flat candidate directly. This replaces the main source data and selects it for display. ID-only references, other sources, custom fields and local paths are left untouched. Use an explicit `upsert_sources` patch for multiple sources.
-
-### Combine metadata without fetching twice
-
-Read `games get <game-id> --json` and use its raw `sources`, not `display`. Check `games bindings <source> --json` for each selected source. Skip and report a conflicting external ID on the target or a binding to another game. Recheck before writing if the lookup took time.
-
-- **Fill missing linked sources.** Fetch a Kun or Hikarinagi detail once. In `sources`, entries with `data: null` are references, not full metadata. Only enabled Mixed references are returned. For each missing, unambiguous reference, run `metadata get --source <source> --id <external-id> --json` once. Follow one hop only. Keep existing complete records. A missing reference does not imply deletion.
-- **Combine selected sources.** For each confirmed draft, take only the record matching its `id_type` with a nonempty data object. Keep one record per source. For Mixed display, combine at least two confirmed sources (including existing ones). For a new game use `games create` with `{ id_type: "mixed", sources: records }`.
-- **Refresh existing data.** Fetch by the stored source and external ID. Skip failed or mismatched results. Keep the current display mode by omitting `id_type` from the patch. Passing a single draft directly would switch display to that source.
-
-For an existing game, build one patch from the complete records to change. Never send empty replacements or `remove_sources` for failed lookups. If none succeeded, report the failures without writing.
-
-```js
-const patch = { upsert_sources: records };
-if (switchToMixed) patch.id_type = "mixed";
+```text
+reinacli metadata get --pick bgm:13 --pick vndb:v4 --json > details.json
+reinacli metadata get --source kun --id 86 --expand --json > expanded.json
 ```
 
-Serialize the patch as UTF-8 JSON. Run `reinacli games update <game-id> --file patch.json --json` once and check the returned source IDs and display mode. Both input and encoded request must fit within 8 MiB.
+- Repeat `--pick SOURCE:ID` once per provider to fetch exactly those IDs in parallel. This skips name searches and automatic expansion.
+- Use `--expand` with a single `--source` and `--id` for one hop of linked details from enabled Mixed sources. Failed links leave the primary work intact. This never changes saved preferences.
+- Choose either `--pick` or `--source` with `--id` and `--expand`. Both forms return `data.id_type`, `data.sources` and `failed_sources`. Partial success exits with code 0. Check failures and IDs before selecting complete records. A record with `data: null` is only a reference.
+- Pass the **entire** response to `metadata compose` so it can use `tag_origins` and `tag_refs` to recalculate tags for your selection. These fields are temporary. Neither response can be submitted directly to games create or update.
 
-### Apply once and verify
+### Compose without rewriting provider data
 
-Each record uses `source` (provider key), `external_id` (string) and `data` (provider object or null). Preserve provider-specific fields. An ID-only upsert can fill a missing binding but cannot overwrite an existing record. A full object replaces that provider's data. Use `remove_sources` only for deliberate removal, for example `{"remove_sources":["kun"]}` after checking the display mode.
+Keep stdout as bytes in a file or pipe. Never retype, summarize, translate or deduplicate provider fields. Use `metadata compose` offline to select exact source IDs and produce ready-to-write JSON. It never calls a provider, starts the app or writes to the library. Replace these sample IDs after checking the edition.
 
-A draft containing `sources` is a special update input. Do not mix it with local edits. For a combined patch use `upsert_sources`. For new games use `games create` as described in `reinacli guide import`. Neither write makes another metadata lookup. Read back `games get` to verify source IDs, data, display mode and any custom overrides. Report skipped conflicts and failed providers.
+```text
+reinacli search "CLANNAD" --sources bgm,vndb --json > hits.json
+reinacli metadata compose --file hits.json --pick bgm:13 --pick vndb:v4 --json > create.json
+reinacli games create --file create.json --json
+```
+
+Before creating, check `games bindings bgm` and `games bindings vndb`. Each pair is [local game ID, external ID string]. If already bound, inspect that record. Stop on conflicting bindings. Recheck before writing after a long lookup. For local installs, add launch fields with a JSON parser or patch the created game separately.
+
+- Each `--file` takes an unmodified search response or metadata get result. Repeat it to combine files. Use `--file -` once for stdin. Select one ID per provider. A detail draft takes precedence over hits for that provider and must match the selected ID. Missing, duplicate or reference-only selections fail.
+- Default output has `sources` and `id_type` for creation (one provider or `mixed`). For an existing game use `--update` to emit `upsert_sources` and preserve display mode. Add `--mixed` to select Mixed display with two or more sources. Feed the patch to `games update <game-id> --file patch.json`. A single unmodified `metadata get` draft can also be used directly to switch to that provider.
+- After checking the expanded result, select only complete records. For example, if both Kun 86 and VNDB v4 were returned:
+
+```text
+reinacli metadata compose --file expanded.json --pick kun:86 --pick vndb:v4 --update --mixed --json > patch.json
+```
+
+For refresh, read raw `sources` from `games get`, fetch by stored IDs and compose only successful replacements. Do not remove a missing or failed source. A full record replaces its provider data. Use `remove_sources` only on explicit removal. Verify IDs, title, summary, tags and private provider fields against the saved input, allowing for storage cleanup of empty values. Preserve user overrides. On a mismatch stop and report it.

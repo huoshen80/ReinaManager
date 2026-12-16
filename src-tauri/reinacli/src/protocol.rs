@@ -197,6 +197,10 @@ pub enum MetadataOperation {
         source: String,
         external_id: String,
     },
+    Resolve {
+        picks: Vec<String>,
+        expand: bool,
+    },
 }
 
 impl Request {

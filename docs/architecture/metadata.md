@@ -5,11 +5,12 @@
 ## 职责边界
 
 - `src-tauri/src/metadata` 提供来源枚举、搜索和详情接口、原生请求及来源数据转换。DLsite 与 ErogameScape 用 HTML 解析库读取作品页面。
-- `metadata/adapters` 定义界面的 ID 校验、外链、展示投影和关联清洗，通过 Service 调用 Rust。
-- `GameMetadataSession`：绑定请求上下文，编排单源、Mixed 和关联增强，返回草稿及失败来源。
+- `src-tauri/src/metadata/resolve.rs` 统一处理单源与 Mixed 查询、候选补全、单跳增强及失败来源。主程序和离线 CLI 都通过 `reina-metadata` 组合来源、处理关联冲突和清洗标签。
+- 前端 `metadata/adapters` 定义界面的 ID 校验、外链、可关联来源与展示投影。
+- `GameMetadataSession` 绑定界面偏好和取消信号，按来源展示候选，确认时传回原始草稿。自动选择首项和批量判重由前端负责任务编排。
 - `metadata/data/metadata.ts`：将候选转为新增或更新参数；更新时读取已有原始 `sources`，决定写入与保留。
 - `database/display.rs` 统一解析已入库游戏的展示字段、编辑候选和可搜索名称。前端负责界面语言、偏好设置和未保存的编辑预览。
-- `services/requestContext.ts` 与 `metadataAuth.ts`：组装设置、取消信号及认证入口；认证只处理实际请求的来源。
+- `services/requestContext.ts` 组装设置和取消信号。普通在线查询由 Rust 按实际来源取得会话，云端收藏导入与库补全的主源详情仍由 `metadataAuth.ts` 绑定前端会话。
 
 Adapter 不负责跨源合并、数据库写入或 UI。Session 不读取已有游戏，也不决定旧来源的删除策略；失败来源属于执行结果，不写入来源 JSON。
 
@@ -34,14 +35,14 @@ Adapter 的 `associatedSourceKeys` 声明可从详情发现哪些来源身份，
 
 同源多个关联 ID 有歧义时舍弃关联；明确采用的完整候选优先于关联身份。关联字段可能受服务端能力和权限限制而缺失，缺失不能作为删除旧身份的依据；各源 ID 校验由 Adapter 负责。
 
-Rust 适配器转换各源数据，Session 在最终采用的来源身份确定后完成组合清洗。去除上游转译标签时须依据实际采用的完整来源，身份冲突时保留；清洗期间的标签归属信息只随本次草稿传递。源特有字段规则见 `src-tauri/src/metadata/providers`。
+Rust 适配器转换各源数据，最终采用的来源身份确定后再组合清洗。去除上游转译标签时须依据实际采用的完整来源，身份冲突时保留。标签归属随临时草稿传递，离线重新选源时可据此重新计算，不写入游戏。源特有字段规则见 `src-tauri/src/metadata/providers`。
 
 ## 获取路径
 
 ```text
-UI / 批量匹配 → GameMetadataSession → 已绑定 Adapter
-→ 元数据 Service → Rust 来源接口 → 搜索候选 / 按 ID 获取
-→ 来源组合与最终清洗 → MetadataFetchResult
+UI / 批量匹配 → GameMetadataSession → metadata_resolve
+CLI 在线查询 → lookup → 同一套 Rust 查询与增强逻辑
+GUI 采用候选 / CLI 离线 compose → reina-metadata → 来源记录
 ```
 
 ### 单源与关联增强
@@ -56,7 +57,7 @@ UI / 批量匹配 → GameMetadataSession → 已绑定 Adapter
 
 - 名称搜索并行获取各源候选，确认时只补全勾选候选。未勾选来源不能通过另一候选的关联身份补回。
 - 按 ID 获取只请求填写且启用的来源，不按名称补搜，也不请求未填写来源。失败来源的关联身份不能替代用户填写的不同 ID。
-- 普通单源失败保留其它结果并记录失败来源；全部已尝试来源失败时抛整体错误。需要中止或交由认证流程处理的错误向上抛出，分类规则见 [`api/mixed.ts`](../../src/metadata/api/mixed.ts)。
+- 普通单源失败保留其它结果并记录失败来源，全部已尝试来源失败时抛整体错误。GUI 确认候选时必须取得勾选的完整资料，避免更新时用部分结果覆盖原资料。错误分类见 [`resolve.rs`](../../src-tauri/src/metadata/resolve.rs)。
 
 安装元数据匹配复用按 ID 获取，请求范围由协议中的来源身份、启用来源与鉴权能力确定。没有可请求来源时，按安装标题创建自定义游戏。
 
@@ -120,7 +121,7 @@ OAuth 登录以凭据交换、必要权限校验及保存为完成条件，展�
 | --- | --- |
 | 来源能力与注册 | `src/types`、`metadata/adapters`、`sourceRegistry.ts`、`constants.ts` |
 | 在线来源请求与字段转换 | `src-tauri/src/metadata/providers`，契约基线见同模块的测试 |
-| 搜索、增强与最终清洗 | `gameMetadataService.ts`、`sourceCandidate.ts` |
+| 搜索、增强与最终清洗 | `src-tauri/src/metadata/resolve.rs`、`src-tauri/reina-metadata` |
 | 更新写入策略 | `metadata/data/metadata.ts` |
 | 展示与封面来源 | `src-tauri/src/database/display.rs`、`src/metadata/data/sourcePriorities.json`；封面来源同步 Rust `CustomData` 类型 |
 | 请求与认证 | `services/requestContext.ts`、`metadataAuth.ts`、`services/oauth`、Rust `oauth` |

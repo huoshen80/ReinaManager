@@ -1,5 +1,7 @@
 ## Playtime and sessions
 
+Convert the user's local date and time to Unix seconds using their time zone before recording. Read the session back and convert to the same zone for verification. A manually recorded session's `date` is its local end date. A session starting Sunday at 23:50 and lasting 42 minutes ends on Monday, but all 42 minutes count toward Sunday's 23:00 distribution bucket.
+
 Use `reinacli stats summary --json` for library totals and `reinacli stats game 123 --json` for one game. For a timeline, use `reinacli stats recent --json` or `reinacli stats sessions 123 --limit 20 --offset 0 --json`. Both session lists accept 1–100 rows per page. Increase the offset to inspect older sessions.
 
 ```text

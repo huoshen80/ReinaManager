@@ -1,20 +1,12 @@
-use super::provider::{Draft, Source};
+use super::provider::Source;
+use super::resolve::{self, ResolveRequest, with_tag_origins};
 use super::service::{Operation, Options, Preferences, Reply, execute};
 use super::transport::{Error, Result};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use tauri::State;
 use tokio::sync::oneshot;
-
-fn with_tag_origins(draft: Draft) -> Result<Value> {
-    let mut metadata =
-        serde_json::to_value(&draft).map_err(|error| Error::parse(error.to_string()))?;
-    if !draft.tag_origins.is_empty() {
-        metadata["tag_origins"] = json!(draft.tag_origins);
-    }
-    Ok(metadata)
-}
 
 #[derive(Default)]
 pub(crate) struct Lookups(parking_lot::Mutex<HashMap<String, Pending>>);
@@ -25,6 +17,17 @@ enum Pending {
 }
 
 impl Lookups {
+    async fn run<T>(&self, key: &str, task: impl Future<Output = Result<T>>) -> Result<T> {
+        let cancel = self.start(key)?;
+        let result = tokio::select! {
+            biased;
+            _ = cancel => Err(cancelled()),
+            result = task => result,
+        };
+        self.0.lock().remove(key);
+        result
+    }
+
     fn start(&self, key: &str) -> Result<oneshot::Receiver<()>> {
         use std::collections::hash_map::Entry;
         let mut pending = self.0.lock();
@@ -76,6 +79,21 @@ impl Lookups {
     }
 }
 #[tauri::command]
+pub(crate) async fn metadata_resolve(
+    lookups: State<'_, Lookups>,
+    db: State<'_, sea_orm::DatabaseConnection>,
+    lookup_id: String,
+    request: ResolveRequest,
+) -> Result<Value> {
+    lookups
+        .run(
+            &lookup_id,
+            resolve::resolve(&db, &Preferences::read(), request),
+        )
+        .await
+}
+
+#[tauri::command]
 pub(crate) async fn metadata_lookup(
     lookups: State<'_, Lookups>,
     source: Source,
@@ -89,14 +107,10 @@ pub(crate) async fn metadata_lookup(
         spoiler_level: preferences.spoiler_level,
         ..options
     };
-    let cancel = lookups.start(&lookup_id)?;
-    let result = tokio::select! {
-        biased;
-        _ = cancel => Err(cancelled()),
-        result = execute(source, &operation, &options) => result,
-    };
-    lookups.0.lock().remove(&lookup_id);
-    match result? {
+    match lookups
+        .run(&lookup_id, execute(source, &operation, &options))
+        .await?
+    {
         Reply::Candidates(drafts) => {
             let values = drafts
                 .into_iter()

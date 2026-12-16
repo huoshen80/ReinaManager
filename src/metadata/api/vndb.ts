@@ -50,18 +50,6 @@ export interface UpdateVndbUserCollectionPayload {
 	labels_unset?: number[];
 }
 
-export function fetchVndbByName(
-	name: string,
-	context: MetadataRequestContext,
-	limit = 25,
-) {
-	return metadataService.search("vndb", name, context, limit);
-}
-
-export function fetchVndbById(id: string, context: MetadataRequestContext) {
-	return metadataService.get("vndb", id, context);
-}
-
 export async function fetchVNDBByIds(
 	ids: string[],
 	context: MetadataRequestContext,

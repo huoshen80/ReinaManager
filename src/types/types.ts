@@ -357,6 +357,8 @@ export interface FullGameData extends GameRuntimePayload {
 export interface GameMetadataDraft extends GameCustomPayload {
 	id_type?: IdType | string;
 	sources: SourceCandidateRecord[];
+	/** 仅供分阶段增强使用，最终采用来源时由后端清洗，不写入游戏。 */
+	tag_origins?: { source: SourceType | null; name: string }[];
 	id?: never;
 }
 

@@ -17,6 +17,8 @@ pub(crate) type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Serialize)]
 pub(crate) struct Error {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
     pub code: &'static str,
     pub message: String,
     pub status: Option<u16>,
@@ -31,6 +33,7 @@ pub(crate) struct Error {
 impl Error {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
+            source: None,
             code,
             message: message.into(),
             status: None,

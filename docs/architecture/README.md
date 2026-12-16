@@ -42,7 +42,7 @@ src/
 ├── hooks/features/     用例级编排
 ├── services/invoke/    Tauri IPC 边界
 ├── services/           文件、运行时、认证、云端等工作流
-├── metadata/           外部元数据源适配与合并
+├── metadata/           候选展示、用户选源与资料更新策略
 ├── store/              Zustand 客户端状态
 └── providers/          Router、Query、i18n 和主题
 
@@ -51,6 +51,7 @@ src-tauri/
 ├── migration/          SeaORM 顺序迁移 crate
 ├── reina-path/         运行环境与标准/便携模式路径
 ├── reina-download/     可暂停、恢复的下载引擎
+├── reina-metadata/     主程序与离线 CLI 共用的资料组合规则
 ├── reinacli/           独立命令行客户端与本机通信契约
 └── capabilities/       Tauri 权限声明
 ```

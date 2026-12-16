@@ -2,6 +2,7 @@
 
 mod provider;
 mod providers;
+pub(crate) mod resolve;
 mod transport;
 
 #[cfg(test)]

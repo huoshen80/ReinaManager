@@ -292,6 +292,8 @@ export async function prepareLibraryEnrichment(
 				// 身份不一致时保留远端 ID 供判冲突；同身份的旧完整资料优先保留。
 				item.draft = session.filterSingleSourceDraft(
 					{
+						// 新取详情携带标签归属，保留旧资料时不能用新归属重写旧标签。
+						...(!hasOriginData ? fetched : {}),
 						sources: [
 							...fetched.sources.map(
 								(record) =>
@@ -364,7 +366,7 @@ export async function prepareLibraryEnrichment(
 					}
 					// Kungal 只补缺失身份；成功尝试过后，重试无需重复查询没有提供的关联。
 					item.draft = session.filterSingleSourceDraft(
-						{ sources },
+						{ ...item.draft, sources },
 						item.origin,
 					);
 					item.associationConflicts = conflicts;

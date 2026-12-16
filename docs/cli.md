@@ -59,6 +59,8 @@ reinacli metadata get --source vndb --id v4 --json > draft.json
 reinacli games update 123 --file draft.json
 reinacli search "CLANNAD" --sources bgm,vndb --spoiler-level 0 --json
 reinacli metadata get --source dlsite --id RJ123456 --language ja-JP
+reinacli metadata get --pick bgm:13 --pick vndb:v4 --json > details.json
+reinacli metadata get --source kun --id 86 --expand --json > expanded.json
 ```
 
 名称搜索默认使用应用设置中启用的 Mixed 来源，按来源返回候选及其作品 ID。指定单一来源时即使关键词为数字也按名称搜索。Mixed 查询有部分失败时会返回已取得的候选及失败来源。来源名称沿用应用的元数据来源键，账号与代理设置也沿用应用配置。
@@ -67,10 +69,12 @@ reinacli metadata get --source dlsite --id RJ123456 --language ja-JP
 
 确认作品和版本后，按每个候选的来源决定是否补详情，Mixed 搜索也适用。
 
-- `bgm`、`vndb` 的候选已有所需资料时可以跳过 `metadata get`。从 `candidates` 中取出选中的一项，将 `source` 和 `external_id` 之外的字段放入 `data`，组成 `{ id_type: source, sources: [{ source, external_id, data }] }`。不要直接提交整个搜索响应或扁平候选。
+- `bgm`、`vndb` 候选完整时可跳过详情请求。保存原始搜索 JSON 后，用 `reinacli metadata compose --file hits.json --pick bgm:13 --pick vndb:v4 --json` 离线生成新增对象。可重复传入 `--file` 组合详情草稿，按来源和 ID 选取主记录。更新时加 `--update` 保留展示模式，需要切换至多源展示再加 `--mixed`。组合命令不查库、不联网，写入前仍需确认版本和绑定。
 - `hikarinagi`、`ymgal`、`kun`、`dlsite`、`erogamescape` 选定后按 ID 补一次详情。BGM 或 VNDB 候选缺少所需字段时也走这一步。更新会替换该来源的资料，写入前应确认内容完整。
 
-`games update` 可直接读取详情查询输出的 UTF-8 JSON 草稿，`--file -` 从标准输入读取。输入与封装后的请求均受 8 MiB 上限约束。写入时仅更新草稿主来源并切换到该来源展示，忽略仅含 ID 的关联来源，保留其他来源、自定义字段和本地路径。不会再次请求元数据。多源写入仍使用显式的 `upsert_sources` 补丁。
+`metadata get` 可重复传入 `--pick 来源:ID` 并行查询指定作品，每个来源仅允许一个 ID。单源 `--source` 和 `--id` 查询可加 `--expand`，仅本次尝试补全已启用 Mixed 来源的一跳关联。两种模式均返回 `data.sources` 和 `failed_sources`，将完整响应传给 `metadata compose` 选择要写入的来源。只有 ID 的记录不能当作完整资料写入。标签归属信息仅供组合时清洗，不会入库。
+
+`games update` 可直接读取未加 `--expand` 的单源详情查询输出的 UTF-8 JSON 草稿，`--file -` 从标准输入读取。输入与封装后的请求均受 8 MiB 上限约束。写入时仅更新草稿主来源并切换到该来源展示，忽略仅含 ID 的关联来源，保留其他来源、自定义字段和本地路径。不会再次请求元数据。多源写入仍使用显式的 `upsert_sources` 补丁。
 
 按名称执行 `search` 或 `metadata search` 时，可以用 `--sources bgm,vndb` 临时选择 2 至 4 个不同来源，不能与 `--source` 同用。单源查询用 `--source`。
 
@@ -208,6 +212,7 @@ Agent 无需安装独立 Skill。先执行 `reinacli guide` 阅读通用规则�
 
 
 - Agent 和脚本应显式传入 `--json`；默认展示内容不作为解析契约。既有 JSON 调用需要补充此参数。
+- Windows 下重定向的 JSON 输出使用 Unicode 转义，解析一次即可还原原文。标准输入和文件使用 UTF-8，可带 BOM。请保留原始搜索结果供 `metadata compose` 使用，避免手动转录来源内容。
 - 成功结果写入 stdout，退出码为 `0`；`--json` 保留完整业务数据结构。
 - 执行、连接或文件输入失败时，错误写入 stderr，退出码为 `1`；`--json` 返回包含 `status`、`code` 和 `message` 的错误对象。
 - 参数用法错误退出码为 `2`，传入 `--json` 时同样输出错误 JSON。`--help`、`--version` 始终输出普通帮助文本，无需主程序运行。
