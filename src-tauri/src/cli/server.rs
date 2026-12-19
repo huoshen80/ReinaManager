@@ -1,10 +1,10 @@
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Duration;
 
 use reinacli::{
-    Endpoint, Envelope, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, PROTOCOL_VERSION, Response,
+    Change, Endpoint, Envelope, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, PROTOCOL_VERSION, Request,
+    Response,
 };
 use sea_orm::DatabaseConnection;
 use tauri::async_runtime::JoinHandle;
@@ -14,11 +14,34 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, RwLock, RwLockWriteGuard, watch};
 
 static SERVER: OnceLock<Mutex<Option<Runtime>>> = OnceLock::new();
-static REVISION: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Copy, Default, serde::Serialize)]
+pub struct Revision {
+    games: u64,
+    collections: u64,
+    stats: u64,
+}
+
+impl Revision {
+    fn record(&mut self, change: Change) {
+        match change {
+            Change::Games => self.games += 1,
+            Change::Collections => self.collections += 1,
+            Change::Statistics => self.stats += 1,
+            Change::All => {
+                self.games += 1;
+                self.collections += 1;
+                self.stats += 1;
+            }
+        }
+    }
+}
+
+static REVISION: LazyLock<parking_lot::Mutex<Revision>> = LazyLock::new(Default::default);
 
 #[tauri::command]
-pub fn get_cli_revision() -> u64 {
-    REVISION.load(Ordering::Acquire)
+pub fn get_cli_revision() -> Revision {
+    *REVISION.lock()
 }
 
 static DATABASE_GATE: LazyLock<Arc<RwLock<()>>> = LazyLock::new(|| Arc::new(RwLock::new(())));
@@ -61,8 +84,8 @@ pub(crate) async fn start(app: AppHandle, db: DatabaseConnection) -> Result<(), 
             receiver,
             DATABASE_GATE.clone(),
             Some(app.clone()),
-            move || {
-                REVISION.fetch_add(1, Ordering::Release);
+            move |change| {
+                REVISION.lock().record(change);
                 if let Err(error) = app.emit("cli-data-changed", ()) {
                     log::warn!("CLI 写入成功，但通知界面失败: {error}");
                 }
@@ -222,6 +245,19 @@ async fn quit(app: &AppHandle, stop: &mut watch::Receiver<bool>) -> Result<(), S
     }
 }
 
+fn recovery_status(request: &Request, message: String) -> Response {
+    if matches!(request, Request::AppStatus) {
+        Response::Ok {
+            data: serde_json::json!({
+                "running":true, "gui":false, "visible":false, "headless":true,
+                "game_busy":false, "install_busy":false, "manual_recovery_required":message
+            }),
+        }
+    } else {
+        Response::error("manual_recovery_required", message)
+    }
+}
+
 pub(super) async fn serve(
     listener: TcpListener,
     token: String,
@@ -229,154 +265,187 @@ pub(super) async fn serve(
     mut stop: watch::Receiver<bool>,
     gate: Arc<RwLock<()>>,
     app: Option<AppHandle>,
-    changed: impl Fn() + Send,
+    changed: impl Fn(Change) + Send,
 ) {
-    // 只读扫描与元数据查询独立运行，库内写入仍按接收顺序执行。
-    let mut recovery: Option<String> = None;
-    let mut reads = tokio::task::JoinSet::new();
-    loop {
-        if *stop.borrow() {
-            break;
-        }
-        let accepted = tokio::select! {
-            biased;
-            _ = stop.changed() => break,
-            _ = reads.join_next(), if !reads.is_empty() => continue,
-            accepted = listener.accept() => accepted,
-        };
-        let (mut stream, _) = match accepted {
-            Ok(connection) => connection,
-            Err(error) => {
-                log::warn!("CLI 接收请求失败: {error}");
-                break;
-            }
-        };
-        let incoming = tokio::select! {
-            biased;
-            _ = stop.changed() => break,
-            incoming = tokio::time::timeout(Duration::from_secs(3), read_request(&mut stream)) => incoming,
-        };
-        let request = match incoming {
-            Ok(Ok(envelope)) if envelope.version == PROTOCOL_VERSION && envelope.token == token => {
-                envelope.request
-            }
-            Ok(Ok(_)) => {
+    // 并发收帧，限制未认证连接和排队请求的内存占用。写入按完整请求入队顺序串行执行。
+    let (send, mut queue) = tokio::sync::mpsc::channel(8);
+    let recovery = Arc::new(parking_lot::Mutex::new(None::<String>));
+    let accept = async {
+        let mut connections = tokio::task::JoinSet::new();
+        loop {
+            let accepted = tokio::select! {
+                _ = connections.join_next(), if !connections.is_empty() => continue,
+                accepted = listener.accept(), if connections.len() < 8 => accepted,
+            };
+            let (mut stream, _) = match accepted {
+                Ok(pair) => pair,
+                Err(error) => {
+                    log::warn!("CLI 接收请求失败: {error}");
+                    break;
+                }
+            };
+            let token = token.clone();
+            let send = send.clone();
+            let db = db.clone();
+            let app = app.clone();
+            let recovery = recovery.clone();
+            connections.spawn(async move {
+                let Ok(Ok(envelope)) =
+                    tokio::time::timeout(Duration::from_secs(3), read_request(&mut stream)).await
+                else {
+                    return;
+                };
+                let response = if envelope.version != PROTOCOL_VERSION || envelope.token != token {
+                    Response::error("unauthorized", "连接令牌无效或协议版本不匹配")
+                } else if matches!(
+                    envelope.request,
+                    Request::Ping | Request::AppStatus | Request::GamesRunning
+                ) {
+                    // 纯运行时查询不访问数据库，备份、退出和慢写入期间仍可响应。
+                    let message = recovery.lock().clone();
+                    if let Some(message) = message {
+                        recovery_status(&envelope.request, message)
+                    } else {
+                        match super::dispatch::execute_with_app(&db, envelope.request, app.as_ref())
+                            .await
+                        {
+                            Ok(data) => Response::Ok { data },
+                            Err(message) => Response::error("operation_failed", message),
+                        }
+                    }
+                } else {
+                    // 短暂吸收突发请求，队列满时及时释放收帧名额给状态查询。
+                    match tokio::time::timeout(Duration::from_millis(250), send.reserve()).await {
+                        Ok(Ok(slot)) => {
+                            slot.send((stream, envelope.request));
+                            return;
+                        }
+                        _ => Response::error("server_busy", "请求队列已满，请稍后重试"),
+                    }
+                };
                 let _ = tokio::time::timeout(
                     Duration::from_secs(3),
-                    write_response(
-                        &mut stream,
-                        Response::error("unauthorized", "连接令牌无效或协议版本不匹配"),
-                    ),
+                    write_response(&mut stream, response),
+                )
+                .await;
+            });
+        }
+    };
+    let process = async {
+        let mut reads = tokio::task::JoinSet::new();
+        loop {
+            if *stop.borrow() {
+                break;
+            }
+            let (mut stream, request) = tokio::select! {
+                biased;
+                _ = stop.changed() => break,
+                _ = reads.join_next(), if !reads.is_empty() => continue,
+                item = queue.recv() => match item { Some(item) => item, None => break },
+            };
+            if matches!(request, Request::AppQuit) {
+                // 等待退出时不能持有数据库读许可，退出冷备份需要独占访问。
+                let response = match &app {
+                    Some(app) => match quit(app, &mut stop).await {
+                        Ok(()) => Response::Ok {
+                            data: serde_json::json!({"running":false}),
+                        },
+                        Err(error) => Response::error("quit_failed", error),
+                    },
+                    None => Response::error("quit_failed", "主程序未就绪"),
+                };
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(3),
+                    write_response(&mut stream, response),
                 )
                 .await;
                 continue;
             }
-            _ => continue,
-        };
-        if matches!(request, reinacli::Request::AppQuit) {
-            // 等待退出时不能持有数据库读许可，退出冷备份需要独占访问。
-            let response = match &app {
-                Some(app) => match quit(app, &mut stop).await {
-                    Ok(()) => Response::Ok {
-                        data: serde_json::json!({"running":false}),
-                    },
-                    Err(error) => Response::error("quit_failed", error),
-                },
-                None => Response::error("quit_failed", "主程序未就绪"),
+            let change = request.change();
+            let mut exit_after_reply = false;
+            let mut guard = None;
+            // 回滚失败时保留实例和恢复提示，直到用户主动退出。
+            let message = recovery.lock().clone();
+            let response = if let Some(message) = message {
+                Response::error("manual_recovery_required", message)
+            } else if let Request::DatabaseRestore { path, confirm } = request {
+                // 还原自行获取独占许可，不能持有读许可。
+                match super::dispatch::restore(&db, app.as_ref(), path, confirm).await {
+                    Ok(result) => {
+                        let (response, exit) = restore_response(result, &mut recovery.lock());
+                        exit_after_reply = exit;
+                        response
+                    }
+                    Err(message) => Response::error("operation_failed", message),
+                }
+            } else {
+                guard = Some(tokio::select! {
+                    biased;
+                    _ = stop.changed() => break,
+                    guard = gate.clone().read_owned() => guard,
+                });
+                match crate::backup::common::ensure_database_backup_available() {
+                    Err(error) => Response::error("database_unavailable", error),
+                    Ok(())
+                        if matches!(
+                            request,
+                            Request::Scan { .. } | Request::Steam { .. } | Request::Metadata { .. }
+                        ) =>
+                    {
+                        if reads.len() >= 2 {
+                            Response::error("scan_busy", "已有两个后台查询正在执行，请稍后重试")
+                        } else {
+                            let db = db.clone();
+                            reads.spawn(async move {
+                                let response = match super::dispatch::execute(&db, request).await {
+                                    Ok(data) => Response::Ok { data },
+                                    Err(message) => Response::error("operation_failed", message),
+                                };
+                                drop(guard);
+                                let _ = tokio::time::timeout(
+                                    Duration::from_secs(3),
+                                    write_response(&mut stream, response),
+                                )
+                                .await;
+                            });
+                            continue;
+                        }
+                    }
+                    Ok(()) => {
+                        match super::dispatch::execute_with_app(&db, request, app.as_ref()).await {
+                            Ok(data) => {
+                                if let Some(change) = change {
+                                    changed(change);
+                                }
+                                Response::Ok { data }
+                            }
+                            Err(message) => Response::error("operation_failed", message),
+                        }
+                    }
+                }
             };
+            drop(guard);
             let _ = tokio::time::timeout(
                 Duration::from_secs(3),
                 write_response(&mut stream, response),
             )
             .await;
-            continue;
+            if exit_after_reply {
+                if let Some(app) = &app {
+                    app.exit(0);
+                }
+                break;
+            }
         }
-        let mutation = request.is_mutation();
-        let mut exit_after_reply = false;
-        let mut guard = None;
-        // 回滚失败时保留实例和恢复提示，直到用户主动退出。
-        let response = if let Some(message) = &recovery {
-            if matches!(request, reinacli::Request::AppStatus) {
-                Response::Ok {
-                    data: serde_json::json!({
-                        "running":true, "gui":false, "visible":false, "headless":true,
-                        "game_busy":false, "install_busy":false, "manual_recovery_required":message
-                    }),
-                }
-            } else {
-                Response::error("manual_recovery_required", message.clone())
-            }
-        } else if let reinacli::Request::DatabaseRestore { path, confirm } = request {
-            // 还原自行获取独占许可，不能持有读许可。
-            match super::dispatch::restore(&db, app.as_ref(), path, confirm).await {
-                Ok(result) => {
-                    let (response, exit) = restore_response(result, &mut recovery);
-                    exit_after_reply = exit;
-                    response
-                }
-                Err(message) => Response::error("operation_failed", message),
-            }
-        } else {
-            guard = Some(tokio::select! {
-                biased;
-                _ = stop.changed() => break,
-                guard = gate.clone().read_owned() => guard,
-            });
-            match crate::backup::common::ensure_database_backup_available() {
-                Err(error) => Response::error("database_unavailable", error),
-                Ok(())
-                    if !mutation
-                        && matches!(
-                            request,
-                            reinacli::Request::Scan { .. }
-                                | reinacli::Request::Steam { .. }
-                                | reinacli::Request::Metadata { .. }
-                        ) =>
-                {
-                    if reads.len() >= 2 {
-                        Response::error("scan_busy", "已有两个后台查询正在执行，请稍后重试")
-                    } else {
-                        let db = db.clone();
-                        reads.spawn(async move {
-                            let response = match super::dispatch::execute(&db, request).await {
-                                Ok(data) => Response::Ok { data },
-                                Err(message) => Response::error("operation_failed", message),
-                            };
-                            drop(guard);
-                            let _ = tokio::time::timeout(
-                                Duration::from_secs(3),
-                                write_response(&mut stream, response),
-                            )
-                            .await;
-                        });
-                        continue;
-                    }
-                }
-                Ok(()) => match super::dispatch::execute_with_app(&db, request, app.as_ref()).await
-                {
-                    Ok(data) => {
-                        if mutation {
-                            changed();
-                        }
-                        Response::Ok { data }
-                    }
-                    Err(message) => Response::error("operation_failed", message),
-                },
-            }
-        };
-        drop(guard);
-        let _ = tokio::time::timeout(
-            Duration::from_secs(3),
-            write_response(&mut stream, response),
-        )
-        .await;
-        if exit_after_reply {
-            if let Some(app) = &app {
-                app.exit(0);
-            }
-            break;
+        // 停止接收后，先释放只读任务持有的数据库访问许可。
+        reads.shutdown().await;
+    };
+    tokio::pin!(process);
+    tokio::select! {
+        _ = &mut process => (),
+        _ = accept => {
+            drop(send);
+            process.await;
         }
     }
-    // 停止接收后，先释放只读任务持有的数据库访问许可。
-    reads.shutdown().await;
 }

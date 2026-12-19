@@ -89,6 +89,11 @@ async fn rejected_updates_do_not_write_any_fields() {
         json!({"custom_data": null}),
         json!({"custom_data": {"name":"不应保存", "user_rating": 11}}),
         json!({"clear": 6, "custom_data": {"name":"不应保存"}}),
+        json!({"autosave": 2}),
+        json!({"magpie": -1}),
+        json!({"le_launch": 3}),
+        json!({"maxbackups": 0, "clear": 3}),
+        json!({"maxbackups": -1, "clear": 3}),
         json!({"sources": []}),
         json!({"custom_data": {"aliases": [42]}}),
         json!({"executable": "../wrong.exe"}),
@@ -354,7 +359,7 @@ async fn session_mutations_update_summary_without_expanding_empty_gui_scope() {
         start_time: 1_735_732_800,
         duration: 42,
     };
-    assert!(add.is_mutation());
+    assert_eq!(add.change(), Some(reinacli::Change::Statistics));
     let added = execute(&db, add).await.unwrap();
     let session_id = added["session_id"].as_i64().unwrap() as i32;
     assert_eq!(
@@ -397,7 +402,7 @@ async fn session_mutations_update_summary_without_expanding_empty_gui_scope() {
         42
     );
     let delete = Request::StatsDeleteSession { session_id };
-    assert!(delete.is_mutation());
+    assert_eq!(delete.change(), Some(reinacli::Change::Statistics));
     assert_eq!(execute(&db, delete).await.unwrap()["game_id"], 1);
     assert_eq!(
         execute(&db, Request::StatsSummary).await.unwrap()["total_playtime"],

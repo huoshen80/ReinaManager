@@ -849,12 +849,12 @@ mod tests {
     #[test]
     fn standalone_search_uses_only_read_only_metadata_operations() {
         let name = request(&["reinacli", "search", "CLANNAD"]);
-        assert!(!name.is_mutation());
+        assert!(name.change().is_none());
         assert!(
             matches!(name, Request::Metadata { operation: MetadataOperation::Search { query, source, limit: 10, .. }, .. } if query == "CLANNAD" && source == "mixed")
         );
         let id = request(&["reinacli", "search", "--source", "vndb", "--id", "v4"]);
-        assert!(!id.is_mutation());
+        assert!(id.change().is_none());
         assert!(
             matches!(id, Request::Metadata { operation: MetadataOperation::Get { source, external_id }, .. } if source == "vndb" && external_id == "v4")
         );
@@ -910,7 +910,7 @@ mod tests {
     #[test]
     fn scans_resolve_relative_paths_in_the_client() {
         let scan = request(&["reinacli", "scan", "games"]);
-        assert!(!scan.is_mutation());
+        assert!(scan.change().is_none());
         assert!(
             matches!(scan, Request::Scan { path, scan_executables: true, .. } if std::path::Path::new(&path) == std::env::current_dir().unwrap().join("games"))
         );
@@ -928,7 +928,7 @@ mod tests {
             "--duration",
             "25",
         ]);
-        assert!(add.is_mutation());
+        assert!(add.change().is_some());
         assert!(matches!(
             add,
             Request::StatsAddSession {
@@ -937,7 +937,11 @@ mod tests {
                 duration: 25
             }
         ));
-        assert!(request(&["reinacli", "stats", "delete-session", "11"]).is_mutation());
+        assert!(
+            request(&["reinacli", "stats", "delete-session", "11"])
+                .change()
+                .is_some()
+        );
         let range = request(&[
             "reinacli",
             "stats",
@@ -951,7 +955,7 @@ mod tests {
             "--end-date",
             "2026-01-31",
         ]);
-        assert!(!range.is_mutation());
+        assert!(range.change().is_none());
         assert!(matches!(range, Request::StatsDistribution { game_ids, .. } if game_ids == [3, 5]));
     }
 

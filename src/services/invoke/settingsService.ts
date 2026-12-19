@@ -65,8 +65,10 @@ export interface SavedataBackupRootMigrationResult {
 class SettingsService extends BaseService {
 	private developmentMode?: Promise<boolean>;
 
-	getCliRevision(): Promise<number> {
-		return this.invoke<number>("get_cli_revision");
+	getCliRevision() {
+		return this.invoke<{ games: number; collections: number; stats: number }>(
+			"get_cli_revision",
+		);
 	}
 
 	isDevelopment(): Promise<boolean> {

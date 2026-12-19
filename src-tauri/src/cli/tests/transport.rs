@@ -79,12 +79,22 @@ async fn transport_authenticates_before_writing_and_reports_committed_data() {
             receiver,
             Arc::new(RwLock::new(())),
             None,
-            move || {
+            move |change| {
+                assert_eq!(change, reinacli::Change::Games);
                 count.fetch_add(1, Ordering::SeqCst);
             },
         )
         .await;
     });
+    // 首个客户端只发送半个帧头，不应阻塞正常客户端。
+    let mut stalled = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
+        .await
+        .unwrap();
+    stalled.write_all(&[0, 0]).await.unwrap();
+    let ping = tokio::time::timeout(Duration::from_secs(1), call(port, "secret", Request::Ping))
+        .await
+        .unwrap();
+    assert!(matches!(ping, Response::Ok { .. }));
     let update = || Request::GameUpdate {
         id: game.id,
         updates: json!({"custom_data":{"name":"CLI 新名称"}}),
@@ -139,6 +149,47 @@ async fn transport_authenticates_before_writing_and_reports_committed_data() {
 }
 
 #[tokio::test]
+async fn saturated_queue_rejects_excess_work_but_answers_ping() {
+    let db = setup_database().await;
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (stop, receiver) = watch::channel(false);
+    let gate = Arc::new(RwLock::new(()));
+    let blocked = gate.clone().write_owned().await;
+    let server = tokio::spawn(server::serve(
+        listener,
+        "secret".into(),
+        db,
+        receiver,
+        gate,
+        None,
+        |_| {},
+    ));
+    let mut clients = tokio::task::JoinSet::new();
+    for id in 1..=12 {
+        clients.spawn(async move { call(port, "secret", Request::GameGet { id }).await });
+    }
+    let reply = tokio::time::timeout(Duration::from_secs(2), clients.join_next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(matches!(reply, Response::Error { code, .. } if code == "server_busy"));
+    let ping = tokio::time::timeout(Duration::from_secs(1), call(port, "secret", Request::Ping))
+        .await
+        .unwrap();
+    assert!(matches!(ping, Response::Ok { .. }));
+    drop(blocked);
+    while let Some(reply) = clients.join_next().await {
+        reply.unwrap();
+    }
+    stop.send(true).unwrap();
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn shutdown_finishes_an_inflight_write_instead_of_cancelling_it() {
     let db = setup_database().await;
     let game = GamesRepository::insert(&db, insert_data("custom", None, vec![]))
@@ -161,7 +212,7 @@ async fn shutdown_finishes_an_inflight_write_instead_of_cancelling_it() {
             receiver,
             server_gate,
             None,
-            || {},
+            |_| {},
         )
         .await;
     });
@@ -187,6 +238,10 @@ async fn shutdown_finishes_an_inflight_write_instead_of_cancelling_it() {
     })
     .await
     .unwrap();
+    let ping = tokio::time::timeout(Duration::from_secs(1), call(port, "secret", Request::Ping))
+        .await
+        .unwrap();
+    assert!(matches!(ping, Response::Ok { .. }));
     stop.send(true).unwrap();
     assert!(
         tokio::time::timeout(Duration::from_millis(30), &mut task)

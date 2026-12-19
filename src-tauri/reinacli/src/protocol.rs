@@ -203,27 +203,35 @@ pub enum MetadataOperation {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    Games,
+    Collections,
+    Statistics,
+    All,
+}
+
 impl Request {
-    pub fn is_mutation(&self) -> bool {
-        matches!(
-            self,
-            Self::GameUpdate { .. }
-                | Self::DatabaseRestore { .. }
-                | Self::StatsAddSession { .. }
-                | Self::StatsDeleteSession { .. }
-                | Self::GameCreate { .. }
-                | Self::GamesImport { .. }
-                | Self::GamesDelete { .. }
-                | Self::GameSetCollections { .. }
-                | Self::CollectionCreate { .. }
-                | Self::CollectionRename { .. }
-                | Self::CollectionAdd { .. }
-                | Self::CollectionRemove { .. }
-                | Self::CollectionUpdate { .. }
-                | Self::CollectionDelete { .. }
-                | Self::CollectionSetGames { .. }
-                | Self::CollectionReorder { .. }
-        )
+    pub fn change(&self) -> Option<Change> {
+        match self {
+            Self::GameUpdate { .. } | Self::GameCreate { .. } | Self::GamesImport { .. } => {
+                Some(Change::Games)
+            }
+            Self::GamesDelete { .. } | Self::DatabaseRestore { .. } => Some(Change::All),
+            Self::StatsAddSession { .. } | Self::StatsDeleteSession { .. } => {
+                Some(Change::Statistics)
+            }
+            Self::GameSetCollections { .. }
+            | Self::CollectionCreate { .. }
+            | Self::CollectionRename { .. }
+            | Self::CollectionAdd { .. }
+            | Self::CollectionRemove { .. }
+            | Self::CollectionUpdate { .. }
+            | Self::CollectionDelete { .. }
+            | Self::CollectionSetGames { .. }
+            | Self::CollectionReorder { .. } => Some(Change::Collections),
+            _ => None,
+        }
     }
 }
 

@@ -17,10 +17,10 @@ export function useCliDataChanges() {
 		if (!isTauri()) return;
 		let disposed = false;
 		let unlisten: UnlistenFn | undefined;
-		let lastRevision = 0;
+		let lastRevision = { games: 0, collections: 0, stats: 0 };
 		let syncing = false;
 		let pending = false;
-		const queryKeys = [gameKeys.all, collectionKeys.all, statsKeys.all];
+
 		const synchronizeCollectionNavigation = async () => {
 			const { currentGroupId, selectedCategory } = useStore.getState();
 			if (!currentGroupId || currentGroupId.startsWith("default_")) return;
@@ -65,7 +65,21 @@ export function useCliDataChanges() {
 					pending = false;
 					const revision = await settingsService.getCliRevision();
 					if (disposed) return;
-					if (revision === lastRevision) continue;
+					const collectionsChanged =
+						revision.collections !== lastRevision.collections;
+					const queryKeys = [];
+					if (revision.games !== lastRevision.games)
+						queryKeys.push(gameKeys.all);
+					if (collectionsChanged) queryKeys.push(collectionKeys.all);
+					if (revision.stats !== lastRevision.stats) {
+						queryKeys.push(statsKeys.all);
+						if (revision.games === lastRevision.games)
+							queryKeys.push([
+								...gameKeys.idLists(),
+								{ sortOption: "lastplayed" },
+							]);
+					}
+					if (!queryKeys.length) continue;
 					// 先阻止写入前发出的查询覆盖新数据，再让完整聚合及其派生列表重读。
 					await Promise.all(
 						queryKeys.map((queryKey) =>
@@ -82,7 +96,7 @@ export function useCliDataChanges() {
 						),
 					);
 					if (disposed) return;
-					await synchronizeCollectionNavigation();
+					if (collectionsChanged) await synchronizeCollectionNavigation();
 					lastRevision = revision;
 				}
 			} catch (error) {
