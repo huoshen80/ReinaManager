@@ -502,6 +502,7 @@ impl GameStatsRepository {
         GameSessions::find()
             .filter(game_sessions::Column::GameId.eq(game_id))
             .order_by_desc(game_sessions::Column::StartTime)
+            .order_by_desc(game_sessions::Column::SessionId)
             .limit(limit)
             .offset(offset)
             .all(db)
@@ -525,6 +526,7 @@ impl GameStatsRepository {
         }
         let sessions = query
             .order_by_desc(game_sessions::Column::StartTime)
+            .order_by_desc(game_sessions::Column::SessionId)
             .limit(limit)
             .offset(offset)
             .all(db)
@@ -922,6 +924,29 @@ pub(crate) mod tests {
         assert_eq!(end, timestamp(3, 0));
         assert!(date_range_timestamps(&timezone(), "2026-01-03", "2026-01-02").is_err());
         assert!(date_range_timestamps(&timezone(), "2026/01/01", "2026-01-02").is_err());
+    }
+
+    #[tokio::test]
+    async fn equal_start_times_page_by_descending_session_id() {
+        let db = test_database().await;
+        for _ in 0..2 {
+            GameStatsRepository::record_session_with_statistics(
+                &db,
+                1,
+                timestamp(1, 10),
+                timestamp(1, 11),
+                60,
+            )
+            .await
+            .unwrap();
+        }
+        let first = GameStatsRepository::get_sessions(&db, 1, 1, 0)
+            .await
+            .unwrap();
+        let second = GameStatsRepository::get_recent_sessions_for_all(&db, None, 1, 1)
+            .await
+            .unwrap();
+        assert!(first[0].session_id > second[0].session_id);
     }
 
     #[tokio::test]
