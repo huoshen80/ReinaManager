@@ -152,8 +152,6 @@ reinacli games delete 123 456
 reinacli games update 123 --file changes.json
 ```
 
-`sources` 和 `upsert_sources` 的每条记录只接受 `source`、`external_id` 和 `data`。更新已有来源时，省略 `external_id` 保留原绑定，显式传 `null` 解除绑定，空白字符串无效。单独解绑会保留已有资料，解绑后没有资料则拒绝写入。仅传非空 ID 只补充缺失来源，替换已有 ID 需要同时提供完整的 `data` 快照。快照整体替换，允许来源私有字段。
-
 `custom_data` 按字段更新，未提供的字段保留。将其中某个字段设为 `null` 会移除该字段的自定义覆盖。数组字段按整组替换。未知字段和空修改会被拒绝，其他允许字段见 `reinacli guide games`。写入成功后，主程序通知界面刷新相关缓存。
 
 游玩状态字段 `clear` 沿用项目定义：`1` 想玩、`2` 玩过、`3` 在玩、`4` 搁置、`5` 弃坑。

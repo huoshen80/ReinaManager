@@ -213,7 +213,15 @@ pub(super) async fn execute_with_app(
                 .cloned()
                 .map(parse_game)
                 .collect::<Result<Vec<_>, _>>()?;
-            encode(service::insert_games_data(db, games).await?)
+            // 完整游戏供 GUI 更新缓存，CLI 只需核对成功 ID 和失败项。
+            let result = service::insert_games_data(db, games).await?;
+            Ok(json!({
+                "total": result.total,
+                "success": result.success,
+                "failed": result.failed,
+                "ids": result.ids,
+                "errors": result.errors,
+            }))
         }
         Request::GamesDelete { ids } => {
             validate_batch_size(&ids, false)?;

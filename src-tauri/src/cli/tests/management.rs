@@ -97,58 +97,49 @@ async fn source_writes_reject_unknown_keys_before_any_write() {
 }
 
 #[tokio::test]
-async fn source_patches_distinguish_omitted_id_unlink_and_replacement() {
+async fn import_returns_only_receipts_and_unbound_sources_never_replace_snapshots() {
     let db = fixture().await;
-    let created = execute(&db, Request::GameCreate {
-        game: json!({"id_type":"vndb","sources":[
-            {"source":"vndb","external_id":"v4","data":{"name":"旧资料","image":"https://example.com/a.png"}}
-        ]}),
-    }).await.unwrap();
-    let id = created["id"].as_i64().unwrap() as i32;
-    let data =
-        json!({"name":"新资料","image":"https://example.com/a.png","private":{"externalId":42}});
-    let saved = execute(
+    let valid = json!({"source":"vndb","external_id":"v4","data":{"name":"原作品"}});
+    let missing = json!({"source":"vndb","data":{"name":"无绑定"}});
+    let result = execute(
         &db,
-        Request::GameUpdate {
-            id,
-            updates: json!({"date":"2025-01-01","upsert_sources":[{"source":"vndb","data":data}]}),
+        Request::GamesImport {
+            games: json!([
+                {"id_type":"vndb","sources":[valid]},
+                {"id_type":"vndb","sources":[missing]}
+            ]),
         },
     )
     .await
     .unwrap();
-    assert_eq!(saved["sources"][0]["external_id"], "v4");
-    assert_eq!(saved["sources"][0]["data"], data);
-    assert!(created["cloud_covers"]["vndb"].is_string());
-    assert_eq!(saved["cloud_covers"], created["cloud_covers"]);
-
-    let unlinked = execute(
-        &db,
-        Request::GameUpdate {
-            id,
-            updates: json!({"upsert_sources":[{"source":"vndb","external_id":null}]}),
-        },
-    )
-    .await
-    .unwrap();
-    assert!(unlinked["sources"][0]["external_id"].is_null());
-    assert_eq!(unlinked["sources"][0]["data"], data);
+    assert_eq!(result["total"], 2);
+    assert_eq!(result["success"], 1);
+    assert_eq!(result["failed"], 1);
+    assert_eq!(result["errors"][0]["index"], 1);
     assert!(
-        GamesRepository::get_source_bindings(&db, "vndb")
-            .await
+        result["errors"][0]["message"]
+            .as_str()
             .unwrap()
-            .is_empty()
+            .contains("external_id")
     );
-
-    let replaced = execute(&db, Request::GameUpdate {
-        id,
-        updates: json!({"upsert_sources":[{"source":"vndb","external_id":"v5","data":{"name":"另一作品"}}]}),
-    }).await.unwrap();
-    assert_eq!(replaced["sources"][0]["external_id"], "v5");
-    assert_eq!(replaced["sources"][0]["data"], json!({"name":"另一作品"}));
-    assert_eq!(
-        execute(&db, Request::GameGet { id }).await.unwrap(),
-        replaced
-    );
+    assert!(result.get("games").is_none());
+    let id = result["ids"][0].as_i64().unwrap() as i32;
+    for record in [
+        missing,
+        json!({"source":"vndb","external_id":null}),
+        json!({"source":"vndb","external_id":null,"data":{"name":"覆盖"}}),
+        json!({"source":"vndb","external_id":"  ","data":{"name":"覆盖"}}),
+    ] {
+        let updates = json!({"clear":3,"upsert_sources":[record]});
+        assert!(
+            execute(&db, Request::GameUpdate { id, updates })
+                .await
+                .is_err()
+        );
+    }
+    let saved = execute(&db, Request::GameGet { id }).await.unwrap();
+    assert_eq!(saved["sources"][0], valid);
+    assert_eq!(saved["clear"], 1);
 }
 
 #[tokio::test]

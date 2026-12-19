@@ -40,7 +40,7 @@ The default page has 20 games in ascending ID order. Keep filters and sorting fi
 
 Omit fields to keep them. Use `null` only for deliberate clears of nullable fields such as `savepath`. Unknown keys are rejected. Keep derived fields such as `display`, `cloud_covers` and `custom_cover` out of writes.
 
-Source records accept only `source`, `external_id` and `data`. In `upsert_sources`, omit `external_id` to keep the current binding or set it to `null` to unlink it. Blank IDs are invalid. Unlinking alone keeps the saved snapshot and requires one to exist. An ID alone only fills a missing source. To replace an existing ID, include a full `data` snapshot. This object replaces the previous snapshot and may contain provider-specific fields.
+Every record in `sources` or `upsert_sources` requires a nonblank `external_id`. Never copy an unbound legacy snapshot into a write. Rebind it with the correct ID and full metadata, or use `remove_sources` to remove the entire source when explicitly requested.
 
 ### Custom overrides
 

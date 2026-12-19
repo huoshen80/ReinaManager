@@ -26,6 +26,6 @@ These scans do not write or launch. Directory scans skip known games. The defaul
 
 ### Write and reconcile
 
-Use `reinacli games create --file game.json --json` for one object or `reinacli games import --file games.json --json` for an array of 1–100 objects. Neither command performs online matching. Keep batches small enough for the returned full game data.
+Use `reinacli games create --file game.json --json` for one object or `reinacli games import --file games.json --json` for an array of 1–100 objects. Neither command performs online matching. Each source record requires a nonblank `external_id`.
 
-An invalid input object can reject the whole request before insertion. During insertion individual items can fail. Even on exit 1, inspect stdout for `total`, `success`, `failed`, `ids`, `games` and `errors`. Match each error's zero-based `index` and `message` to the original array. Successful IDs exclude failures. Read successful entries with `games get`, check paths and source IDs, then rescan. Retry only confirmed missing items. Report imported, skipped, ambiguous and failed titles separately.
+An invalid input object can reject the whole request before insertion. During insertion individual items can fail. Even on exit 1, inspect the import summary on stdout for `total`, `success`, `failed`, `ids` and `errors`. Match each error's zero-based `index` and `message` to the original array. Successful IDs exclude failures. Read successful entries with `games get`, check paths and source IDs, then rescan. Retry only confirmed missing items. Report imported, skipped, ambiguous and failed titles separately.

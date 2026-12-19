@@ -166,21 +166,9 @@ impl UpdateGameData {
 }
 
 impl UpsertGameSourceData {
-    pub(crate) fn external_id(&self) -> Option<&str> {
-        self.external_id.as_ref().and_then(Option::as_deref)
-    }
-
-    /// 在写入事务内补齐省略的绑定。单独解绑时保留快照，不能把新 ID 拼到旧作品资料上。
-    pub(crate) fn merge_existing(&mut self, existing: &Self) {
-        match &self.external_id {
-            None if self.data.is_some() => self.external_id.clone_from(&existing.external_id),
-            Some(None) if self.data.is_none() => self.data.clone_from(&existing.data),
-            _ => {}
-        }
-    }
-
     fn cleaned(mut self) -> Self {
         self.source = self.source.trim().to_string();
+        self.external_id = clean_option_string(self.external_id);
         self.data = self.data.and_then(clean_json_value);
         self
     }
@@ -279,14 +267,8 @@ pub struct GameSourceData {
 #[serde(deny_unknown_fields)]
 pub struct UpsertGameSourceData {
     pub source: String,
-    /// 更新时省略沿用原绑定，显式 null 解除绑定。新增时省略表示没有绑定。
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub external_id: Option<Option<String>>,
-    /// 仅传非空 ID 时只补充缺失来源；单独解绑保留已有快照。删除使用 remove_sources。
+    pub external_id: Option<String>,
+    /// 为空时仅补充缺失源的 ID，不覆盖已有身份或元数据；删除使用 remove_sources。
     pub data: Option<Value>,
 }
 
@@ -458,31 +440,10 @@ mod tests {
     }
 
     #[test]
-    fn source_patch_preserves_omitted_id_through_serialization() {
-        let existing: UpsertGameSourceData = serde_json::from_value(json!({
-            "source":"vndb", "external_id":"v4", "data":{"name":"旧资料"}
-        }))
-        .unwrap();
-        for (mut patch, expected) in [
-            (json!({"source":"vndb"}), Some("v4")),
-            (json!({"source":"vndb","external_id":null}), None),
-            (json!({"source":"vndb","external_id":"v5"}), Some("v5")),
-        ] {
-            patch["data"] = json!({"name":"新资料"});
-            let source: UpsertGameSourceData = serde_json::from_value(patch).unwrap();
-            let mut decoded: UpsertGameSourceData =
-                serde_json::from_value(serde_json::to_value(source).unwrap()).unwrap();
-            decoded.merge_existing(&existing);
-            assert_eq!(decoded.external_id(), expected);
-            assert_eq!(decoded.data, Some(json!({"name":"新资料"})));
-        }
-    }
-
-    #[test]
     fn source_cleaner_removes_data_without_effective_fields() {
         let source = UpsertGameSourceData {
             source: " vndb ".to_string(),
-            external_id: Some(Some("v1".to_string())),
+            external_id: Some("v1".to_string()),
             data: Some(json!({
                 "tags": [],
                 "aliases": null,
@@ -492,7 +453,7 @@ mod tests {
         .cleaned();
 
         assert_eq!(source.source, "vndb");
-        assert_eq!(source.external_id, Some(Some("v1".to_string())));
+        assert_eq!(source.external_id.as_deref(), Some("v1"));
         assert_eq!(source.data, None);
     }
 

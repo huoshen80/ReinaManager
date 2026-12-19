@@ -26,7 +26,7 @@ async fn profile_patch_preserves_unprovided_personal_fields_and_sources() {
             }),
             vec![UpsertGameSourceData {
                 source: "bgm".into(),
-                external_id: Some(Some("1".into())),
+                external_id: Some("1".into()),
                 data: Some(json!({"name":"来源名称"})),
             }],
         ),
@@ -178,7 +178,7 @@ async fn rejected_updates_do_not_write_any_fields() {
 async fn catalog_search_is_unicode_aware_stable_and_excludes_private_details() {
     let db = setup_database().await;
     let first = GamesRepository::insert(&db, insert_data("bgm", None, vec![UpsertGameSourceData {
-        source: "bgm".into(), external_id: Some(Some("1".into())),
+        source: "bgm".into(), external_id: Some("1".into()),
         data: Some(json!({"name":"ÄSTER", "name_cn":"星之梦", "aliases":["夢の別名"], "summary":"SECRET"})),
     }])).await.unwrap();
     let second = GamesRepository::insert(
