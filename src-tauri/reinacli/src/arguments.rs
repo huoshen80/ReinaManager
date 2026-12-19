@@ -756,10 +756,11 @@ impl Arguments {
                 Games::SetCollections { id, collection_ids } => {
                     Request::GameSetCollections { id, collection_ids }
                 }
-                Games::Update { id, file } => Request::GameUpdate {
-                    id,
-                    updates: read_json(file)?,
-                },
+                Games::Update { id, file } => {
+                    let mut updates = read_json(file)?;
+                    resolve_cover_path(&mut updates)?;
+                    Request::GameUpdate { id, updates }
+                }
             },
             Command::Collections { command } => match command {
                 Collections::Get { id } => Request::CollectionGet { id },
@@ -797,6 +798,20 @@ impl Arguments {
             },
         }))
     }
+}
+
+// 常驻主程序的工作目录可能与 CLI 不同。只转换本次导入的封面，保留游戏路径配置。
+fn resolve_cover_path(updates: &mut serde_json::Value) -> Result<(), String> {
+    if let Some(serde_json::Value::String(path)) = updates.get_mut("custom_cover_path")
+        && !std::path::Path::new(path).is_absolute()
+    {
+        *path = std::path::absolute(path.as_str())
+            .map_err(|e| format!("解析封面路径失败: {e}"))?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| "封面路径必须为 UTF-8")?;
+    }
+    Ok(())
 }
 
 pub(crate) fn read_json(path: PathBuf) -> Result<serde_json::Value, String> {
@@ -905,6 +920,31 @@ mod tests {
         }
         assert!(parse(&["guide", "--all", "games"]).is_err());
         assert!(parse(&["guide", "unknown"]).is_err());
+    }
+
+    #[test]
+    fn game_updates_resolve_only_relative_cover_paths_in_the_client() {
+        use serde_json::json;
+
+        let mut patch = json!({
+            "custom_cover_path": "images/封面.png",
+            "localpath": "%GAME_ROOT%/game",
+            "savepath": "saves"
+        });
+        resolve_cover_path(&mut patch).unwrap();
+        let expected = std::env::current_dir()
+            .unwrap()
+            .join("images")
+            .join("封面.png");
+        assert_eq!(patch["custom_cover_path"], json!(expected));
+        assert_eq!(patch["localpath"], "%GAME_ROOT%/game");
+        assert_eq!(patch["savepath"], "saves");
+
+        for original in [patch, json!({"custom_cover_path":null}), json!({"clear":2})] {
+            let mut updates = original.clone();
+            resolve_cover_path(&mut updates).unwrap();
+            assert_eq!(updates, original);
+        }
     }
 
     #[test]

@@ -36,7 +36,7 @@ The default page has 20 games in ascending ID order. Keep filters and sorting fi
 | `custom_data` | Object of overrides, described below. |
 | `sources` | Create with source records. On update this selects the separate metadata draft format. See `reinacli guide metadata`. |
 | `upsert_sources`, `remove_sources` | Patch only. Array of source records to write or array of source keys to remove explicitly. |
-| `custom_cover_path`, `refresh_source_covers` | Patch only. Local image path or null to remove the custom cover. Boolean refresh flag for full source data being written. |
+| `custom_cover_path`, `refresh_source_covers` | Patch only. Relative image paths resolve from the CLI working directory for both files and stdin. Use null to remove the custom cover. Boolean refresh flag for full source data being written. |
 
 Omit fields to keep them. Use `null` only for deliberate clears of nullable fields such as `savepath`. Unknown keys are rejected. Keep derived fields such as `display`, `cloud_covers` and `custom_cover` out of writes.
 
