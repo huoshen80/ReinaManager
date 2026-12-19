@@ -126,7 +126,7 @@ pub(crate) async fn with_session(
     operation: Operation,
     preferences: &Preferences,
 ) -> Result<Reply> {
-    let mut options = Options {
+    let options = Options {
         language: preferences.language.clone(),
         spoiler_level: preferences.spoiler_level,
         ..Options::default()
@@ -134,62 +134,92 @@ pub(crate) async fn with_session(
     let Some(provider) = source.oauth() else {
         return execute(source, &operation, &options).await;
     };
-    let fallback = source == Source::Kun;
     let snapshot = match lookup_session(db, provider, None, None).await {
         Ok(snapshot) => snapshot,
-        Err(message) if fallback && !message.starts_with("oauth_session_changed:") => {
+        Err(message) if source == Source::Kun && !message.starts_with("oauth_session_changed:") => {
             return execute(source, &operation, &options).await;
         }
         Err(message) => return Err(session_error(message)),
     };
-    options.token = snapshot.access_token().map(str::to_owned);
-    options.user_id = snapshot.user_id().map(str::to_owned);
-    let result = execute(source, &operation, &options).await;
-    let generation = snapshot.generation();
-    ensure_generation(provider, generation)
-        .await
-        .map_err(session_error)?;
+    with_snapshot(
+        db,
+        provider,
+        snapshot,
+        options,
+        async move |options: &Options| execute(source, &operation, options).await,
+    )
+    .await
+}
 
-    if result
-        .as_ref()
-        .is_err_and(|error| error.status == Some(401))
-        && options.token.is_some()
-    {
-        let refresh = lookup_session(db, provider, options.token.take(), Some(generation)).await;
-        let refreshed = match refresh {
-            Ok(snapshot) => snapshot,
-            Err(message) if !fallback || message.starts_with("oauth_session_changed:") => {
-                return Err(session_error(message));
-            }
-            Err(_) => {
-                options.user_id = None;
-                return execute(source, &operation, &options).await;
-            }
-        };
-        options.token = refreshed.access_token().map(str::to_owned);
-        options.user_id = refreshed.user_id().map(str::to_owned);
-        if options.token.is_none() && !fallback {
-            return Err(Error::new("oauth_auth_expired", "登录已失效，请重新登录"));
-        }
-        let retry = execute(source, &operation, &options).await;
+async fn with_snapshot(
+    db: &DatabaseConnection,
+    provider: OAuthProvider,
+    snapshot: Snapshot,
+    mut options: Options,
+    request: impl AsyncFn(&Options) -> Result<Reply>,
+) -> Result<Reply> {
+    let generation = snapshot.generation();
+    let check_session = async || {
         ensure_generation(provider, generation)
             .await
-            .map_err(session_error)?;
-        if retry.as_ref().is_err_and(|error| error.status == Some(401))
-            && let Some(token) = options.token.take()
-        {
-            logout_session(db, provider, Some(generation), Some(token))
-                .await
-                .map_err(session_error)?;
-            if !fallback {
+            .map_err(session_error)
+    };
+    check_session().await?;
+    options.token = snapshot.access_token().map(str::to_owned);
+    options.user_id = snapshot.user_id().map(str::to_owned);
+    let fallback = matches!(provider, OAuthProvider::Nextmoe);
+
+    // 与前端 inSession 一致，匿名回退仍属于最初取得快照的账号。
+    let result = async {
+        let mut result = request(&options).await;
+        if options.token.is_some() && result.as_ref().is_err_and(|e| e.status == Some(401)) {
+            check_session().await?;
+            let refresh =
+                lookup_session(db, provider, options.token.take(), Some(generation)).await;
+            let refreshed = match refresh {
+                Ok(snapshot) => snapshot,
+                Err(message) if !fallback || message.starts_with("oauth_session_changed:") => {
+                    return Err(session_error(message));
+                }
+                Err(_) => {
+                    options.user_id = None;
+                    return request(&options).await;
+                }
+            };
+            options.token = refreshed.access_token().map(str::to_owned);
+            options.user_id = refreshed.user_id().map(str::to_owned);
+            if options.token.is_none() && !fallback {
                 return Err(Error::new("oauth_auth_expired", "登录已失效，请重新登录"));
             }
-            options.user_id = None;
-            return execute(source, &operation, &options).await;
+            result = request(&options).await;
+            if result.as_ref().is_err_and(|e| e.status == Some(401))
+                && let Some(token) = options.token.take()
+            {
+                logout_session(db, provider, Some(generation), Some(token))
+                    .await
+                    .map_err(session_error)?;
+                if !fallback {
+                    return Err(Error::new("oauth_auth_expired", "登录已失效，请重新登录"));
+                }
+                options.user_id = None;
+                return request(&options).await;
+            }
         }
-        return with_public_fallback(source, &operation, &mut options, retry).await;
+        if fallback
+            && options.token.is_some()
+            && result.as_ref().is_err_and(|e| e.status == Some(403))
+        {
+            check_session().await?;
+            options.token = None;
+            options.user_id = None;
+            return request(&options).await;
+        }
+        result
     }
-    with_public_fallback(source, &operation, &mut options, result).await
+    .await;
+    // 先检查归属再传播结果，避免旧请求的成功或错误覆盖新会话。
+    check_session().await?;
+    result
 }
 
 fn session_error(message: String) -> Error {
@@ -200,29 +230,58 @@ fn session_error(message: String) -> Error {
     }
 }
 
-async fn with_public_fallback(
-    source: Source,
-    operation: &Operation,
-    options: &mut Options,
-    result: Result<Reply>,
-) -> Result<Reply> {
-    if source == Source::Kun
-        && options.token.is_some()
-        && result
-            .as_ref()
-            .is_err_and(|error| error.status == Some(403))
-    {
-        options.token = None;
-        options.user_id = None;
-        return execute(source, operation, options).await;
-    }
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn anonymous_retry_stays_bound_to_the_original_session() {
+        use crate::database::repository::games_repository::tests::setup_database;
+        use crate::oauth::session::replace_auth;
+
+        let db = setup_database().await;
+        let provider = OAuthProvider::Nextmoe;
+        for changed in [false, true] {
+            for failed in [false, true] {
+                let auth = json!({"access_token":"original","user_id":"42"});
+                let snapshot = replace_auth(&db, provider, None, Some(auth)).await.unwrap();
+                let attempts = std::cell::Cell::new(0);
+                let result = with_snapshot(
+                    &db,
+                    provider,
+                    snapshot,
+                    Options::default(),
+                    async |options| {
+                        attempts.set(attempts.get() + 1);
+                        if attempts.get() == 1 {
+                            assert_eq!(options.token.as_deref(), Some("original"));
+                            let mut error = Error::new("forbidden", "拒绝访问");
+                            error.status = Some(403);
+                            return Err(error);
+                        }
+                        assert!(options.token.is_none() && options.user_id.is_none());
+                        if changed {
+                            replace_auth(&db, provider, None, None).await.unwrap();
+                        }
+                        if failed {
+                            Err(Error::not_found())
+                        } else {
+                            Ok(Reply::Candidates(Vec::new()))
+                        }
+                    },
+                )
+                .await;
+                assert_eq!(attempts.get(), 2);
+                match (changed, failed, result) {
+                    (true, _, Err(error)) => assert_eq!(error.code, "metadata_lookup_cancelled"),
+                    (false, true, Err(error)) => assert_eq!(error.code, "metadata_not_found"),
+                    (false, false, Ok(Reply::Candidates(_))) => {}
+                    _ => panic!("匿名回退未按会话归属返回结果"),
+                }
+            }
+        }
+    }
 
     #[test]
     fn accepts_account_operations_at_the_ipc_boundary() {
