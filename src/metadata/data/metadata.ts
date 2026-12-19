@@ -98,6 +98,7 @@ export type MixedSourceSelection = Partial<
 export type MixedSourceEnabled = Partial<Record<SourceType, boolean>>;
 
 export interface MetadataFetchResult {
+	mixedRequest?: boolean;
 	data: GameMetadataDraft;
 	failedSources: SourceType[];
 }
@@ -197,7 +198,7 @@ export async function buildInsertGameData(
 
 export function buildMetadataUpdatePayload(
 	result: MetadataFetchResult,
-	existingGame: Pick<FullGameData, "sources">,
+	existingGame: Pick<FullGameData, "sources" | "id_type">,
 ): UpdateGameParams {
 	const { data: gameData, failedSources } = result;
 	if (gameData.id_type && isSourceType(gameData.id_type)) {
@@ -217,8 +218,19 @@ export function buildMetadataUpdatePayload(
 		gameData.sources.map((record) => record.source),
 	);
 	const failedSourceSet = new Set(failedSources);
+	// Mixed 刷新保留失败源的旧详情时仍使用合并展示，主动切换单源不受影响。
+	const keepMixed =
+		result.mixedRequest &&
+		existingGame.id_type === "mixed" &&
+		failedSources.some(
+			(source) =>
+				existingSources.get(source)?.data != null &&
+				!records.some(
+					(record) => record.source === source && record.data != null,
+				),
+		);
 	return {
-		id_type: gameData.id_type,
+		id_type: keepMixed ? "mixed" : gameData.id_type,
 		upsert_sources: records,
 		tag_origins: gameData.tag_origins,
 		tag_refs: gameData.tag_refs,

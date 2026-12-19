@@ -254,6 +254,7 @@ export class GameMetadataSession {
 		const result = await this.select(selected, true);
 		return {
 			...result,
+			mixedRequest: true,
 			failedSources: [...new Set([...failedSources, ...result.failedSources])],
 		};
 	}
@@ -279,6 +280,6 @@ export class GameMetadataSession {
 			{ action: "ids", ids },
 			this.context.signal,
 		);
-		return { data, failedSources: failed_sources };
+		return { data, failedSources: failed_sources, mixedRequest: true };
 	}
 }
