@@ -1,4 +1,10 @@
 //! 游戏聚合仓库。
+use crate::database::preferences::DisplaySettings;
+
+use crate::database::display::{
+    DEFAULT_PRIORITIES, LocalDisplay, display_name, normalized_order,
+    primary_from_complete_sources, source_titles,
+};
 
 use crate::database::dto::{
     BatchOperationError, BatchOperationResult, FullGameData, GameSourceData, InsertGameData,
@@ -12,7 +18,7 @@ use sea_orm::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 #[cfg(test)]
 use std::path::Path;
 
@@ -66,15 +72,6 @@ pub(crate) struct ToolLaunchDefaults {
 impl GamesRepository {
     /// 缺省游戏状态：想玩 / WISH
     const DEFAULT_PLAY_STATUS: i32 = 1;
-    const MIXED_BASIC_SOURCE_PRIORITY: [&str; 7] = [
-        "bgm",
-        "vndb",
-        "hikarinagi",
-        "dlsite",
-        "erogamescape",
-        "ymgal",
-        "kun",
-    ];
     const FULL_GAME_SELECT: &str = r#"
         SELECT
             g.id,
@@ -133,9 +130,14 @@ impl GamesRepository {
         if source.source.is_empty() {
             return Err(DbErr::Custom("source 不能为空".to_string()));
         }
-        if source.external_id.is_none() && source.data.is_none() {
+        // 无 ID 的快照仅兼容历史迁移，正常写入不能产生新的解绑记录。
+        if source
+            .external_id
+            .as_deref()
+            .is_none_or(|id| id.trim().is_empty())
+        {
             return Err(DbErr::Custom(format!(
-                "{} source 的 external_id 和 data 不能同时为空",
+                "写入 {} 来源必须提供非空 external_id",
                 source.source
             )));
         }
@@ -235,7 +237,7 @@ impl GamesRepository {
         let source_data = game
             .sources
             .iter()
-            .map(|source| (source.source.clone(), source.data.clone()))
+            .map(|source| (source.source.clone(), source))
             .collect();
         game.date = Self::resolve_source_date(&source_data);
     }
@@ -248,11 +250,11 @@ impl GamesRepository {
             .map(ToOwned::to_owned)
     }
 
-    fn resolve_source_date(source_data: &HashMap<String, Option<Value>>) -> Option<String> {
-        for source in Self::MIXED_BASIC_SOURCE_PRIORITY {
+    fn resolve_source_date(source_data: &HashMap<String, &UpsertGameSourceData>) -> Option<String> {
+        for source in &DEFAULT_PRIORITIES.title {
             if let Some(date) = source_data
                 .get(source)
-                .and_then(|data| Self::extract_source_date(data.as_ref()))
+                .and_then(|record| Self::extract_source_date(record.data.as_ref()))
             {
                 return Some(date);
             }
@@ -260,39 +262,20 @@ impl GamesRepository {
 
         let mut other_sources = source_data
             .keys()
-            .filter(|source| !Self::MIXED_BASIC_SOURCE_PRIORITY.contains(&source.as_str()))
+            .filter(|source| !DEFAULT_PRIORITIES.title.contains(source))
             .collect::<Vec<_>>();
         other_sources.sort();
 
         other_sources.into_iter().find_map(|source| {
             source_data
                 .get(source)
-                .and_then(|data| Self::extract_source_date(data.as_ref()))
+                .and_then(|record| Self::extract_source_date(record.data.as_ref()))
         })
     }
 
     // ==================== 私有方法 ====================
 
-    async fn current_source_data<C>(
-        db: &C,
-        game_id: i32,
-    ) -> Result<HashMap<String, Option<Value>>, DbErr>
-    where
-        C: ConnectionTrait,
-    {
-        GameSources::find()
-            .filter(game_sources::Column::GameId.eq(game_id))
-            .all(db)
-            .await
-            .map(|sources| {
-                sources
-                    .into_iter()
-                    .map(|source| (source.source, source.data))
-                    .collect()
-            })
-    }
-
-    async fn normalize_update_date<C>(
+    async fn normalize_source_updates<C>(
         db: &C,
         game_id: i32,
         mut updates: UpdateGameData,
@@ -300,19 +283,33 @@ impl GamesRepository {
     where
         C: ConnectionTrait,
     {
-        let has_source_changes = updates
-            .upsert_sources
-            .as_ref()
-            .is_some_and(|sources| !sources.is_empty())
-            || updates
-                .remove_sources
-                .as_ref()
-                .is_some_and(|sources| !sources.is_empty());
-        if !(matches!(updates.date, Some(None)) || updates.date.is_none() && has_source_changes) {
+        let recalc_date = matches!(updates.date, Some(None))
+            || updates.date.is_none() && updates.has_source_changes();
+        let clean_tags = !updates.tag_origins.is_empty()
+            && updates
+                .upsert_sources
+                .iter()
+                .flatten()
+                .any(|s| s.source == "kun" && s.data.as_ref().is_some_and(Value::is_object));
+        if !recalc_date && !clean_tags {
             return Ok(updates);
         }
 
-        let mut source_data = Self::current_source_data(db, game_id).await?;
+        let existing = GameSources::find()
+            .filter(game_sources::Column::GameId.eq(game_id))
+            .all(db)
+            .await?
+            .into_iter()
+            .map(|r| UpsertGameSourceData {
+                source: r.source,
+                external_id: r.external_id,
+                data: r.data,
+            })
+            .collect::<Vec<_>>();
+        let mut source_data = existing
+            .iter()
+            .map(|s| (s.source.clone(), s))
+            .collect::<HashMap<_, _>>();
 
         for source in updates.remove_sources.as_deref().unwrap_or_default() {
             source_data.remove(source);
@@ -322,10 +319,34 @@ impl GamesRepository {
             if source.data.is_none() && source_data.contains_key(&source.source) {
                 continue;
             }
-            source_data.insert(source.source.clone(), source.data.clone());
+            source_data.insert(source.source.clone(), source);
         }
 
-        updates.date = Some(Self::resolve_source_date(&source_data));
+        if recalc_date {
+            updates.date = Some(Self::resolve_source_date(&source_data));
+        }
+        if clean_tags {
+            let tags =
+                reina_metadata::tags::retained(&updates.tag_origins, &updates.tag_refs, |source| {
+                    let record = source_data.get(source)?;
+                    record.data.as_ref()?;
+                    record.external_id.as_deref()
+                });
+            if let Some(data) = updates
+                .upsert_sources
+                .iter_mut()
+                .flatten()
+                .find(|s| s.source == "kun")
+                .and_then(|s| s.data.as_mut())
+                .and_then(Value::as_object_mut)
+            {
+                if tags.is_empty() {
+                    data.remove("tags");
+                } else {
+                    data.insert("tags".into(), serde_json::json!(tags));
+                }
+            }
+        }
         Ok(updates)
     }
 
@@ -563,6 +584,7 @@ impl GamesRepository {
         mut game: InsertGameData,
         now: i32,
         defaults: ToolLaunchDefaults,
+        settings: &DisplaySettings,
     ) -> Result<FullGameData, DbErr>
     where
         C: ConnectionTrait,
@@ -577,7 +599,7 @@ impl GamesRepository {
             .await?;
         Self::upsert_sources(db, model.id, &game.sources, false).await?;
 
-        Self::find_full_by_id(db, model.id)
+        Self::find_full_by_id(db, model.id, settings)
             .await?
             .ok_or_else(|| DbErr::RecordNotFound(format!("game {} not found", model.id)))
     }
@@ -595,6 +617,7 @@ impl GamesRepository {
             game.cleaned(),
             chrono::Utc::now().timestamp() as i32,
             defaults,
+            &DisplaySettings::read(),
         )
         .await?;
         transaction.commit().await?;
@@ -615,6 +638,7 @@ impl GamesRepository {
             Ok(defaults) => defaults,
             Err(error) => return Self::build_batch_failure_result(total, error.to_string()),
         };
+        let settings = DisplaySettings::read();
         let mut ids = Vec::with_capacity(total);
         let mut inserted_games = Vec::with_capacity(total);
         let mut errors = Vec::new();
@@ -631,7 +655,7 @@ impl GamesRepository {
                 }
             };
 
-            match Self::insert_aggregate(&nested, game.cleaned(), now, defaults).await {
+            match Self::insert_aggregate(&nested, game.cleaned(), now, defaults, &settings).await {
                 Ok(result) => {
                     if let Err(error) = nested.commit().await {
                         errors.push(BatchOperationError {
@@ -672,6 +696,7 @@ impl GamesRepository {
         game_id: i32,
         updates: UpdateGameData,
         now: i32,
+        settings: &DisplaySettings,
     ) -> Result<FullGameData, DbErr>
     where
         C: ConnectionTrait,
@@ -680,7 +705,7 @@ impl GamesRepository {
             updates.upsert_sources.as_deref().unwrap_or_default(),
             updates.remove_sources.as_deref().unwrap_or_default(),
         )?;
-        let updates = Self::normalize_update_date(db, game_id, updates).await?;
+        let updates = Self::normalize_source_updates(db, game_id, updates).await?;
         let updates = Self::normalize_update_path_state(db, game_id, updates).await?;
         let updates = Self::normalize_update_launch_state(db, game_id, updates).await?;
 
@@ -704,7 +729,7 @@ impl GamesRepository {
         )
         .await?;
 
-        Self::find_full_by_id(db, game_id)
+        Self::find_full_by_id(db, game_id, settings)
             .await?
             .ok_or_else(|| DbErr::RecordNotFound(format!("game {} not found", game_id)))
     }
@@ -720,6 +745,7 @@ impl GamesRepository {
             game_id,
             updates.cleaned(),
             chrono::Utc::now().timestamp() as i32,
+            &DisplaySettings::read(),
         )
         .await?;
         transaction.commit().await?;
@@ -736,25 +762,32 @@ impl GamesRepository {
 
         let transaction = db.begin().await?;
         let now = chrono::Utc::now().timestamp() as i32;
+        let settings = DisplaySettings::read();
         let mut updated_games = Vec::with_capacity(updates.len());
 
         for (game_id, update) in updates {
-            updated_games
-                .push(Self::update_aggregate(&transaction, game_id, update.cleaned(), now).await?);
+            updated_games.push(
+                Self::update_aggregate(&transaction, game_id, update.cleaned(), now, &settings)
+                    .await?,
+            );
         }
 
         transaction.commit().await?;
         Ok(updated_games)
     }
 
-    async fn find_full_by_id<C>(db: &C, id: i32) -> Result<Option<FullGameData>, DbErr>
+    async fn find_full_by_id<C>(
+        db: &C,
+        id: i32,
+        settings: &DisplaySettings,
+    ) -> Result<Option<FullGameData>, DbErr>
     where
         C: ConnectionTrait,
     {
         let sql = format!("{} WHERE g.id = {}", Self::FULL_GAME_SELECT, id);
         db.query_one_raw(Statement::from_string(db.get_database_backend(), sql))
             .await?
-            .map(Self::full_game_from_row)
+            .map(|row| Self::full_game_from_row(row, settings))
             .transpose()
     }
 
@@ -762,7 +795,7 @@ impl GamesRepository {
         db: &DatabaseConnection,
         id: i32,
     ) -> Result<Option<FullGameData>, DbErr> {
-        Self::find_full_by_id(db, id).await
+        Self::find_full_by_id(db, id, &DisplaySettings::read()).await
     }
 
     pub async fn find_all(
@@ -770,12 +803,21 @@ impl GamesRepository {
         game_type: GameType,
         sort_option: SortOption,
         sort_order: SortOrder,
-        language: Option<String>,
     ) -> Result<Vec<FullGameData>, DbErr> {
-        let ids = Self::find_ids(db, game_type, sort_option, sort_order, language.clone()).await?;
-        Self::find_full_games_in_order(db, &ids).await
+        let settings = DisplaySettings::read();
+        let ids = Self::find_ids_with_name_preferences(
+            db,
+            game_type,
+            sort_option,
+            sort_order,
+            Some(settings.language.clone()),
+            settings.names(),
+        )
+        .await?;
+        Self::find_full_games_in_order(db, &ids, &settings).await
     }
 
+    #[cfg(test)]
     pub async fn find_ids(
         db: &DatabaseConnection,
         game_type: GameType,
@@ -811,7 +853,11 @@ impl GamesRepository {
 
     // ==================== 查询操作 ====================
 
-    async fn find_full_games_in_order<C>(db: &C, ids: &[i32]) -> Result<Vec<FullGameData>, DbErr>
+    pub(crate) async fn find_full_games_in_order<C>(
+        db: &C,
+        ids: &[i32],
+        settings: &DisplaySettings,
+    ) -> Result<Vec<FullGameData>, DbErr>
     where
         C: ConnectionTrait,
     {
@@ -830,14 +876,17 @@ impl GamesRepository {
             .query_all_raw(Statement::from_string(db.get_database_backend(), sql))
             .await?
         {
-            let game = Self::full_game_from_row(row)?;
+            let game = Self::full_game_from_row(row, settings)?;
             by_id.insert(game.id, game);
         }
 
         Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
     }
 
-    fn full_game_from_row(row: QueryResult) -> Result<FullGameData, DbErr> {
+    fn full_game_from_row(
+        row: QueryResult,
+        settings: &DisplaySettings,
+    ) -> Result<FullGameData, DbErr> {
         let custom_data = row
             .try_get::<Option<String>>("", "custom_data")?
             .map(|data| {
@@ -849,12 +898,20 @@ impl GamesRepository {
         let sources = serde_json::from_str::<Vec<GameSourceData>>(&sources_json)
             .map_err(|error| DbErr::Custom(format!("sources 聚合结果解析失败: {}", error)))?;
 
+        let id_type: String = row.try_get("", "id_type")?;
+        let display = LocalDisplay::resolve_with(
+            &id_type,
+            &sources,
+            custom_data.as_ref(),
+            &settings.priorities,
+        );
         Ok(FullGameData {
+            display,
             custom_cover: row.try_get("", "custom_cover")?,
             cloud_covers: serde_json::from_str(&row.try_get::<String>("", "cloud_covers")?)
                 .map_err(|e| DbErr::Custom(e.to_string()))?,
             id: row.try_get("", "id")?,
-            id_type: row.try_get("", "id_type")?,
+            id_type,
             date: row.try_get("", "date")?,
             localpath: row.try_get("", "localpath")?,
             executable: row.try_get("", "executable")?,
@@ -889,6 +946,25 @@ impl GamesRepository {
 
     pub async fn count(db: &DatabaseConnection) -> Result<u64, DbErr> {
         Games::find().count(db).await
+    }
+
+    pub(crate) async fn existing_ids(
+        db: &DatabaseConnection,
+        ids: &[i32],
+    ) -> Result<HashSet<i32>, DbErr> {
+        let mut found = HashSet::new();
+        // 全量替换分类成员可能涉及整个游戏库，分批查询避免超出 SQL 参数数量限制。
+        for chunk in ids.chunks(900) {
+            let rows = Games::find()
+                .select_only()
+                .column(games::Column::Id)
+                .filter(games::Column::Id.is_in(chunk.iter().copied()))
+                .into_tuple::<i32>()
+                .all(db)
+                .await?;
+            found.extend(rows);
+        }
+        Ok(found)
     }
 
     pub async fn get_source_bindings(
@@ -1074,7 +1150,7 @@ impl GamesRepository {
                 json_extract(s.data, '$.name') AS source_name,
                 json_extract(s.data, '$.name_cn') AS source_name_cn
             FROM games AS g
-            LEFT JOIN game_sources AS s ON s.game_id = g.id
+            LEFT JOIN game_sources AS s ON s.game_id = g.id AND s.data IS NOT NULL
             {where_clause}
             ORDER BY g.id, s.source
             "#
@@ -1094,7 +1170,7 @@ impl GamesRepository {
                         id: game_id,
                         id_type: row.try_get("", "id_type")?,
                         custom_name: row.try_get("", "custom_name")?,
-                        sources: HashMap::new(),
+                        sources: BTreeMap::new(),
                     });
                     entries.last_mut().expect("刚插入的名称排序项应存在")
                 }
@@ -1112,73 +1188,83 @@ impl GamesRepository {
         }
 
         let use_cn = language.as_deref() == Some("zh-CN");
-        let mut priority: Vec<&str> = Vec::new();
-        for source in preferences
-            .source_priority
-            .iter()
-            .map(String::as_str)
-            .chain(Self::MIXED_BASIC_SOURCE_PRIORITY)
-        {
-            if Self::MIXED_BASIC_SOURCE_PRIORITY.contains(&source) && !priority.contains(&source) {
-                priority.push(source);
-            }
-        }
+        let priority = normalized_order(&preferences.source_priority, &DEFAULT_PRIORITIES.title);
         let descending = matches!(sort_order, SortOrder::Desc);
-        entries.sort_by(|left, right| {
-            let left_key =
-                Self::name_sort_key(left, use_cn, &priority, preferences.prefer_original_name);
-            let right_key =
-                Self::name_sort_key(right, use_cn, &priority, preferences.prefer_original_name);
-            match (left_key, right_key) {
-                (None, None) => left.id.cmp(&right.id),
+        // 拼音转换和跨源回退仅在每款游戏上计算一次。
+        let mut entries: Vec<_> = entries
+            .into_iter()
+            .map(|entry| {
+                let key = Self::name_sort_key(
+                    &entry,
+                    use_cn,
+                    &priority,
+                    preferences.prefer_original_name,
+                );
+                (entry.id, key)
+            })
+            .collect();
+        entries.sort_by(
+            |(left, left_key), (right, right_key)| match (left_key, right_key) {
+                (None, None) => left.cmp(right),
                 (None, Some(_)) => Ordering::Greater,
                 (Some(_), None) => Ordering::Less,
                 (Some(left_key), Some(right_key)) => {
-                    let order = left_key.cmp(&right_key);
+                    let order = left_key.cmp(right_key);
                     let order = if descending { order.reverse() } else { order };
-                    order.then_with(|| left.id.cmp(&right.id))
+                    order.then_with(|| left.cmp(right))
                 }
-            }
-        });
+            },
+        );
 
-        Ok(entries.into_iter().map(|entry| entry.id).collect())
+        Ok(entries.into_iter().map(|(id, _)| id).collect())
     }
 
     fn name_sort_key(
         entry: &NameSortEntry,
         use_cn: bool,
-        priority: &[&str],
+        priority: &[String],
         prefer_original_name: bool,
     ) -> Option<String> {
-        if let Some(custom_name) = non_empty(entry.custom_name.as_deref()) {
-            return Some(Self::to_sort_key(custom_name, use_cn));
-        }
-        let source_field = |source: &str, chinese: bool| {
-            entry.sources.get(source).and_then(|(name, name_cn)| {
-                non_empty(if chinese {
+        let (name, name_cn) = source_titles(
+            entry.id_type == "mixed",
+            primary_from_complete_sources(&entry.id_type, entry.sources.keys().map(String::as_str)),
+            priority,
+            |source, chinese| {
+                let (name, name_cn) = entry.sources.get(source)?;
+                if chinese {
                     name_cn.as_deref()
                 } else {
                     name.as_deref()
-                })
-            })
-        };
-        let field = |chinese: bool| {
-            if entry.id_type == "mixed" {
-                priority
-                    .iter()
-                    .find_map(|source| source_field(source, chinese))
-            } else {
-                source_field(&entry.id_type, chinese)
-            }
-        };
-        let name = if prefer_original_name {
-            field(false).or_else(|| field(true))
-        } else if use_cn {
-            field(true).or_else(|| field(false))
-        } else {
-            field(false)
-        };
-        name.map(|name| Self::to_sort_key(name, use_cn))
+                }
+            },
+        );
+        display_name(
+            entry.custom_name.as_deref(),
+            name,
+            name_cn,
+            use_cn,
+            prefer_original_name,
+        )
+        .map(|name| Self::to_sort_key(name, use_cn))
+    }
+
+    pub(crate) async fn ids_by_status(
+        db: &DatabaseConnection,
+        statuses: &[i32],
+    ) -> Result<HashSet<i32>, DbErr> {
+        let mut condition =
+            Condition::any().add(games::Column::Clear.is_in(statuses.iter().copied()));
+        if statuses.contains(&Self::DEFAULT_PLAY_STATUS) {
+            condition = condition.add(games::Column::Clear.is_null());
+        }
+        Games::find()
+            .select_only()
+            .column(games::Column::Id)
+            .filter(condition)
+            .into_tuple::<i32>()
+            .all(db)
+            .await
+            .map(|ids| ids.into_iter().collect())
     }
 
     fn to_sort_key(value: &str, use_cn: bool) -> String {
@@ -1250,15 +1336,12 @@ impl GamesRepository {
     }
 }
 
-fn non_empty(value: Option<&str>) -> Option<&str> {
-    value.map(str::trim).filter(|value| !value.is_empty())
-}
-
 struct NameSortEntry {
     id: i32,
     id_type: String,
     custom_name: Option<String>,
-    sources: HashMap<String, (Option<String>, Option<String>)>,
+    // 与完整聚合的 ORDER BY source 一致，历史类型按首个有效来源回退。
+    sources: BTreeMap<String, (Option<String>, Option<String>)>,
 }
 
 #[cfg(test)]
@@ -1489,7 +1572,7 @@ pub(crate) mod tests {
             .is_err()
         );
         assert_eq!(
-            GamesRepository::find_full_by_id(&db, game.id)
+            GamesRepository::find_by_id(&db, game.id)
                 .await
                 .unwrap()
                 .unwrap()
@@ -1724,6 +1807,59 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn kun_refresh_uses_final_identities_even_with_explicit_date() {
+        let db = setup_database().await;
+        let game = GamesRepository::insert(
+            &db,
+            insert_data(
+                "bgm",
+                None,
+                vec![
+                    source("bgm", "13", json!({"name":"保留"})),
+                    source("vndb", "v4", Value::Null),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        let draft = json!({"id_type":"kun","sources":[
+            {"source":"kun","external_id":"86","data":{"name":"游戏","tags":["原生","译名","关联"]}},
+            {"source":"bgm","external_id":"13","data":null},
+            {"source":"vndb","external_id":"v4","data":null}
+        ],"tag_origins":[{"source":null,"name":"原生"},{"source":"bgm","name":"译名"},{"source":"vndb","name":"关联"}]});
+        let mut patch = crate::metadata::lookup::draft_update(draft).unwrap();
+        patch.date = Some(Some("2024-01-02".into()));
+        let saved = GamesRepository::update(&db, game.id, patch.clone())
+            .await
+            .unwrap();
+        let tags = |game: &FullGameData| {
+            game.sources
+                .iter()
+                .find(|s| s.source == "kun")
+                .unwrap()
+                .data
+                .as_ref()
+                .unwrap()["tags"]
+                .clone()
+        };
+        assert_eq!(saved.date.as_deref(), Some("2024-01-02"));
+        assert_eq!(tags(&saved), json!(["原生", "关联"]));
+        patch.upsert_sources.as_mut().unwrap().push(source(
+            "bgm",
+            "14",
+            json!({"name":"另一版本"}),
+        ));
+        let changed = GamesRepository::update(&db, game.id, patch.clone())
+            .await
+            .unwrap();
+        assert_eq!(tags(&changed), json!(["原生", "译名", "关联"]));
+        patch.upsert_sources.as_mut().unwrap().pop();
+        patch.remove_sources = Some(vec!["bgm".into()]);
+        let removed = GamesRepository::update(&db, game.id, patch).await.unwrap();
+        assert_eq!(tags(&removed), json!(["原生", "译名", "关联"]));
+    }
+
+    #[tokio::test]
     async fn id_only_upserts_preserve_existing_identity_metadata_and_date() {
         let database = setup_database().await;
         let original = json!({"name": "Title", "date": "2024-01-02", "score": 8.2});
@@ -1763,9 +1899,14 @@ pub(crate) mod tests {
     async fn metadata_only_snapshot_can_switch_relink_and_be_removed() {
         let db = setup_database().await;
         let original = json!({"name": "旧快照", "summary": "保留内容", "date": "2016-07-29"});
-        let mut old_kun = source("kun", "923", original.clone());
-        old_kun.external_id = None;
-        let game = GamesRepository::insert(&db, insert_data("mixed", None, vec![old_kun]))
+        let game = GamesRepository::insert(
+            &db,
+            insert_data("mixed", None, vec![source("kun", "923", original.clone())]),
+        )
+        .await
+        .unwrap();
+        // 模拟 NextMoe 迁移留下的旧快照。
+        db.execute_unprepared("UPDATE game_sources SET external_id = NULL WHERE source = 'kun'")
             .await
             .unwrap();
         assert!(
@@ -2107,6 +2248,50 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(local_ids, vec![inserted.id]);
         assert!(online_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn legacy_name_sort_uses_display_source_and_skips_id_only_links() {
+        let db = setup_database().await;
+        let legacy = GamesRepository::insert(
+            &db,
+            insert_data(
+                "legacy",
+                None,
+                vec![
+                    UpsertGameSourceData {
+                        source: "bgm".into(),
+                        external_id: Some("1".into()),
+                        data: None,
+                    },
+                    source("vndb", "v1", json!({"name":"Zulu"})),
+                    source("kun", "2", json!({"name":"Alpha"})),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        let other = GamesRepository::insert(
+            &db,
+            insert_data(
+                "bgm",
+                None,
+                vec![source("bgm", "3", json!({"name":"Beta"}))],
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(legacy.display.name.as_deref(), Some("Alpha"));
+        let ids = GamesRepository::find_ids(
+            &db,
+            GameType::All,
+            SortOption::Namesort,
+            SortOrder::Asc,
+            Some("en-US".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ids, [legacy.id, other.id]);
     }
 
     #[tokio::test]

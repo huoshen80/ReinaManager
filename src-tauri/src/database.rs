@@ -1,7 +1,8 @@
+mod commands;
 pub mod db;
+mod display;
 pub mod dto;
+pub(crate) mod preferences;
 pub mod repository;
 pub mod service;
-
-// 重新导出 service 中的所有内容方便使用
-pub use service::*;
+pub use commands::*;

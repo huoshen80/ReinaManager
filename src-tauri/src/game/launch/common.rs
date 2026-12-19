@@ -1,5 +1,10 @@
+#[cfg(target_os = "linux")]
+use super::linux::launch_game_inner;
+#[cfg(target_os = "windows")]
+use super::windows::launch_game_inner;
 use crate::database::dto::FullGameData;
 use crate::database::repository::games_repository::GamesRepository;
+use crate::game::monitor::{TimeTrackingMode, track_launch};
 #[cfg(target_os = "linux")]
 use crate::game::steam::steam_app_id_from_launch_id;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -8,7 +13,7 @@ use log::warn;
 use sea_orm::DatabaseConnection;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_opener::OpenerExt;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -108,6 +113,22 @@ pub struct ValidatedSteamLaunch {
 pub struct ValidatedLocalLaunch {
     pub game_dir: PathBuf,
     pub executable_path: PathBuf,
+}
+
+#[tauri::command]
+pub async fn launch_game<R: Runtime>(
+    app_handle: AppHandle<R>,
+    db: State<'_, DatabaseConnection>,
+    game_id: u32,
+    args: Option<Vec<String>>,
+    time_tracking_mode: TimeTrackingMode,
+) -> Result<LaunchResult, String> {
+    let launch = launch_game_inner(app_handle.clone(), db, game_id, args, time_tracking_mode);
+    Ok(
+        track_launch(&app_handle, game_id, time_tracking_mode, launch)
+            .await
+            .unwrap_or_else(LaunchResult::failed),
+    )
 }
 
 pub async fn load_game(db: &DatabaseConnection, game_id: u32) -> Result<FullGameData, String> {

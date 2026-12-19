@@ -329,6 +329,24 @@ impl CollectionsRepository {
         collection.insert(db).await
     }
 
+    pub async fn find_by_id(
+        db: &DatabaseConnection,
+        id: i32,
+    ) -> Result<Option<collections::Model>, DbErr> {
+        Collections::find_by_id(id).one(db).await
+    }
+
+    pub(crate) async fn count_categories(
+        db: &DatabaseConnection,
+        ids: &std::collections::HashSet<i32>,
+    ) -> Result<u64, DbErr> {
+        Collections::find()
+            .filter(collections::Column::Id.is_in(ids.iter().copied()))
+            .filter(collections::Column::ParentId.is_not_null())
+            .count(db)
+            .await
+    }
+
     /// 获取根合集（parent_id 为 NULL）
     pub async fn find_root_collections(
         db: &DatabaseConnection,
@@ -665,24 +683,34 @@ impl CollectionsRepository {
         db: &DatabaseConnection,
         group_id: i32,
     ) -> Result<u64, DbErr> {
-        // 获取该分组下的所有分类
-        let categories = Self::find_children(db, group_id).await?;
-        let category_ids: Vec<i32> = categories.iter().map(|c| c.id).collect();
+        Self::group_members(group_id).count(db).await
+    }
 
-        if category_ids.is_empty() {
-            return Ok(0);
-        }
-
-        // 统计这些分类中的游戏总数（去重）
-        let count = GameCollectionLink::find()
-            .filter(game_collection_link::Column::CollectionId.is_in(category_ids))
+    fn group_members(group_id: i32) -> Select<GameCollectionLink> {
+        GameCollectionLink::find()
+            .filter(
+                game_collection_link::Column::CollectionId.in_subquery(
+                    Collections::find()
+                        .select_only()
+                        .column(collections::Column::Id)
+                        .filter(collections::Column::ParentId.eq(group_id))
+                        .into_query(),
+                ),
+            )
             .select_only()
-            .column_as(game_collection_link::Column::GameId, "game_id")
+            .column(game_collection_link::Column::GameId)
             .distinct()
-            .count(db)
-            .await?;
+    }
 
-        Ok(count)
+    pub(crate) async fn group_game_ids(
+        db: &DatabaseConnection,
+        group_id: i32,
+    ) -> Result<std::collections::HashSet<i32>, DbErr> {
+        Self::group_members(group_id)
+            .into_tuple::<i32>()
+            .all(db)
+            .await
+            .map(|ids| ids.into_iter().collect())
     }
 
     /// 获取指定分组的分类列表（带游戏数量）

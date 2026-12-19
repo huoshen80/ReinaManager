@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { gameKeys, useAllGames, useGameIdList } from "@/hooks/queries/useGames";
-import { getDisplayPreferences } from "@/metadata/data/displayPreferences";
+
 import {
 	type CollectionGameFilterSortConfig,
 	useStore,
@@ -88,21 +88,17 @@ function gameMatchesTagFilters(
 export function useGameIndex() {
 	const queryClient = useQueryClient();
 	const allGamesQuery = useAllGames();
-	const preferences = useStore(getDisplayPreferences);
+
 	const index = useMemo(() => {
 		const cachedIndex = queryClient.getQueryData<GameIndex>(gameKeys.index());
-		if (
-			cachedIndex &&
-			cachedIndex.rawList === allGamesQuery.data &&
-			cachedIndex.preferences.key === preferences.key
-		) {
+		if (cachedIndex && cachedIndex.rawList === allGamesQuery.data) {
 			return cachedIndex;
 		}
 
-		const nextIndex = getGameIndex(allGamesQuery.data, preferences);
+		const nextIndex = getGameIndex(allGamesQuery.data);
 		queryClient.setQueryData(gameKeys.index(), nextIndex);
 		return nextIndex;
-	}, [allGamesQuery.data, queryClient, preferences]);
+	}, [allGamesQuery.data, queryClient]);
 
 	return {
 		index,

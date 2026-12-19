@@ -3,6 +3,7 @@
  * @description 封装所有用户设置相关的后端调用
  */
 
+import type { SourcePriorityOverrides } from "@/metadata/data/displayPreferences";
 import type {
 	BgmAuth,
 	HikarinagiAuth,
@@ -12,9 +13,19 @@ import type {
 	OAuthProfileUpdate,
 	OAuthProvider,
 	OAuthSnapshot,
+	SourceType,
 	UpdateSettingsParams,
 } from "@/types";
 import { BaseService } from "./base";
+
+export interface SharedPreferences {
+	mixedEnabledSources: SourceType[];
+	spoilerLevel: number;
+	sourcePriorityOverrides: SourcePriorityOverrides;
+	preferOriginalName: boolean;
+	language: string;
+	proxyUrl: string;
+}
 
 export interface UserSettings {
 	bgm_auth?: BgmAuth | null;
@@ -53,6 +64,12 @@ export interface SavedataBackupRootMigrationResult {
 
 class SettingsService extends BaseService {
 	private developmentMode?: Promise<boolean>;
+
+	getCliRevision() {
+		return this.invoke<{ games: number; collections: number; stats: number }>(
+			"get_cli_revision",
+		);
+	}
 
 	isDevelopment(): Promise<boolean> {
 		// 前端构建模式可能与 Tauri 不同，系统集成功能统一以后端环境为准。
@@ -104,8 +121,16 @@ class SettingsService extends BaseService {
 		);
 	}
 
-	async updateProxyConfig(config: ProxyConfig): Promise<void> {
-		return this.invoke<void>("update_proxy_config", { config });
+	initializeSharedPreferences(legacy: SharedPreferences) {
+		return this.invoke<SharedPreferences>("initialize_shared_preferences", {
+			legacy,
+		});
+	}
+
+	saveSharedPreferences(preferences: SharedPreferences) {
+		return this.invoke<SharedPreferences>("save_shared_preferences", {
+			preferences,
+		});
 	}
 
 	/**

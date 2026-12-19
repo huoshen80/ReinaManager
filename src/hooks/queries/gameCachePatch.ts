@@ -1,6 +1,4 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import { getDisplayPreferences } from "@/metadata/data/displayPreferences";
-import { useStore } from "@/store/appStore";
 import type { FullGameData } from "@/types";
 import type { GameIndex } from "@/utils/game/gameIndex";
 import {
@@ -12,7 +10,7 @@ import {
 } from "@/utils/game/gameIndex";
 
 interface GameCacheKeys {
-	all: QueryKey;
+	library: () => QueryKey;
 	index: () => QueryKey;
 }
 
@@ -21,12 +19,8 @@ function getCurrentIndex(
 	keys: GameCacheKeys,
 	currentGames: FullGameData[],
 ): GameIndex {
-	const preferences = getDisplayPreferences(useStore.getState());
 	const cached = queryClient.getQueryData<GameIndex>(keys.index());
-	return cached?.rawList === currentGames &&
-		cached.preferences.key === preferences.key
-		? cached
-		: getGameIndex(currentGames, preferences);
+	return cached?.rawList === currentGames ? cached : getGameIndex(currentGames);
 }
 
 function commitGameCaches(
@@ -35,9 +29,9 @@ function commitGameCaches(
 	nextGames: FullGameData[],
 	nextIndex: GameIndex,
 ): void {
-	queryClient.setQueryData(keys.all, nextGames);
+	queryClient.setQueryData(keys.library(), nextGames);
 	const storedGames =
-		queryClient.getQueryData<FullGameData[]>(keys.all) ?? nextGames;
+		queryClient.getQueryData<FullGameData[]>(keys.library()) ?? nextGames;
 	const storedIndex = { ...nextIndex, rawList: storedGames };
 	setGameIndexCache(storedGames, storedIndex);
 	queryClient.setQueryData(keys.index(), storedIndex);
@@ -48,7 +42,7 @@ export function patchGameCaches(
 	keys: GameCacheKeys,
 	updatedFullGame: FullGameData,
 ): void {
-	const currentGames = queryClient.getQueryData<FullGameData[]>(keys.all);
+	const currentGames = queryClient.getQueryData<FullGameData[]>(keys.library());
 	if (!currentGames) return;
 
 	const nextGames = currentGames.map((game) =>
@@ -67,7 +61,7 @@ export function patchManyGameCaches(
 	updatedFullGames: FullGameData[],
 ): void {
 	if (updatedFullGames.length === 0) return;
-	const currentGames = queryClient.getQueryData<FullGameData[]>(keys.all);
+	const currentGames = queryClient.getQueryData<FullGameData[]>(keys.library());
 	if (!currentGames) return;
 
 	const updatesById = new Map(
@@ -90,7 +84,7 @@ export function appendGamesToCaches(
 	insertedFullGames: FullGameData[],
 ): boolean {
 	if (insertedFullGames.length === 0) return false;
-	const currentGames = queryClient.getQueryData<FullGameData[]>(keys.all);
+	const currentGames = queryClient.getQueryData<FullGameData[]>(keys.library());
 	if (!currentGames) return false;
 
 	const currentIds = new Set(currentGames.map((game) => game.id));
@@ -113,7 +107,7 @@ export function removeGamesFromCaches(
 	gameIds: number[],
 ): void {
 	if (gameIds.length === 0) return;
-	const currentGames = queryClient.getQueryData<FullGameData[]>(keys.all);
+	const currentGames = queryClient.getQueryData<FullGameData[]>(keys.library());
 	if (!currentGames) return;
 
 	const removedIds = new Set(gameIds);

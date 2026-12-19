@@ -1,0 +1,911 @@
+{
+  "language": "zh-CN",
+  "spoiler_level": 0,
+  "limit": 3,
+  "cases": [
+    {
+      "source": "bgm",
+      "operation": "search",
+      "input": " Fixture ",
+      "responses": [
+        {
+          "data": [
+            {
+              "id": 10,
+              "name": "Fixture",
+              "name_cn": "样本",
+              "tags": [
+                {
+                  "name": "剧情",
+                  "total_count": 2
+                },
+                {
+                  "name": "只出现一次",
+                  "total_count": 1
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "url": "https://api.bgm.tv/v0/search/subjects?limit=3",
+          "method": "POST",
+          "body": {
+            "keyword": "Fixture",
+            "filter": {
+              "type": [
+                4
+              ]
+            }
+          },
+          "authenticated": true
+        }
+      ],
+      "expected": [
+        {
+          "id_type": "bgm",
+          "sources": [
+            {
+              "source": "bgm",
+              "external_id": "10",
+              "data": {
+                "name": "Fixture",
+                "name_cn": "样本",
+                "aliases": [],
+                "tags": [
+                  "剧情"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "bgm",
+      "operation": "get",
+      "input": "10",
+      "responses": [
+        {
+          "id": 10,
+          "name": "Fixture",
+          "name_cn": "样本",
+          "summary": "说明",
+          "date": "2023-06-07",
+          "nsfw": false,
+          "images": {
+            "large": "https://example.invalid/bg.jpg"
+          },
+          "rating": {
+            "rank": 3,
+            "score": 8.5
+          },
+          "tags": [
+            {
+              "name": "剧情",
+              "total_count": 0
+            }
+          ],
+          "infobox": [
+            {
+              "key": "别名",
+              "value": [
+                {
+                  "v": "Alias"
+                },
+                "Alias2"
+              ]
+            },
+            {
+              "key": "开发",
+              "value": "Studio A、Studio B×Studio A"
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "url": "https://api.bgm.tv/v0/subjects/10",
+          "method": "GET",
+          "body": null,
+          "authenticated": true
+        }
+      ],
+      "expected": {
+        "id_type": "bgm",
+        "sources": [
+          {
+            "source": "bgm",
+            "external_id": "10",
+            "data": {
+              "date": "2023-06-07",
+              "image": "https://example.invalid/bg.jpg",
+              "summary": "说明",
+              "name": "Fixture",
+              "name_cn": "样本",
+              "aliases": [
+                "Alias",
+                "Alias2"
+              ],
+              "tags": [
+                "剧情"
+              ],
+              "rank": 3,
+              "score": 8.5,
+              "developer": "Studio A/Studio B",
+              "nsfw": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "source": "vndb",
+      "operation": "search",
+      "input": " Fixture ",
+      "responses": [
+        {
+          "results": [
+            {
+              "id": "v4",
+              "titles": [
+                {
+                  "title": "样本",
+                  "lang": "zh-Hans",
+                  "main": false
+                },
+                {
+                  "title": "Fixture",
+                  "lang": "ja",
+                  "main": true
+                }
+              ],
+              "tags": [
+                {
+                  "name": "剧情",
+                  "spoiler": 0,
+                  "rating": 1
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "url": "https://api.vndb.org/kana/vn",
+          "method": "POST",
+          "body": {
+            "filters": [
+              "search",
+              "=",
+              " Fixture "
+            ],
+            "fields": "id, titles.title, titles.lang, titles.main, aliases, image.url, released, rating, tags.name,tags.rating,tags.spoiler,description,developers.name,length_minutes",
+            "results": 3,
+            "sort": "searchrank"
+          },
+          "authenticated": false
+        }
+      ],
+      "expected": [
+        {
+          "id_type": "vndb",
+          "sources": [
+            {
+              "source": "vndb",
+              "external_id": "v4",
+              "data": {
+                "name": "Fixture",
+                "name_cn": "样本",
+                "all_titles": [
+                  "样本",
+                  "Fixture"
+                ],
+                "aliases": [],
+                "tags": [
+                  "剧情"
+                ],
+                "score": null,
+                "average_hours": null,
+                "nsfw": true
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "vndb",
+      "operation": "get",
+      "input": "v4",
+      "responses": [
+        {
+          "results": [
+            {
+              "id": "v4",
+              "titles": [
+                {
+                  "title": "样本",
+                  "lang": "zh-Hans",
+                  "main": false
+                },
+                {
+                  "title": "Fixture",
+                  "lang": "ja",
+                  "main": true
+                }
+              ],
+              "aliases": [
+                "Alias"
+              ],
+              "image": {
+                "url": "https://example.invalid/vn.jpg"
+              },
+              "rating": 81.25,
+              "description": "说明",
+              "released": "2023-06",
+              "developers": [
+                {
+                  "name": "Studio A"
+                },
+                {
+                  "name": "Studio B"
+                }
+              ],
+              "length_minutes": 98,
+              "tags": [
+                {
+                  "name": "剧透",
+                  "spoiler": 2,
+                  "rating": 5
+                },
+                {
+                  "name": "No Sexual Content",
+                  "spoiler": 0,
+                  "rating": 3
+                },
+                {
+                  "name": "剧情",
+                  "spoiler": 0,
+                  "rating": 1
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "url": "https://api.vndb.org/kana/vn",
+          "method": "POST",
+          "body": {
+            "filters": [
+              "id",
+              "=",
+              "v4"
+            ],
+            "fields": "id, titles.title, titles.lang, titles.main, aliases, image.url, released, rating, tags.name,tags.rating,tags.spoiler,description,developers.name,length_minutes",
+            "results": 25
+          },
+          "authenticated": false
+        }
+      ],
+      "expected": {
+        "id_type": "vndb",
+        "sources": [
+          {
+            "source": "vndb",
+            "external_id": "v4",
+            "data": {
+              "date": "2023-06",
+              "image": "https://example.invalid/vn.jpg",
+              "summary": "说明",
+              "name": "Fixture",
+              "name_cn": "样本",
+              "all_titles": [
+                "样本",
+                "Fixture"
+              ],
+              "aliases": [
+                "Alias"
+              ],
+              "tags": [
+                "No Sexual Content",
+                "剧情"
+              ],
+              "score": 8.13,
+              "developer": "Studio A/Studio B",
+              "average_hours": 1.6,
+              "nsfw": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "source": "hikarinagi",
+      "operation": "search",
+      "input": " Fixture ",
+      "responses": [
+        {
+          "data": {
+            "items": [
+              {
+                "id": 20,
+                "title": " Fixture ",
+                "developer": " Studio A ",
+                "subtitle": "2023-06-07T00:00:00",
+                "type": "galgame",
+                "cover": {
+                  "url": "https://example.invalid/hk.jpg"
+                }
+              },
+              {
+                "id": 21,
+                "title": "Manga",
+                "type": "manga"
+              }
+            ]
+          }
+        }
+      ],
+      "requests": [
+        {
+          "url": "https://api.hikarinagi.org/v3/search?page=1&page_size=3&q=Fixture&types=galgame",
+          "method": "GET",
+          "body": null,
+          "authenticated": true
+        }
+      ],
+      "expected": [
+        {
+          "source": "hikarinagi",
+          "externalId": "20",
+          "data": {
+            "image": "https://example.invalid/hk.jpg",
+            "name": "Fixture",
+            "developer": "Studio A",
+            "date": "2023-06-07"
+          },
+          "display": {
+            "image": "https://example.invalid/hk.jpg",
+            "name": "Fixture",
+            "developer": "Studio A",
+            "date": "2023-06-07"
+          }
+        }
+      ]
+    },
+    {
+      "source": "hikarinagi",
+      "operation": "get",
+      "input": "20",
+      "responses": [
+        {
+          "data": {
+            "id": 20,
+            "origin_title": " Fixture ",
+            "trans_title": " 样本 ",
+            "origin_intro": " 原文 ",
+            "trans_intro": " 译文 ",
+            "aliases": [
+              "Alias"
+            ],
+            "nsfw": false,
+            "external_source": {
+              "bangumi": " 10 ",
+              "vndb": " V4 "
+            },
+            "rating": {
+              "score": 8
+            },
+            "tags": [
+              {
+                "name": "剧情"
+              },
+              {}
+            ],
+            "release_date": "2023-06-07T00:00:00",
+            "developer": " Studio A "
+          }
+        }
+      ],
+      "requests": [
+        {
+          "url": "https://api.hikarinagi.org/v3/galgames/20",
+          "method": "GET",
+          "body": null,
+          "authenticated": true
+        }
+      ],
+      "expected": {
+        "id_type": "hikarinagi",
+        "sources": [
+          {
+            "source": "hikarinagi",
+            "external_id": "20",
+            "data": {
+              "name": "Fixture",
+              "name_cn": "样本",
+              "aliases": [
+                "Alias"
+              ],
+              "summary": "译文",
+              "tags": [
+                "剧情"
+              ],
+              "score": 8,
+              "nsfw": false,
+              "date": "2023-06-07",
+              "developer": "Studio A"
+            }
+          },
+          {
+            "source": "bgm",
+            "external_id": "10",
+            "data": null
+          },
+          {
+            "source": "vndb",
+            "external_id": "v4",
+            "data": null
+          }
+        ]
+      }
+    },
+    {
+      "source": "ymgal",
+      "operation": "search",
+      "input": " Fixture ",
+      "responses": [
+        {
+          "access_token": "fixture-token"
+        },
+        {
+          "code": 0,
+          "success": true,
+          "data": {
+            "result": [
+              {
+                "id": 30,
+                "name": "Fixture",
+                "chineseName": "样本",
+                "releaseDate": "2023-06-07",
+                "mainImg": "https://example.invalid/ym.jpg",
+                "orgName": "Studio A"
+              }
+            ]
+          }
+        }
+      ],
+      "requests": [
+        {
+          "url": "https://www.ymgal.games/oauth/token?client_id=ymgal&grant_type=client_credentials&scope=public",
+          "method": "GET",
+          "body": null,
+          "authenticated": false
+        },
+        {
+          "url": "https://www.ymgal.games/open/archive/search-game?keyword=Fixture&mode=list&pageNum=1&pageSize=3",
+          "method": "GET",
+          "body": null,
+          "authenticated": true
+        }
+      ],
+      "expected": [
+        {
+          "id_type": "ymgal",
+          "sources": [
+            {
+              "source": "ymgal",
+              "external_id": "30",
+              "data": {
+                "date": "2023-06-07",
+                "image": "https://example.invalid/ym.jpg",
+                "name": "Fixture",
+                "name_cn": "样本",
+                "developer": "Studio A"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "ymgal",
+      "operation": "get",
+      "input": "30",
+      "responses": [
+        {
+          "code": 0,
+          "success": true,
+          "data": {
+            "game": {
+              "gid": 30,
+              "name": "Fixture",
+              "chineseName": "样本",
+              "releaseDate": "2023-06-07",
+              "mainImg": "https://example.invalid/ym.jpg",
+              "developerId": 300,
+              "introduction": "说明",
+              "extensionName": [
+                {
+                  "name": "Alias"
+                },
+                {
+                  "name": ""
+                }
+              ],
+              "restricted": true
+            }
+          }
+        },
+        {
+          "code": 0,
+          "success": true,
+          "data": {
+            "org": {
+              "name": "Studio A",
+              "chineseName": "工作室"
+            }
+          }
+        }
+      ],
+      "requests": [
+        {
+          "url": "https://www.ymgal.games/open/archive?gid=30",
+          "method": "GET",
+          "body": null,
+          "authenticated": true
+        },
+        {
+          "url": "https://www.ymgal.games/open/archive?orgId=300",
+          "method": "GET",
+          "body": null,
+          "authenticated": true
+        }
+      ],
+      "expected": {
+        "id_type": "ymgal",
+        "sources": [
+          {
+            "source": "ymgal",
+            "external_id": "30",
+            "data": {
+              "date": "2023-06-07",
+              "image": "https://example.invalid/ym.jpg",
+              "name": "Fixture",
+              "name_cn": "样本",
+              "aliases": [
+                "Alias"
+              ],
+              "summary": "说明",
+              "developer": "工作室",
+              "nsfw": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "source": "kun",
+      "operation": "search",
+      "input": " Fixture ",
+      "responses": [
+        {
+          "items": [
+            {
+              "id": "40",
+              "medium": "galgame",
+              "display_name": "Fixture",
+              "olang": "ja",
+              "localized": {
+                "zh-Hans": {
+                  "value": "样本"
+                }
+              },
+              "content_rating": "r18",
+              "companies": [
+                {
+                  "attribution_role": "developer",
+                  "display_name": "Studio A"
+                }
+              ]
+            },
+            {
+              "id": "41",
+              "medium": "manga",
+              "display_name": "Manga"
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "url": "https://api.nextmoe.dev/v2/catalog/works?fields=medium%2Cdisplay_name%2Clatin%2Clocalized%2Colang%2Ccontent_rating%2Ccontent_limit%2Ccover%2Ctitles%2Ccompanies&include=titles%2Ccompanies&limit=3&nsfw=true&q=Fixture",
+          "method": "GET",
+          "body": null,
+          "authenticated": true
+        }
+      ],
+      "expected": [
+        {
+          "id_type": "kun",
+          "sources": [
+            {
+              "source": "kun",
+              "external_id": "40",
+              "data": {
+                "name": "Fixture",
+                "name_cn": "样本",
+                "developer": "Studio A",
+                "nsfw": true,
+                "all_titles": [
+                  "Fixture",
+                  "样本"
+                ],
+                "aliases": [],
+                "tags": []
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "kun",
+      "operation": "get",
+      "input": "40",
+      "responses": [
+        {
+          "object": "work",
+          "id": "40",
+          "medium": "galgame",
+          "display_name": "Fallback",
+          "olang": "ja",
+          "localized": {
+            "zh-Hans": {
+              "value": "样本"
+            }
+          },
+          "titles": [
+            {
+              "title": "Original",
+              "title_kind": "official",
+              "lang": "ja"
+            },
+            {
+              "title": "Alias",
+              "title_kind": "alias",
+              "lang": "en"
+            }
+          ],
+          "content_rating": "r18",
+          "cover": {
+            "url": "https://example.invalid/kun.jpg"
+          },
+          "intros": [
+            {
+              "lang": "ja",
+              "value": "原文"
+            },
+            {
+              "lang": "zh-Hans",
+              "value": "说明"
+            }
+          ],
+          "companies": [
+            {
+              "attribution_role": "developer",
+              "display_name": "Studio A"
+            },
+            {
+              "attribution_role": "publisher",
+              "display_name": "Studio B"
+            }
+          ],
+          "refs": [],
+          "ratings": [
+            {
+              "source": "nextmoe",
+              "score": 82
+            }
+          ],
+          "tags": []
+        }
+      ],
+      "requests": [
+        {
+          "url": "https://api.nextmoe.dev/v2/catalog/works/40?fields=medium%2Cdisplay_name%2Clatin%2Clocalized%2Colang%2Ccontent_rating%2Ccontent_limit%2Ccover%2Ctitles%2Crefs%2Cintros%2Ccompanies%2Cratings%2Ctags%2Cplaytimes%2Creleases&include=titles%2Crefs%2Cintros%2Ccompanies%2Cratings%2Ctags%2Cplaytimes%2Creleases&nsfw=true&spoiler=none",
+          "method": "GET",
+          "body": null,
+          "authenticated": true
+        }
+      ],
+      "expected": {
+        "id_type": "kun",
+        "sources": [
+          {
+            "source": "kun",
+            "external_id": "40",
+            "data": {
+              "name": "Original",
+              "name_cn": "样本",
+              "image": "https://example.invalid/kun.jpg",
+              "summary": "说明",
+              "developer": "Studio A",
+              "nsfw": true,
+              "all_titles": [
+                "Fallback",
+                "样本",
+                "Original",
+                "Alias"
+              ],
+              "aliases": [
+                "Fallback",
+                "Alias"
+              ],
+              "tags": [],
+              "score": 82
+            }
+          }
+        ]
+      }
+    },
+    {
+      "source": "dlsite",
+      "operation": "search",
+      "input": " Fixture ",
+      "responses": [
+        "<li class='n_worklist_item' data-list_item_product_id='rj123456'><span class='work_name'><a href='/product_id/RJ123456.html'> Fixture </a></span><span class='maker_name'><a> Studio A </a></span><img src='//example.invalid/rj_img_sam.jpg'></li>"
+      ],
+      "requests": [
+        {
+          "url": "https://www.dlsite.com/maniax/fsr/=/language/jp/keyword/Fixture/?locale=zh_CN",
+          "method": "GET",
+          "body": null,
+          "authenticated": false
+        }
+      ],
+      "expected": [
+        {
+          "id_type": "dlsite",
+          "sources": [
+            {
+              "source": "dlsite",
+              "external_id": "RJ123456",
+              "data": {
+                "image": "https://example.invalid/rj_img_sam.jpg",
+                "name": "Fixture",
+                "developer": "Studio A"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "dlsite",
+      "operation": "get",
+      "input": "rj123456",
+      "responses": [
+        {
+          "RJ123456": {
+            "work_name": "API name",
+            "circle": "API studio",
+            "description": "API summary",
+            "genre": [
+              "剧情",
+              "剧情"
+            ],
+            "regist_date": "2023-6-7",
+            "age_category": 3
+          }
+        },
+        "<h1 id='work_name'> Page name </h1><div class='maker_name'><a> Page studio </a></div><div itemprop='description'>Page summary</div><div class='main_genre'><a>冒险</a></div>"
+      ],
+      "requests": [
+        {
+          "url": "https://www.dlsite.com/maniax/product/info/ajax?locale=ja&product_id=RJ123456",
+          "method": "GET",
+          "body": null,
+          "authenticated": false
+        },
+        {
+          "url": "https://www.dlsite.com/maniax/work/=/product_id/RJ123456.html?locale=ja",
+          "method": "GET",
+          "body": null,
+          "authenticated": false
+        }
+      ],
+      "expected": {
+        "id_type": "dlsite",
+        "sources": [
+          {
+            "source": "dlsite",
+            "external_id": "RJ123456",
+            "data": {
+              "name": "Page name",
+              "summary": "Page summary",
+              "tags": [
+                "剧情",
+                "冒险"
+              ],
+              "developer": "Page studio",
+              "nsfw": true,
+              "date": "2023-06-07"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "source": "erogamescape",
+      "operation": "search",
+      "input": " Fixture ",
+      "responses": [
+        "<table id='result'><tr><th>ブランド名</th><th>ゲーム名</th><th>発売日</th></tr><tr><td>Studio A</td><td><a href='/game.php?game=00051'> Fixture </a><span>限定版</span></td><td>2023年6月7日</td></tr></table>"
+      ],
+      "requests": [
+        {
+          "url": "https://erogamescape.org/~ap2/ero/toukei_kaiseki/kensaku.php?category=game&mode=normal&word=Fixture&word_category=name",
+          "method": "GET",
+          "body": null,
+          "authenticated": false
+        }
+      ],
+      "expected": [
+        {
+          "id_type": "erogamescape",
+          "sources": [
+            {
+              "source": "erogamescape",
+              "external_id": "51",
+              "data": {
+                "name": "Fixture 限定版",
+                "developer": "Studio A",
+                "date": "2023-06-07"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "erogamescape",
+      "operation": "get",
+      "input": "00051",
+      "responses": [
+        "<div id='soft-title'><span class='bold'> Fixture </span></div><div id='main_image'><img src='//example.invalid/egs.jpg'></div><table><tr id='brand'><td>Studio A</td></tr><tr id='sellday'><td>2023/06/07</td></tr></table>"
+      ],
+      "requests": [
+        {
+          "url": "https://erogamescape.org/~ap2/ero/toukei_kaiseki/game.php?game=51",
+          "method": "GET",
+          "body": null,
+          "authenticated": false
+        }
+      ],
+      "expected": {
+        "id_type": "erogamescape",
+        "sources": [
+          {
+            "source": "erogamescape",
+            "external_id": "51",
+            "data": {
+              "image": "https://example.invalid/egs.jpg",
+              "name": "Fixture",
+              "developer": "Studio A",
+              "score": null,
+              "tags": [],
+              "date": "2023-06-07"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { snackbar } from "@/providers/snackBar";
 import { applyUiZoom, UI_ZOOM_PRESETS } from "@/services/uiZoom";
-import { type StartupPage, useStore } from "@/store/appStore";
+import { type StartupPage, saveLanguage, useStore } from "@/store/appStore";
 import {
 	SETTINGS_SELECT_CLASS_NAME,
 	SettingsGroup,
@@ -30,7 +30,7 @@ export const LanguageSelect = () => {
 	 */
 	const handleChange = (event: SelectChangeEvent) => {
 		const newLang = event.target.value;
-		i18n.changeLanguage(newLang); // 切换语言
+		saveLanguage(newLang);
 	};
 
 	return (

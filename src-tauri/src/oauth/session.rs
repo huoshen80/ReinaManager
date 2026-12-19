@@ -42,6 +42,20 @@ pub struct Snapshot {
     expired: bool,
 }
 
+impl Snapshot {
+    pub(crate) fn access_token(&self) -> Option<&str> {
+        self.auth.as_ref()?.get("access_token")?.as_str()
+    }
+
+    pub(crate) fn user_id(&self) -> Option<&str> {
+        self.auth.as_ref()?.get("user_id")?.as_str()
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+}
+
 impl Session {
     fn snapshot(&self, auth: Option<Value>) -> Snapshot {
         Snapshot {
@@ -232,7 +246,14 @@ where
     ))
 }
 
-pub(super) async fn get_session(
+pub(crate) async fn ensure_generation(source: OAuthProvider, expected: u64) -> Result<(), String> {
+    if source.state().lock().await.generation != expected {
+        return Err(CHANGED.into());
+    }
+    Ok(())
+}
+
+pub(crate) async fn get_session(
     db: &DatabaseConnection,
     source: OAuthProvider,
     rejected_access_token: Option<String>,
@@ -261,7 +282,7 @@ pub(super) async fn get_session(
     Ok(snapshot)
 }
 
-pub(super) async fn logout_session(
+pub(crate) async fn logout_session(
     db: &DatabaseConnection,
     source: OAuthProvider,
     generation: Option<u64>,

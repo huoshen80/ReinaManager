@@ -14,7 +14,6 @@ import type {
 	BatchOperationResult,
 	FullGameData,
 	InsertGameParams,
-	SourceType,
 	UpdateGameParams,
 } from "@/types";
 import { BaseService } from "./base";
@@ -59,19 +58,16 @@ class GameService extends BaseService {
 
 	/**
 	 * 获取所有游戏数据，支持按类型筛选和排序
-	 * @param language - 语言代码，用于名称排序时决定 name_cn 优先级（如 "zh-CN"）
 	 */
 	async getAllGames(
 		gameType: GameType = "all",
 		sortOption: SortOption = "addtime",
 		sortOrder: SortOrder = "asc",
-		language?: string,
 	): Promise<FullGameData[]> {
 		return this.invoke<FullGameData[]>("find_all_games", {
 			gameType,
 			sortOption,
 			sortOrder,
-			language: language ?? null,
 		});
 	}
 
@@ -85,19 +81,11 @@ class GameService extends BaseService {
 		gameType: GameType = "all",
 		sortOption: SortOption = "addtime",
 		sortOrder: SortOrder = "asc",
-		language?: string,
-		titlePriority?: readonly SourceType[],
-		preferOriginalName?: boolean,
 	): Promise<number[]> {
 		return this.invoke<number[]>("find_game_ids", {
 			gameType,
 			sortOption,
 			sortOrder,
-			language: language ?? null,
-			namePreferences: {
-				source_priority: titlePriority ?? [],
-				prefer_original_name: preferOriginalName ?? false,
-			},
 		});
 	}
 

@@ -1,15 +1,15 @@
-import type { NetworkRequestContext } from "@/metadata/api/http";
 import { GameMetadataSession } from "@/metadata/data/gameMetadataService";
-import type { MetadataRequestContext } from "@/metadata/sourceAdapter";
+import type {
+	MetadataRequestContext,
+	NetworkRequestContext,
+} from "@/metadata/sourceAdapter";
 import { useStore } from "@/store/appStore";
 import { withSourceMetadataAuth } from "./metadataAuth";
 
 export function getNetworkRequestContext(
 	signal?: AbortSignal,
 ): NetworkRequestContext {
-	const proxyUrl = useStore.getState().proxyConfig.url.trim();
 	return {
-		proxyUrl: proxyUrl || undefined,
 		signal,
 	};
 }
@@ -24,11 +24,8 @@ export function getMetadataRequestContext(
 	} = {},
 ): MetadataRequestContext {
 	const state = useStore.getState();
-	const proxyUrl = state.proxyConfig.url.trim();
 	return {
-		proxyUrl: proxyUrl || undefined,
 		signal: options.signal,
-		spoilerLevel: state.spoilerLevel,
 		bgmToken: options.bgmToken,
 		hikarinagiToken: options.hikarinagiToken,
 		nextmoeToken: options.nextmoeToken,

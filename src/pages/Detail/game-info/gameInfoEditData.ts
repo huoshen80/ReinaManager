@@ -1,5 +1,4 @@
-import type { SourceImageOption } from "@/metadata/data/sourceImage";
-import type { GameData } from "@/types";
+import type { GameData, SourceImageOption } from "@/types";
 import { getGameCover } from "@/utils/game";
 
 interface CoverPreviewParams {

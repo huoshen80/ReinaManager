@@ -144,23 +144,7 @@ fn resolve_tool_path(path: Option<&str>, tool_kind: ToolPathKind) -> Result<Stri
 /// # Returns
 ///
 /// 启动结果，区分已监控、已委托和失败三种状态
-#[command]
-pub async fn launch_game<R: Runtime>(
-    app_handle: AppHandle<R>,
-    db: State<'_, DatabaseConnection>,
-    game_id: u32,
-    args: Option<Vec<String>>,
-    time_tracking_mode: TimeTrackingMode,
-) -> Result<LaunchResult, String> {
-    Ok(
-        match launch_game_inner(app_handle, db, game_id, args, time_tracking_mode).await {
-            Ok(result) => result,
-            Err(message) => LaunchResult::failed(message),
-        },
-    )
-}
-
-async fn launch_game_inner<R: Runtime>(
+pub(super) async fn launch_game_inner<R: Runtime>(
     app_handle: AppHandle<R>,
     db: State<'_, DatabaseConnection>,
     game_id: u32,

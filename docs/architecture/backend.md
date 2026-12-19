@@ -11,6 +11,7 @@
 | `install` | 安装协议、持久化任务、下载、校验、解压和导入 |
 | `backup` | 数据库、封面、游戏存档备份与恢复 |
 | `oauth` | 提供方授权、本地回调和凭据交换 |
+| `cli` | 独立客户端的本机请求入口、鉴权、业务分发和写入通知 |
 | `utils` | 文件、HTTP、图片协议、日志、更新和运行环境 |
 
 安装下载引擎位于独立 crate `src-tauri/reina-download`，由 `install/download.rs` 接入。Windows、Linux 的游戏启动与监控分别实现；当前没有 macOS 对应实现。
@@ -18,13 +19,15 @@
 ## 数据库边界
 
 ```text
-Tauri command → database/service.rs → DTO 清洗与校验
+database/commands/ 或 cli/dispatch.rs → database/service/ → DTO 清洗与校验
              → database/repository/ → SeaORM entity / transaction → SQLite
 ```
 
 `database/db.rs` 管理连接与 SQLite 配置。安装、备份等工作流可直接组合仓储、实体、文件系统和 HTTP。
 
-- 游戏聚合写入在同一事务中维护 `games` 与 `game_sources`；来源的外部 ID 和元数据不能同时为空。
+CLI 与 Tauri commands 共用业务实现。Command 负责提取 Tauri 状态和转换参数，CLI 负责通信及协议适配。公共 Service 不依赖 Tauri State 或 CLI 协议，统一处理业务校验、操作锁和文件清理。游戏列表复用排序 ID 和按 ID 读取完整聚合的仓储入口，分组成员由收藏仓储去重。本地通信契约与客户端位于 [`reinacli`](../../src-tauri/reinacli)，应用侧入口位于 [`cli`](../../src-tauri/src/cli.rs)。通信信息随运行环境与数据目录隔离，数据库关闭或替换前停止接收请求并等待当前操作结束。
+
+- 游戏聚合写入在同一事务中维护 `games` 与 `game_sources`。新增或更新来源必须提供非空外部 ID。历史迁移留下的无 ID 快照仍可读取、切换展示、用完整资料重新绑定或整条移除，应用不提供单独解绑操作。
 - 合集、会话统计等跨表不变量由仓储事务维护；安装导入将游戏写入与任务完成提交到同一事务。
 - 更新 DTO 的 `Option<Option<T>>` 区分“不修改”与“显式清空”。
 
@@ -44,7 +47,9 @@ schema 由 `src-tauri/migration` 顺序迁移。已有库在每轮启动迁移�
 
 数据库位于 `<base>/data/reina_manager.db`。数据库备份默认在 `<base>/data/backups`，存档备份默认在 `<base>/backups`；自定义存档备份根就是实际存储目录。
 
-少量启动设置存于插件的 `settings.json`，业务设置存于 SQLite；封面、备份和安装中间文件存于文件系统。
+设备语言、代理、启动设置和前后端共享的元数据偏好存于 Tauri Store 的 `settings.json`，不随游戏库备份恢复。设置读写入口见 `database/service/settings.rs`。封面、备份和安装中间文件存于文件系统。
+
+首次打开 Store 前先检查设置文件。内容无法解析时将原文件保留为同目录的 `settings.json.<UUID>.broken`，读取或保留原文件失败则停止启动。历史共享偏好按字段恢复，优先采用有效的原生值，GUI 可从旧浏览器设置补齐，其余使用默认值。正常编辑时严格校验后保存。
 
 开发版隔离单实例、业务数据和 Tauri 插件存储，忽略便携数据，不自动复制正式版数据；导入备份不会改写其中的游戏、安装和存档路径。开发版不注册自动更新、开机启动插件，前端通过 `settingsService.isDevelopment()` 获取同一环境。
 
@@ -81,6 +86,8 @@ schema 由 `src-tauri/migration` 顺序迁移。已有库在每轮启动迁移�
 数据库迁移保存旧关联，[`utils/legacy_migration.rs`](../../src-tauri/src/utils/legacy_migration.rs) 可重复迁移文件，支持旧封面包延后恢复。新文件及关联完成后删除旧文件，不另存原图；失败保留现场供下次启动重试。更换或移除封面后旧映射失效。
 
 ## 数据库与封面备份
+
+CLI 和 GUI 共用手动备份与还原流程。还原独占数据库访问，CLI 发起时要求无窗口且没有正在监控的游戏或运行中的安装任务，禁止跳过保护备份。数据库关闭后由调用入口负责结束 CLI 服务，避免还原请求等待自身退出。
 
 [`backup/database.rs`](../../src-tauri/src/backup/database.rs) 的手动、定时和退出备份统一生成包含数据库与自定义封面的 7z 数据包。数据包保留封面当时的新旧目录结构，云缓存不备份。普通数据备份检查归档头部。
 

@@ -17,8 +17,7 @@ import {
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getRuntimeSourceAdapter } from "@/metadata";
-import type { SourceSummaryOption } from "@/metadata/data/displayMergeRules";
-import type { SourceType } from "@/types";
+import type { SourceSummaryOption, SourceType } from "@/types";
 
 const CARRIAGE_RETURN_PATTERN = /\r\n?/g;
 

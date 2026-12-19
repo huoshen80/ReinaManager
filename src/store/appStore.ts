@@ -31,14 +31,19 @@ import {
 	normalizeSourcePriorityOverrides,
 	type SourcePriorityOverrides,
 } from "@/metadata/data/displayPreferences";
+import i18n from "@/providers/i18n";
+import { snackbar } from "@/providers/snackBar";
 import { type ProxyConfig, settingsService } from "@/services/invoke";
+import type { SharedPreferences } from "@/services/invoke/settingsService";
 import type { GameType, SortOption, SortOrder } from "@/services/invoke/types";
 import type { CloudCollectionSource, GameScanMode, SourceType } from "@/types";
 import type {
 	CollectionEntitySortField,
 	PlayStatusFilter,
 } from "@/types/collection";
+import { toError } from "@/utils/errors";
 import { normalizeTagFilters } from "@/utils/game/tagFilter";
+import { getSafeLocale } from "@/utils/locale";
 import {
 	APP_STORE_VERSION,
 	migrateAppStorePersistedState,
@@ -257,7 +262,80 @@ export interface AppState {
 	setSystemProxyActive: (active: boolean) => void;
 }
 
-// 创建持久化的全局状态
+function sharedFields(state: AppState) {
+	const {
+		mixedEnabledSources,
+		spoilerLevel,
+		sourcePriorityOverrides,
+		preferOriginalName,
+		proxyConfig,
+	} = state;
+	return {
+		mixedEnabledSources,
+		spoilerLevel,
+		sourcePriorityOverrides,
+		preferOriginalName,
+		proxyConfig,
+	};
+}
+
+let sharedPreferencesReady = false;
+let pending = Promise.resolve();
+
+function currentPreferences(): SharedPreferences {
+	const { proxyConfig, ...fields } = sharedFields(useStore.getState());
+	return {
+		...fields,
+		language: getSafeLocale(i18n.language),
+		proxyUrl: proxyConfig?.url ?? "",
+	};
+}
+
+async function applyPreferences({
+	language,
+	proxyUrl,
+	...saved
+}: SharedPreferences) {
+	if (i18n.language !== language) await i18n.changeLanguage(language);
+	useStore.setState({ ...saved, proxyConfig: { url: proxyUrl } });
+}
+
+async function initializeSharedPreferences() {
+	if (!isTauri() || sharedPreferencesReady) return;
+	const saved = await settingsService.initializeSharedPreferences(
+		currentPreferences(),
+	);
+	// 原生端确认保存后，下一次 Zustand 写入才可移除旧字段。
+	sharedPreferencesReady = true;
+	await applyPreferences(saved);
+	try {
+		window.localStorage.removeItem("i18nextLng");
+	} catch {
+		/* 浏览器禁用存储时无需清理。 */
+	}
+}
+
+// 连续编辑按保存顺序应用，失败时保留最后一次确认的设置。
+function changePreferences(
+	update: (state: AppState) => Partial<SharedPreferences>,
+) {
+	pending = pending
+		.then(async () => {
+			await initializeSharedPreferences();
+			const patch = update(useStore.getState());
+			if (!Object.keys(patch).length) return;
+			const next = { ...currentPreferences(), ...patch };
+			await applyPreferences(
+				isTauri() ? await settingsService.saveSharedPreferences(next) : next,
+			);
+		})
+		.catch((error) => snackbar.error(toError(error).message));
+}
+
+export function saveLanguage(language: string) {
+	changePreferences(() => ({ language }));
+}
+
 export const useStore = create<AppState>()(
 	persist(
 		(set, get) => ({
@@ -349,10 +427,10 @@ export const useStore = create<AppState>()(
 			sourcePriorityOverrides: {},
 			preferOriginalName: false,
 			setDisplayPreferences: (overrides, preferOriginalName) =>
-				set({
+				changePreferences(() => ({
 					sourcePriorityOverrides: normalizeSourcePriorityOverrides(overrides),
 					preferOriginalName,
-				}),
+				})),
 			mixedEnabledSources: [...DEFAULT_MIXED_SOURCE_KEYS],
 			kunAutoExpand: false,
 			setKunAutoExpand: (enabled: boolean) => set({ kunAutoExpand: enabled }),
@@ -361,7 +439,7 @@ export const useStore = create<AppState>()(
 				set({ hikarinagiAutoExpand: enabled }),
 			toggleMixedSource: (source: SourceType) => {
 				if (!MIXED_SOURCE_KEYS.includes(source)) return;
-				set((state) => {
+				changePreferences((state) => {
 					const current = state.mixedEnabledSources;
 					// 兼容历史配置中的废弃源，但不占在线源的数量名额。
 					const deprecatedSources = current.filter(isDeprecatedSource);
@@ -464,7 +542,7 @@ export const useStore = create<AppState>()(
 			// 剧透等级
 			spoilerLevel: 0,
 			setSpoilerLevel: (level: number) => {
-				set({ spoilerLevel: level });
+				changePreferences(() => ({ spoilerLevel: level }));
 			},
 
 			// 计时模式：默认使用活跃时间（真实游戏时间）
@@ -602,8 +680,7 @@ export const useStore = create<AppState>()(
 				url: "",
 			},
 			setProxyConfig: (config: ProxyConfig) => {
-				set({ proxyConfig: config });
-				settingsService.updateProxyConfig(config).catch(console.error);
+				changePreferences(() => ({ proxyUrl: config.url }));
 			},
 			isSystemProxyActive: false,
 			setSystemProxyActive: (active: boolean) =>
@@ -615,12 +692,6 @@ export const useStore = create<AppState>()(
 				await initializeGamePlayTracking().catch((error) => {
 					console.error("初始化游戏时间跟踪失败:", error);
 				});
-
-				// 启动时同步代理设置到后端
-				const { proxyConfig } = get();
-				await settingsService
-					.updateProxyConfig(proxyConfig)
-					.catch(console.error);
 
 				// 注册 Windows 系统代理变动监听并获取初始状态（通过版本号防止异步竞态覆盖）
 				if (isTauri()) {
@@ -677,12 +748,7 @@ export const useStore = create<AppState>()(
 				addMode: state.addMode === "custom" ? "mixed" : state.addMode,
 				scanPreferences: state.scanPreferences,
 				apiSource: state.apiSource,
-				sourcePriorityOverrides: state.sourcePriorityOverrides,
-				preferOriginalName: state.preferOriginalName,
-				mixedEnabledSources: state.mixedEnabledSources,
-				kunAutoExpand: state.kunAutoExpand,
-				hikarinagiAutoExpand: state.hikarinagiAutoExpand,
-				dataSourceUpdateMode: state.dataSourceUpdateMode,
+
 				// nsfw相关
 				nsfwFilter: state.nsfwFilter,
 				nsfwCoverReplace: state.nsfwCoverReplace,
@@ -698,8 +764,7 @@ export const useStore = create<AppState>()(
 				syncVndbCollection: state.syncVndbCollection,
 				syncHikarinagiCollection: state.syncHikarinagiCollection,
 				syncKunCollection: state.syncKunCollection,
-				// 剧透等级
-				spoilerLevel: state.spoilerLevel,
+
 				// 计时模式：playtime 或 elapsed
 				timeTrackingMode: state.timeTrackingMode,
 				// 跳过的更新版本
@@ -707,8 +772,11 @@ export const useStore = create<AppState>()(
 				// 分组分类选择状态
 				currentGroupId: state.currentGroupId,
 				selectedCategory: state.selectedCategory,
-				// 代理设置
-				proxyConfig: { url: state.proxyConfig.url },
+				// 后端确认迁移成功后，旧字段随下一次持久化移除。
+				...(!sharedPreferencesReady ? sharedFields(state) : {}),
+				kunAutoExpand: state.kunAutoExpand,
+				hikarinagiAutoExpand: state.hikarinagiAutoExpand,
+				dataSourceUpdateMode: state.dataSourceUpdateMode,
 			}),
 			merge: (persisted, current) => {
 				const saved = (persisted ?? {}) as Partial<AppState>;
@@ -732,5 +800,10 @@ export const useStore = create<AppState>()(
  * 初始化全局状态，加载游戏与分类数据，并初始化游戏时间跟踪
  */
 export const initializeStores = async (): Promise<void> => {
+	try {
+		await initializeSharedPreferences();
+	} catch (error) {
+		console.error("偏好加载失败，保留旧配置", toError(error).message);
+	}
 	await useStore.getState().initialize();
 };

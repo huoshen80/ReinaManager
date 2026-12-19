@@ -1,4 +1,5 @@
 import type { SourceType } from "@/types";
+import priorities from "./sourcePriorities.json";
 
 export const SOURCE_PRIORITY_FIELDS = [
 	"title",
@@ -15,36 +16,7 @@ export type SourcePriorities = Record<
 	readonly SourceType[]
 >;
 
-export const DEFAULT_SOURCE_PRIORITIES: SourcePriorities = {
-	image: [
-		"hikarinagi",
-		"bgm",
-		"vndb",
-		"erogamescape",
-		"dlsite",
-		"kun",
-		"ymgal",
-	],
-	title: [
-		"bgm",
-		"vndb",
-		"hikarinagi",
-		"dlsite",
-		"erogamescape",
-		"ymgal",
-		"kun",
-	],
-	summary: ["hikarinagi", "ymgal", "bgm", "kun", "vndb", "dlsite"],
-	developer: [
-		"vndb",
-		"erogamescape",
-		"kun",
-		"dlsite",
-		"ymgal",
-		"hikarinagi",
-		"bgm",
-	],
-};
+export const DEFAULT_SOURCE_PRIORITIES = priorities as SourcePriorities;
 
 export interface DisplayPreferences {
 	priorities: SourcePriorities;
@@ -112,16 +84,11 @@ export function getDisplayPreferences(
 	const preferences = {
 		priorities,
 		preferOriginalName: state.preferOriginalName,
-		key: JSON.stringify([priorities, state.preferOriginalName]),
+		key: JSON.stringify(priorities),
 	};
 	cached.set(state.preferOriginalName, preferences);
 	return preferences;
 }
-
-export const DEFAULT_DISPLAY_PREFERENCES = getDisplayPreferences({
-	sourcePriorityOverrides: {},
-	preferOriginalName: false,
-});
 
 /** 名称选择与来源合并分离，搜索预览和游戏库共用语言回退规则。 */
 export function resolveDisplayName(

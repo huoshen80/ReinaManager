@@ -26,6 +26,10 @@ struct RunningTask {
 }
 
 impl TaskRuntimeState {
+    pub(crate) fn is_busy(&self) -> bool {
+        !self.running.lock().is_empty()
+    }
+
     pub(crate) fn start(&self, task_id: i64) -> Result<watch::Receiver<TaskControl>, String> {
         let mut running = self.running.lock();
         if running.contains_key(&task_id) {

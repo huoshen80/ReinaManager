@@ -1,3 +1,4 @@
+import { isTauri } from "@tauri-apps/api/core";
 import i18n from "i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
 import { initReactI18next } from "react-i18next";
@@ -53,7 +54,7 @@ i18n
 		},
 		detection: {
 			order: ["localStorage", "navigator"],
-			caches: ["localStorage"],
+			caches: isTauri() ? [] : ["localStorage"],
 		},
 	});
 

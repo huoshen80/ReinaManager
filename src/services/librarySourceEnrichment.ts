@@ -1,5 +1,4 @@
 import { getDisplayGameData } from "@/metadata/data/dataTransform";
-import { getDisplayPreferences } from "@/metadata/data/displayPreferences";
 import { GameMetadataSession } from "@/metadata/data/gameMetadataService";
 import { getGameIdentityKeys } from "@/metadata/data/metadata";
 import { candidateSourcesToGameSources } from "@/metadata/sourceCandidate";
@@ -8,7 +7,6 @@ import i18n from "@/providers/i18n";
 import { gameService } from "@/services/invoke";
 import { getOAuthSession } from "@/services/oauth/oauthSession";
 import { getMetadataRequestContext } from "@/services/requestContext";
-import { useStore } from "@/store/appStore";
 import type {
 	FullGameData,
 	GameMetadataDraft,
@@ -87,9 +85,7 @@ export function createLibraryEnrichmentItems(
 		return [
 			{
 				game,
-				name: getGameDisplayName(
-					getDisplayGameData(game, getDisplayPreferences(useStore.getState())),
-				),
+				name: getGameDisplayName(getDisplayGameData(game)),
 				origin,
 				originId: id,
 				missingSources: targets.filter((source) =>
@@ -130,6 +126,8 @@ export function buildLibraryEnrichmentUpdate(
 	for (const record of upserts) sources.set(record.source, record);
 	return {
 		upsert_sources: upserts,
+		tag_origins: item.draft?.tag_origins,
+		tag_refs: item.draft?.tag_refs,
 		...(upserts.length &&
 		[...sources.values()].filter((record) => record.data != null).length >= 2
 			? { id_type: "mixed" }
@@ -147,12 +145,7 @@ export function checkLibraryEnrichmentConflicts(
 		items.map((item) => [item.game.id, item.name]),
 	);
 	for (const game of games)
-		names.set(
-			game.id,
-			getGameDisplayName(
-				getDisplayGameData(game, getDisplayPreferences(useStore.getState())),
-			),
-		);
+		names.set(game.id, getGameDisplayName(getDisplayGameData(game)));
 	const owners = new Map<string, Set<number>>();
 	const register = (id: number, payload: FullGameData | GameMetadataDraft) => {
 		for (const key of getGameIdentityKeys(payload)) {
@@ -301,6 +294,8 @@ export async function prepareLibraryEnrichment(
 				// 身份不一致时保留远端 ID 供判冲突；同身份的旧完整资料优先保留。
 				item.draft = session.filterSingleSourceDraft(
 					{
+						// 新取详情携带标签归属，保留旧资料时不能用新归属重写旧标签。
+						...(!hasOriginData ? fetched : {}),
 						sources: [
 							...fetched.sources.map(
 								(record) =>
@@ -373,7 +368,7 @@ export async function prepareLibraryEnrichment(
 					}
 					// Kungal 只补缺失身份；成功尝试过后，重试无需重复查询没有提供的关联。
 					item.draft = session.filterSingleSourceDraft(
-						{ sources },
+						{ ...item.draft, sources },
 						item.origin,
 					);
 					item.associationConflicts = conflicts;

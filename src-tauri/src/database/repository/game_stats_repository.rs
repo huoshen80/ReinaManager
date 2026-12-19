@@ -502,6 +502,7 @@ impl GameStatsRepository {
         GameSessions::find()
             .filter(game_sessions::Column::GameId.eq(game_id))
             .order_by_desc(game_sessions::Column::StartTime)
+            .order_by_desc(game_sessions::Column::SessionId)
             .limit(limit)
             .offset(offset)
             .all(db)
@@ -511,17 +512,21 @@ impl GameStatsRepository {
     /// 获取指定游戏范围内的全局最近会话
     pub async fn get_recent_sessions_for_all(
         db: &DatabaseConnection,
-        game_ids: Vec<i32>,
+        game_ids: Option<Vec<i32>>,
         limit: u64,
         offset: u64,
     ) -> Result<Vec<game_sessions::Model>, DbErr> {
-        if game_ids.is_empty() {
-            return Ok(Vec::new());
+        // None 表示全库，界面显式传入空列表时仍然只查询空范围。
+        let mut query = GameSessions::find();
+        if let Some(ids) = game_ids {
+            if ids.is_empty() {
+                return Ok(Default::default());
+            }
+            query = query.filter(game_sessions::Column::GameId.is_in(ids));
         }
-
-        let sessions = GameSessions::find()
-            .filter(game_sessions::Column::GameId.is_in(game_ids))
+        let sessions = query
             .order_by_desc(game_sessions::Column::StartTime)
+            .order_by_desc(game_sessions::Column::SessionId)
             .limit(limit)
             .offset(offset)
             .all(db)
@@ -671,20 +676,23 @@ impl GameStatsRepository {
     /// 获取指定游戏和日期范围内的会话开始时段分布。
     pub async fn get_statistics_distribution(
         db: &DatabaseConnection,
-        game_ids: Vec<i32>,
+        game_ids: Option<Vec<i32>>,
         start_date: &str,
         end_date: &str,
     ) -> Result<StatisticsDistribution, DbErr> {
-        if game_ids.iter().any(|game_id| *game_id <= 0) {
+        if game_ids.iter().flatten().any(|game_id| *game_id <= 0) {
             return Err(custom_error("游戏 ID 必须大于零"));
         }
         let (start_timestamp, end_timestamp) = date_range_timestamps(&Local, start_date, end_date)?;
-        if game_ids.is_empty() {
-            return Ok(StatisticsDistribution::default());
+        // None 表示全库，界面显式传入空列表时仍然只查询空范围。
+        let mut query = GameSessions::find();
+        if let Some(ids) = game_ids {
+            if ids.is_empty() {
+                return Ok(Default::default());
+            }
+            query = query.filter(game_sessions::Column::GameId.is_in(ids));
         }
-
-        let sessions = GameSessions::find()
-            .filter(game_sessions::Column::GameId.is_in(game_ids))
+        let sessions = query
             .filter(game_sessions::Column::StartTime.gte(start_timestamp))
             .filter(game_sessions::Column::StartTime.lt(end_timestamp))
             .all(db)
@@ -695,7 +703,7 @@ impl GameStatsRepository {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use chrono::{FixedOffset, TimeZone};
     use sea_orm::{Database, Statement};
@@ -730,7 +738,7 @@ mod tests {
         }
     }
 
-    async fn test_database() -> DatabaseConnection {
+    pub(crate) async fn test_database() -> DatabaseConnection {
         let db = Database::connect("sqlite::memory:")
             .await
             .expect("内存数据库应连接成功");
@@ -916,6 +924,29 @@ mod tests {
         assert_eq!(end, timestamp(3, 0));
         assert!(date_range_timestamps(&timezone(), "2026-01-03", "2026-01-02").is_err());
         assert!(date_range_timestamps(&timezone(), "2026/01/01", "2026-01-02").is_err());
+    }
+
+    #[tokio::test]
+    async fn equal_start_times_page_by_descending_session_id() {
+        let db = test_database().await;
+        for _ in 0..2 {
+            GameStatsRepository::record_session_with_statistics(
+                &db,
+                1,
+                timestamp(1, 10),
+                timestamp(1, 11),
+                60,
+            )
+            .await
+            .unwrap();
+        }
+        let first = GameStatsRepository::get_sessions(&db, 1, 1, 0)
+            .await
+            .unwrap();
+        let second = GameStatsRepository::get_recent_sessions_for_all(&db, None, 1, 1)
+            .await
+            .unwrap();
+        assert!(first[0].session_id > second[0].session_id);
     }
 
     #[tokio::test]

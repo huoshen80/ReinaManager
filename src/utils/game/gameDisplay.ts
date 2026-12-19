@@ -71,7 +71,7 @@ export function getVisibleGameCoverKey(
 }
 
 export const getGameNsfwStatus = (game: GameData): boolean => {
-	return game.nsfw ?? isNsfwGame(game.tags || []);
+	return game.nsfw;
 };
 
 export function applyNsfwFilter(
@@ -82,18 +82,4 @@ export function applyNsfwFilter(
 		return data;
 	}
 	return data.filter((game) => !getGameNsfwStatus(game));
-}
-
-// biome-ignore lint/suspicious/noControlCharactersInRegex: 允许 ASCII 范围检查
-const ASCII_ONLY_RE = /^[\x00-\x7F]+$/;
-
-function isNsfwGame(tags: string[]): boolean {
-	if (tags.length === 0) return false;
-
-	if (tags.some((tag) => tag.includes("R18") || tag === "拔作")) {
-		return true;
-	}
-
-	const isAllEnglish = tags.every((tag) => ASCII_ONLY_RE.test(tag));
-	return isAllEnglish && !tags.includes("No Sexual Content");
 }

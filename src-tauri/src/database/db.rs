@@ -85,6 +85,7 @@ pub async fn establish_connection() -> Result<DatabaseConnection, DbErr> {
 
 /// 关闭数据库连接
 pub async fn close_connection(conn: DatabaseConnection) -> Result<(), DbErr> {
+    crate::cli::shutdown().await;
     conn.close().await?;
     Ok(())
 }

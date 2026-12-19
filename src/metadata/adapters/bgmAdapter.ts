@@ -1,34 +1,6 @@
-import type { BgmData, GameMetadataDraft } from "@/types";
-import { fetchBgmById, fetchBgmByName } from "../api/bgm";
-import {
-	DEFAULT_METADATA_SEARCH_LIMIT,
-	type MetadataSourceAdapter,
-} from "../sourceAdapter";
-import {
-	createSourceCandidate,
-	getCandidateSourceData,
-	getCandidateSourceId,
-	normalizeGameCandidateSources,
-	type SourceCandidate,
-	type SourceDisplayFields,
-} from "../sourceCandidate";
-
-// BGM token 不應為必須
-// 但是需要R18等信息時還是需要登錄
-
-function toBgmCandidate(game: GameMetadataDraft): SourceCandidate<BgmData> {
-	const data = getCandidateSourceData<BgmData>(game, "bgm");
-	if (!data) {
-		throw new Error("Missing bgm data in bgm candidate");
-	}
-
-	return createSourceCandidate({
-		source: "bgm",
-		externalId: getCandidateSourceId(game, "bgm"),
-		data,
-		display: bgmAdapter.toDisplayFields(data),
-	});
-}
+import type { BgmData } from "@/types";
+import type { MetadataSourceAdapter } from "../sourceAdapter";
+import type { SourceDisplayFields } from "../sourceCandidate";
 
 export const bgmAdapter: MetadataSourceAdapter<BgmData> = {
 	key: "bgm",
@@ -36,19 +8,6 @@ export const bgmAdapter: MetadataSourceAdapter<BgmData> = {
 	iconUrl: "https://bgm.tv/img/favicon.ico",
 	validateId: (id) => /^\d+$/.test(id),
 	getExternalUrl: (id) => `https://bgm.tv/subject/${id}`,
-	async fetchById(id, ctx) {
-		const game = await fetchBgmById(id, ctx.bgmToken, ctx);
-		return normalizeGameCandidateSources(game, "bgm");
-	},
-	async searchByName(name, ctx) {
-		const games = await fetchBgmByName(
-			name,
-			ctx.bgmToken,
-			ctx.limit ?? DEFAULT_METADATA_SEARCH_LIMIT,
-			ctx,
-		);
-		return games.map(toBgmCandidate);
-	},
 	toDisplayFields: (data): SourceDisplayFields => ({
 		image: data.image,
 		name: data.name,

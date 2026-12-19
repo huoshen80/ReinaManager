@@ -266,6 +266,23 @@ export const useGamePlayStore = create<GamePlayState>((set, get) => ({
 						await invalidateLastPlayedGameLists(queryClient);
 					}
 				},
+				(games) =>
+					set((state) => {
+						const runningGameIds = new Set(state.runningGameIds);
+						const gameRealTimeStates = { ...state.gameRealTimeStates };
+						for (const game of games) {
+							if (runningGameIds.has(game.game_id)) continue;
+							runningGameIds.add(game.game_id);
+							gameRealTimeStates[game.game_id] = {
+								isRunning: true,
+								currentSessionMinutes: Math.floor(game.total_seconds / 60),
+								currentSessionSeconds: game.total_seconds % 60,
+								startTime: game.start_time,
+								timeTrackingMode: game.time_tracking_mode,
+							};
+						}
+						return { runningGameIds, gameRealTimeStates };
+					}),
 			);
 
 			trackingInitialization = initialization;

@@ -11,14 +11,14 @@
 | `hooks/queries/` | 查询、写入及其缓存更新和失效策略 |
 | `hooks/features/` | 组合查询、客户端状态和 service 的业务门面 |
 | `services/invoke/` | 通过 `BaseService` 封装 Tauri command，归一化 IPC 错误 |
-| `services/`、`metadata/` | 文件、运行时、账号等工作流；外部元数据请求、适配和合并 |
+| `services/`、`metadata/` | 文件、运行时、账号等工作流，元数据候选展示、选源与更新策略 |
 | `store/`、`providers/` | 客户端状态与持久化；全局上下文和基础设施 |
 
 本地数据通常沿 `页面 → 业务门面 → Query hook → invoke service → Tauri command` 读写，写入后由 Query 层更新缓存。跨数据源或跨状态的工作流在业务门面和 service 中编排。组件不直接发起 IPC，也不自行维护 Query 缓存。
 
 ## 状态与缓存
 
-后端事实由 Query 管理，界面偏好由 `useStore` 管理，运行中游戏由 `useGamePlayStore` 管理，表单草稿等短期交互留在组件中。不要把数据库实体复制到 Zustand 形成第二事实源。
+后端事实由 Query 管理，界面偏好由 `useStore` 管理，运行中游戏由 `useGamePlayStore` 管理，表单草稿等短期交互留在组件中。共享偏好由后端持久化，Zustand 仅保留运行时值。首次 GUI 启动只补齐后端缺失的偏好，确认保存后才清理旧浏览器字段。纯界面偏好继续由 Zustand persist 管理。
 
 本地 Query 作为长期缓存，由写入路径主动维护；远程数据使用独立时效策略，具体配置见 [`queryClient.ts`](../../src/providers/queryClient.ts)。新增持久化偏好时检查 [`appStore.ts`](../../src/store/appStore.ts) 的持久化选择及 [`appStoreMigrations.ts`](../../src/store/appStoreMigrations.ts)。
 

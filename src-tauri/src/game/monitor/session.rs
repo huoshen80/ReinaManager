@@ -1,17 +1,82 @@
 use crate::database::repository::game_stats_repository::GameStatsRepository;
 use log::{error, info, warn};
+use parking_lot::Mutex;
 use sea_orm::DatabaseConnection;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::{collections::BTreeMap, sync::LazyLock};
 use tauri::{AppHandle, Emitter, Runtime};
 
 const MIN_SESSION_SECONDS: u64 = 60;
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TimeTrackingMode {
     Playtime,
     Elapsed,
+}
+
+#[derive(Clone, Serialize)]
+pub struct RunningGame {
+    game_id: u32,
+    start_time: i64,
+    total_seconds: u64,
+    time_tracking_mode: TimeTrackingMode,
+}
+
+// None 仅占用启动名额，启动成功才向 GUI 和 CLI 公布会话。
+static RUNNING: LazyLock<Mutex<BTreeMap<u32, Option<RunningGame>>>> =
+    LazyLock::new(Default::default);
+
+#[tauri::command]
+pub fn running_games() -> Vec<RunningGame> {
+    RUNNING.lock().values().flatten().cloned().collect()
+}
+
+pub(crate) fn record_activity(game_id: u32, seconds: u64) {
+    if let Some(Some(game)) = RUNNING.lock().get_mut(&game_id) {
+        game.total_seconds = seconds;
+    }
+}
+
+pub(crate) async fn track_launch<R: Runtime>(
+    app: &AppHandle<R>,
+    game_id: u32,
+    mode: TimeTrackingMode,
+    launch: impl Future<Output = Result<crate::game::launch::LaunchResult, String>>,
+) -> Result<crate::game::launch::LaunchResult, String> {
+    use crate::game::launch::LaunchResult;
+    // 两端共享启动占位，避免进程创建与监控注册之间重复拉起。
+    {
+        let mut games = RUNNING.lock();
+        if games.contains_key(&game_id) {
+            return Ok(LaunchResult::failed("该游戏正在启动或运行"));
+        }
+        games.insert(game_id, None);
+    }
+    let result = launch.await;
+    if matches!(result, Ok(LaunchResult::Tracking { .. })) {
+        if let Some(slot) = RUNNING.lock().get_mut(&game_id) {
+            *slot = Some(RunningGame {
+                game_id,
+                start_time: chrono::Utc::now().timestamp(),
+                total_seconds: 0,
+                time_tracking_mode: mode,
+            });
+        }
+        let _ = app.emit("running-games-changed", ());
+    } else {
+        RUNNING.lock().remove(&game_id);
+    }
+    result
+}
+
+pub(crate) fn is_running(game_id: u32) -> bool {
+    matches!(RUNNING.lock().get(&game_id), Some(Some(_)))
+}
+
+pub(crate) fn has_sessions() -> bool {
+    !RUNNING.lock().is_empty()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,6 +200,7 @@ pub(crate) async fn finalize_monitored_session<R: Runtime>(
         }
     }
 
+    RUNNING.lock().remove(&session.game_id);
     if let Err(error) = app_handle.emit(
         "game-session-ended",
         json!({

@@ -9,6 +9,7 @@
 | 了解整体架构、目录或跨层通信 | [`architecture/README.md`](architecture/README.md) |
 | 修改 React 页面、组件、Hook、Query 或 Store | [`architecture/frontend.md`](architecture/frontend.md) |
 | 修改 Tauri command、Rust 模块、数据库或原生能力 | [`architecture/backend.md`](architecture/backend.md) |
+| 使用或构建独立命令行客户端 | [`cli.md`](cli.md) |
 | 修改游戏列表、`GameIndex` 或 Query 缓存 | [`architecture/game-library.md`](architecture/game-library.md) |
 | 修改元数据源、搜索、展示合并、认证或云端同步 | [`architecture/metadata.md`](architecture/metadata.md) |
 | 新增或修改国际化字符串 | [i18n Skill](../.agents/skills/i18n/SKILL.md) |

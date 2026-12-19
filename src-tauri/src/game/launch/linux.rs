@@ -31,23 +31,7 @@ const JOB_WAIT_TIMEOUT_SECS: u64 = 10;
 /// 只要副本还活着子进程就读不到 EOF，会永远卡在 exec 前。
 const GATE_RELEASE_BYTE: u8 = 1;
 
-#[command]
-pub async fn launch_game<R: Runtime>(
-    app_handle: AppHandle<R>,
-    db: State<'_, DatabaseConnection>,
-    game_id: u32,
-    args: Option<Vec<String>>,
-    time_tracking_mode: TimeTrackingMode,
-) -> Result<LaunchResult, String> {
-    Ok(
-        match launch_game_inner(app_handle, db, game_id, args, time_tracking_mode).await {
-            Ok(result) => result,
-            Err(message) => LaunchResult::failed(message),
-        },
-    )
-}
-
-async fn launch_game_inner<R: Runtime>(
+pub(super) async fn launch_game_inner<R: Runtime>(
     app_handle: AppHandle<R>,
     db: State<'_, DatabaseConnection>,
     game_id: u32,

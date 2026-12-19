@@ -13,8 +13,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { SmartImage } from "@/components/SmartImage";
 import { getRuntimeSourceAdapter } from "@/metadata";
-import type { SourceImageOption } from "@/metadata/data/sourceImage";
-import type { GameData, SourceType } from "@/types";
+import type { GameData, SourceImageOption, SourceType } from "@/types";
 import { getGameCover } from "@/utils/game/gameDisplay";
 
 interface SourceCoverDialogProps {
