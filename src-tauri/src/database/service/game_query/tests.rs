@@ -16,12 +16,12 @@ async fn displayed_names_follow_primary_source_while_search_includes_other_sourc
             vec![
                 UpsertGameSourceData {
                     source: "vndb".into(),
-                    external_id: Some("v1".into()),
+                    external_id: Some(Some("v1".into())),
                     data: Some(json!({"name":"Zulu","all_titles":["多语标题"]})),
                 },
                 UpsertGameSourceData {
                     source: "bgm".into(),
-                    external_id: Some("1".into()),
+                    external_id: Some(Some("1".into())),
                     data: Some(json!({"name_cn":"Alpha"})),
                 },
             ],
@@ -92,14 +92,14 @@ async fn filters_combine_before_pagination_and_preserve_source_custom_semantics(
             vec![
                 UpsertGameSourceData {
                     source: "bgm".into(),
-                    external_id: Some("1".into()),
+                    external_id: Some(Some("1".into())),
                     data: Some(
                         json!({"name":"First","tags":["剧情"],"nsfw":true,"summary":"SECRET"}),
                     ),
                 },
                 UpsertGameSourceData {
                     source: "vndb".into(),
-                    external_id: Some("v1".into()),
+                    external_id: Some(Some("v1".into())),
                     data: Some(json!({"name":"First VN","tags":["Suspense"]})),
                 },
             ],

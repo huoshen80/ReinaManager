@@ -40,6 +40,8 @@ The default page has 20 games in ascending ID order. Keep filters and sorting fi
 
 Omit fields to keep them. Use `null` only for deliberate clears of nullable fields such as `savepath`. Unknown keys are rejected. Keep derived fields such as `display`, `cloud_covers` and `custom_cover` out of writes.
 
+Source records accept only `source`, `external_id` and `data`. In `upsert_sources`, omit `external_id` to keep the current binding or set it to `null` to unlink it. Blank IDs are invalid. Unlinking alone keeps the saved snapshot and requires one to exist. An ID alone only fills a missing source. To replace an existing ID, include a full `data` snapshot. This object replaces the previous snapshot and may contain provider-specific fields.
+
 ### Custom overrides
 
 Patch individual keys inside `custom_data`. Set one key to `null` to remove that override, e.g. `{"custom_data":{"name":null}}`. A whole null or empty `custom_data` patch is invalid.

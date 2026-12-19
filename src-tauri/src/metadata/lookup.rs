@@ -125,7 +125,7 @@ pub(crate) fn draft_update(mut value: Value) -> std::result::Result<UpdateGameDa
         id_type: Some(source.clone()),
         upsert_sources: Some(vec![UpsertGameSourceData {
             source,
-            external_id: Some(record.external_id),
+            external_id: Some(Some(record.external_id)),
             data: Some(record.data),
         }]),
         ..update
@@ -217,7 +217,7 @@ mod tests {
             }),
             vec![UpsertGameSourceData {
                 source: "bgm".into(),
-                external_id: Some("8".into()),
+                external_id: Some(Some("8".into())),
                 data: Some(json!({"name":"保留"})),
             }],
         );

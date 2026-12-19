@@ -130,7 +130,12 @@ impl GamesRepository {
         if source.source.is_empty() {
             return Err(DbErr::Custom("source 不能为空".to_string()));
         }
-        if source.external_id.is_none() && source.data.is_none() {
+        if source.external_id().is_some_and(|id| id.trim().is_empty()) {
+            return Err(DbErr::Custom(
+                "external_id 不能为空字符串，解除绑定请使用 null".into(),
+            ));
+        }
+        if source.external_id().is_none() && source.data.is_none() {
             return Err(DbErr::Custom(format!(
                 "{} source 的 external_id 和 data 不能同时为空",
                 source.source
@@ -294,7 +299,13 @@ impl GamesRepository {
                 .iter()
                 .flatten()
                 .any(|s| s.source == "kun" && s.data.as_ref().is_some_and(Value::is_object));
-        if !recalc_date && !clean_tags {
+        // 显式指定日期时也要在同一事务内读取旧绑定，不能只依赖日期重算的查询。
+        let needs_merge = updates
+            .upsert_sources
+            .iter()
+            .flatten()
+            .any(|source| source.external_id().is_none());
+        if !recalc_date && !clean_tags && !needs_merge {
             return Ok(updates);
         }
 
@@ -305,7 +316,7 @@ impl GamesRepository {
             .into_iter()
             .map(|r| UpsertGameSourceData {
                 source: r.source,
-                external_id: r.external_id,
+                external_id: Some(r.external_id),
                 data: r.data,
             })
             .collect::<Vec<_>>();
@@ -317,10 +328,13 @@ impl GamesRepository {
         for source in updates.remove_sources.as_deref().unwrap_or_default() {
             source_data.remove(source);
         }
-        for source in updates.upsert_sources.as_deref().unwrap_or_default() {
-            // 仅关联 ID 的输入不能替换已有源，日期投影必须与实际写入保持一致。
-            if source.data.is_none() && source_data.contains_key(&source.source) {
-                continue;
+        for source in updates.upsert_sources.iter_mut().flatten() {
+            if let Some(previous) = source_data.get(&source.source) {
+                source.merge_existing(previous);
+                // 仅关联 ID 的输入不能替换已有源，日期投影必须与实际写入保持一致。
+                if source.data.is_none() {
+                    continue;
+                }
             }
             source_data.insert(source.source.clone(), source);
         }
@@ -333,7 +347,7 @@ impl GamesRepository {
                 reina_metadata::tags::retained(&updates.tag_origins, &updates.tag_refs, |source| {
                     let record = source_data.get(source)?;
                     record.data.as_ref()?;
-                    record.external_id.as_deref()
+                    record.external_id()
                 });
             if let Some(data) = updates
                 .upsert_sources
@@ -489,7 +503,7 @@ impl GamesRepository {
         game_sources::ActiveModel {
             game_id: Set(game_id),
             source: Set(source.source.clone()),
-            external_id: Set(source.external_id.clone()),
+            external_id: Set(source.external_id.clone().flatten()),
             data: Set(source.data.clone()),
             score: NotSet,
             rank: NotSet,
@@ -527,7 +541,7 @@ impl GamesRepository {
                 .and_then(Value::as_str);
             if previous
                 .as_ref()
-                .is_none_or(|record| record.external_id != source.external_id)
+                .is_none_or(|record| record.external_id.as_deref() != source.external_id())
                 || previous_image != image
                 || (refresh_covers && source.data.is_some())
             {
@@ -704,11 +718,11 @@ impl GamesRepository {
     where
         C: ConnectionTrait,
     {
+        let updates = Self::normalize_source_updates(db, game_id, updates).await?;
         Self::validate_source_changes(
             updates.upsert_sources.as_deref().unwrap_or_default(),
             updates.remove_sources.as_deref().unwrap_or_default(),
         )?;
-        let updates = Self::normalize_source_updates(db, game_id, updates).await?;
         let updates = Self::normalize_update_path_state(db, game_id, updates).await?;
         let updates = Self::normalize_update_launch_state(db, game_id, updates).await?;
 
@@ -1473,7 +1487,7 @@ pub(crate) mod tests {
     fn source(source: &str, id: &str, data: serde_json::Value) -> UpsertGameSourceData {
         UpsertGameSourceData {
             source: source.to_string(),
-            external_id: Some(id.to_string()),
+            external_id: Some(Some(id.to_string())),
             data: Some(data),
         }
     }
