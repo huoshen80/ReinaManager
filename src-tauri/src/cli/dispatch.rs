@@ -444,9 +444,6 @@ fn parse_updates(value: Value) -> Result<(UpdateGameData, Option<Map<String, Val
         .as_object()
         .cloned()
         .ok_or("更新内容必须是 JSON 对象")?;
-    if object.is_empty() {
-        return Err("更新内容不能为空".into());
-    }
     for key in object.keys() {
         if !matches!(
             key.as_str(),
@@ -536,6 +533,9 @@ fn parse_updates(value: Value) -> Result<(UpdateGameData, Option<Map<String, Val
         .transpose()?;
     let updates: UpdateGameData = serde_json::from_value(Value::Object(object))
         .map_err(|e| format!("更新字段格式无效: {e}"))?;
+    if patch.is_none() && !updates.has_changes() {
+        return Err("更新内容不能为空".into());
+    }
     Ok((updates, patch))
 }
 

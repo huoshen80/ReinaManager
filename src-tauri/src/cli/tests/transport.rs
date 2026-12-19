@@ -102,6 +102,14 @@ async fn transport_authenticates_before_writing_and_reports_committed_data() {
     assert!(
         matches!(call(port,"wrong",update()).await, Response::Error {code,..} if code == "unauthorized")
     );
+    let empty = Request::GameUpdate {
+        id: game.id,
+        updates: json!({"upsert_sources":[]}),
+    };
+    assert!(matches!(
+        call(port, "secret", empty).await,
+        Response::Error { .. }
+    ));
     assert_eq!(changes.load(Ordering::SeqCst), 0);
     assert!(
         GamesRepository::find_by_id(&db, game.id)

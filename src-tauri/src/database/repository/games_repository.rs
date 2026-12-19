@@ -283,16 +283,8 @@ impl GamesRepository {
     where
         C: ConnectionTrait,
     {
-        let has_source_changes = updates
-            .upsert_sources
-            .as_ref()
-            .is_some_and(|sources| !sources.is_empty())
-            || updates
-                .remove_sources
-                .as_ref()
-                .is_some_and(|sources| !sources.is_empty());
-        let recalc_date =
-            matches!(updates.date, Some(None)) || updates.date.is_none() && has_source_changes;
+        let recalc_date = matches!(updates.date, Some(None))
+            || updates.date.is_none() && updates.has_source_changes();
         let clean_tags = !updates.tag_origins.is_empty()
             && updates
                 .upsert_sources
@@ -2273,7 +2265,7 @@ pub(crate) mod tests {
                 vec![
                     UpsertGameSourceData {
                         source: "bgm".into(),
-                        external_id: Some("1".into()),
+                        external_id: Some(Some("1".into())),
                         data: None,
                     },
                     source("vndb", "v1", json!({"name":"Zulu"})),
