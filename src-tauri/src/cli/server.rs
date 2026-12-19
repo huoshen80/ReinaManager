@@ -3,8 +3,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Duration;
 
 use reinacli::{
-    Change, Endpoint, Envelope, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, PROTOCOL_VERSION, Request,
-    Response,
+    Change, Endpoint, Envelope, MAX_REQUEST_BYTES, PROTOCOL_VERSION, Request, Response,
 };
 use sea_orm::DatabaseConnection;
 use tauri::async_runtime::JoinHandle;
@@ -158,19 +157,8 @@ async fn read_request(stream: &mut TcpStream) -> Result<Envelope, String> {
 }
 
 async fn write_response(stream: &mut TcpStream, response: Response) -> Result<(), String> {
-    let mut bytes = serde_json::to_vec(&response).map_err(|e| e.to_string())?;
-    if bytes.len() > MAX_RESPONSE_BYTES {
-        bytes = serde_json::to_vec(&Response::error(
-            "response_too_large",
-            "响应超过上限，请缩小查询范围；写操作结果请重新查询确认",
-        ))
-        .map_err(|e| e.to_string())?;
-    }
-    stream
-        .write_u32(bytes.len() as u32)
-        .await
-        .map_err(|e| e.to_string())?;
-    stream.write_all(&bytes).await.map_err(|e| e.to_string())
+    let frame = response.into_frame()?;
+    stream.write_all(&frame).await.map_err(|e| e.to_string())
 }
 
 pub(super) fn restore_response(

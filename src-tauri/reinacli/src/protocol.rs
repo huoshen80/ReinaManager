@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::io::{BufReader, Read};
 use std::path::PathBuf;
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
-pub const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 /// 连接信息仅保存在当前用户的系统数据目录，便携版也不把令牌放在共享安装目录。
 #[derive(Serialize, Deserialize)]
@@ -247,6 +247,88 @@ impl Response {
         Self::Error {
             code: code.into(),
             message: message.into(),
+        }
+    }
+
+    /// 写入已提交后不能因为完整聚合超过请求上限而丢弃结果。帧头仍为大端 u32。
+    pub fn into_frame(self) -> Result<Vec<u8>, String> {
+        let mut frame = vec![0; 4];
+        serde_json::to_writer(&mut frame, &self).map_err(|e| e.to_string())?;
+        let size = u32::try_from(frame.len() - 4).map_err(|_| "响应长度超出协议表示范围")?;
+        frame[..4].copy_from_slice(&size.to_be_bytes());
+        Ok(frame)
+    }
+
+    pub fn read_frame(mut reader: impl Read) -> Result<Self, String> {
+        let mut header = [0; 4];
+        reader
+            .read_exact(&mut header)
+            .map_err(|_| "等待结果失败或超时，操作可能已完成，请查询当前数据，勿直接重试写入")?;
+        let size = u32::from_be_bytes(header);
+        if size == 0 {
+            return Err("响应大小无效；写操作结果请通过查询确认".into());
+        }
+        // 按实际到达的字节解析，不根据对端声明的长度预分配整帧。
+        let mut body = reader.take(u64::from(size));
+        let interrupted = "读取结果中断，请查询当前数据确认操作结果";
+        let response = serde_json::from_reader(BufReader::new(&mut body)).map_err(|error| {
+            if error.is_io() || error.is_eof() {
+                interrupted
+            } else {
+                "主程序返回了无效响应，请确认客户端版本一致"
+            }
+        })?;
+        // 即使已收到合法 JSON，提前断开的连接也不能视为完整响应。
+        if body.limit() != 0 {
+            return Err(interrupted.into());
+        }
+        Ok(response)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn large_import_reply_preserves_games_and_partial_failures() {
+        let summary = "x".repeat(4 * 1024 * 1024);
+        let frame = Response::Ok {
+            data: json!({
+                "total":2, "success":1, "failed":1, "ids":[42],
+                "games":[{"id":42, "sources":[{"source":"vndb","data":{"summary":summary}}],
+                          "display":{"summary":summary}}],
+                "errors":[{"index":1,"message":"导入失败"}]
+            }),
+        }
+        .into_frame()
+        .unwrap();
+        let size = u32::from_be_bytes(frame[..4].try_into().unwrap()) as usize;
+        assert_eq!(size, frame.len() - 4);
+        assert!(size > 8 * 1024 * 1024);
+        let Response::Ok { data } = Response::read_frame(&frame[..]).unwrap() else {
+            panic!("超出请求上限的响应仍须保留写入结果");
+        };
+        assert_eq!(data["ids"], json!([42]));
+        assert_eq!(data["games"][0]["sources"][0]["data"]["summary"], summary);
+        assert_eq!(data["games"][0]["display"]["summary"], summary);
+        assert_eq!(data["failed"], 1);
+        assert_eq!(data["errors"][0], json!({"index":1,"message":"导入失败"}));
+    }
+
+    #[test]
+    fn rejects_incomplete_frames_even_if_json_is_valid() {
+        let mut frame = Response::Ok {
+            data: json!({"id":42}),
+        }
+        .into_frame()
+        .unwrap();
+        assert!(Response::read_frame(&frame[..2]).is_err());
+        assert!(Response::read_frame(&frame[..frame.len() - 1]).is_err());
+        for size in [0, u32::MAX] {
+            frame[..4].copy_from_slice(&size.to_be_bytes());
+            assert!(Response::read_frame(&frame[..]).is_err());
         }
     }
 }
