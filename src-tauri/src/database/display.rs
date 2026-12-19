@@ -319,19 +319,29 @@ fn search_names(sources: &[GameSourceData], custom: Option<&CustomData>) -> Vec<
 }
 
 fn primary_source<'a>(id_type: &'a str, sources: &'a [GameSourceData]) -> Option<&'a str> {
+    primary_from_complete_sources(
+        id_type,
+        sources
+            .iter()
+            .filter(|s| s.data.is_some())
+            .map(|s| s.source.as_str()),
+    )
+}
+
+pub(super) fn primary_from_complete_sources<'a>(
+    id_type: &'a str,
+    mut keys: impl Iterator<Item = &'a str> + Clone,
+) -> Option<&'a str> {
     match id_type {
         "mixed" => DEFAULT_PRIORITIES
             .title
             .iter()
             .map(String::as_str)
-            .find(|key| sources.iter().any(|s| s.source == *key && s.data.is_some())),
+            .find(|key| keys.clone().any(|s| s == *key)),
         "custom" | "Whitecloud" | "Playnite" => None,
         key if DEFAULT_PRIORITIES.title.iter().any(|k| k == key) => Some(key),
         // 兼容历史来源类型，只选第一个有完整数据且当前支持的来源。
-        _ => sources
-            .iter()
-            .find(|s| s.data.is_some() && DEFAULT_PRIORITIES.title.contains(&s.source))
-            .map(|s| s.source.as_str()),
+        _ => keys.find(|key| DEFAULT_PRIORITIES.title.iter().any(|k| k == key)),
     }
 }
 

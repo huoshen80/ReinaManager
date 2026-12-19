@@ -2,7 +2,8 @@
 use crate::database::preferences::DisplaySettings;
 
 use crate::database::display::{
-    DEFAULT_PRIORITIES, LocalDisplay, display_name, normalized_order, source_titles,
+    DEFAULT_PRIORITIES, LocalDisplay, display_name, normalized_order,
+    primary_from_complete_sources, source_titles,
 };
 
 use crate::database::dto::{
@@ -17,7 +18,7 @@ use sea_orm::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 #[cfg(test)]
 use std::path::Path;
 
@@ -1152,7 +1153,7 @@ impl GamesRepository {
                 json_extract(s.data, '$.name') AS source_name,
                 json_extract(s.data, '$.name_cn') AS source_name_cn
             FROM games AS g
-            LEFT JOIN game_sources AS s ON s.game_id = g.id
+            LEFT JOIN game_sources AS s ON s.game_id = g.id AND s.data IS NOT NULL
             {where_clause}
             ORDER BY g.id, s.source
             "#
@@ -1172,7 +1173,7 @@ impl GamesRepository {
                         id: game_id,
                         id_type: row.try_get("", "id_type")?,
                         custom_name: row.try_get("", "custom_name")?,
-                        sources: HashMap::new(),
+                        sources: BTreeMap::new(),
                     });
                     entries.last_mut().expect("刚插入的名称排序项应存在")
                 }
@@ -1229,7 +1230,7 @@ impl GamesRepository {
     ) -> Option<String> {
         let (name, name_cn) = source_titles(
             entry.id_type == "mixed",
-            Some(&entry.id_type),
+            primary_from_complete_sources(&entry.id_type, entry.sources.keys().map(String::as_str)),
             priority,
             |source, chinese| {
                 let (name, name_cn) = entry.sources.get(source)?;
@@ -1342,7 +1343,8 @@ struct NameSortEntry {
     id: i32,
     id_type: String,
     custom_name: Option<String>,
-    sources: HashMap<String, (Option<String>, Option<String>)>,
+    // 与完整聚合的 ORDER BY source 一致，历史类型按首个有效来源回退。
+    sources: BTreeMap<String, (Option<String>, Option<String>)>,
 }
 
 #[cfg(test)]
@@ -2244,6 +2246,50 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(local_ids, vec![inserted.id]);
         assert!(online_ids.is_empty());
+    }
+
+    #[tokio::test]
+    async fn legacy_name_sort_uses_display_source_and_skips_id_only_links() {
+        let db = setup_database().await;
+        let legacy = GamesRepository::insert(
+            &db,
+            insert_data(
+                "legacy",
+                None,
+                vec![
+                    UpsertGameSourceData {
+                        source: "bgm".into(),
+                        external_id: Some("1".into()),
+                        data: None,
+                    },
+                    source("vndb", "v1", json!({"name":"Zulu"})),
+                    source("kun", "2", json!({"name":"Alpha"})),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        let other = GamesRepository::insert(
+            &db,
+            insert_data(
+                "bgm",
+                None,
+                vec![source("bgm", "3", json!({"name":"Beta"}))],
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(legacy.display.name.as_deref(), Some("Alpha"));
+        let ids = GamesRepository::find_ids(
+            &db,
+            GameType::All,
+            SortOption::Namesort,
+            SortOrder::Asc,
+            Some("en-US".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ids, [legacy.id, other.id]);
     }
 
     #[tokio::test]
