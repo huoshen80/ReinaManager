@@ -825,7 +825,7 @@ pub(crate) fn read_json(path: PathBuf) -> Result<serde_json::Value, String> {
         .read_to_end(&mut bytes)
         .map_err(|e| format!("无法读取输入文件: {e}"))?;
     if bytes.len() > MAX_REQUEST_BYTES {
-        return Err("输入超过 8 MiB".into());
+        return Err("输入超过 16 MiB".into());
     }
     serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
         .map_err(|e| format!("输入文件不是有效 JSON: {e}"))

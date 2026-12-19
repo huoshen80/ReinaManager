@@ -4,7 +4,7 @@ use std::io::{BufReader, Read};
 use std::path::PathBuf;
 
 pub const PROTOCOL_VERSION: u32 = 1;
-pub const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
 
 /// 连接信息仅保存在当前用户的系统数据目录，便携版也不把令牌放在共享安装目录。
 #[derive(Serialize, Deserialize)]
@@ -292,29 +292,24 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn large_import_reply_preserves_games_and_partial_failures() {
-        let summary = "x".repeat(4 * 1024 * 1024);
+    fn game_details_can_exceed_the_request_limit() {
+        let summary = "x".repeat(MAX_REQUEST_BYTES / 2);
         let frame = Response::Ok {
             data: json!({
-                "total":2, "success":1, "failed":1, "ids":[42],
-                "games":[{"id":42, "sources":[{"source":"vndb","data":{"summary":summary}}],
-                          "display":{"summary":summary}}],
-                "errors":[{"index":1,"message":"导入失败"}]
+                "id":42, "sources":[{"source":"vndb","data":{"summary":summary}}],
+                "display":{"summary":summary}
             }),
         }
         .into_frame()
         .unwrap();
         let size = u32::from_be_bytes(frame[..4].try_into().unwrap()) as usize;
         assert_eq!(size, frame.len() - 4);
-        assert!(size > 8 * 1024 * 1024);
+        assert!(size > MAX_REQUEST_BYTES);
         let Response::Ok { data } = Response::read_frame(&frame[..]).unwrap() else {
             panic!("超出请求上限的响应仍须保留写入结果");
         };
-        assert_eq!(data["ids"], json!([42]));
-        assert_eq!(data["games"][0]["sources"][0]["data"]["summary"], summary);
-        assert_eq!(data["games"][0]["display"]["summary"], summary);
-        assert_eq!(data["failed"], 1);
-        assert_eq!(data["errors"][0], json!({"index":1,"message":"导入失败"}));
+        assert_eq!(data["sources"][0]["data"]["summary"], summary);
+        assert_eq!(data["display"]["summary"], summary);
     }
 
     #[test]

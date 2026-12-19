@@ -177,7 +177,7 @@ pub fn send_request(request: Request) -> Result<Response, String> {
     })
     .map_err(|e| e.to_string())?;
     if bytes.len() > MAX_REQUEST_BYTES {
-        return Err("请求超过 8 MiB，请缩小修改范围".into());
+        return Err("请求超过 16 MiB，请缩小修改范围".into());
     }
     stream
         .write_all(&(bytes.len() as u32).to_be_bytes())
