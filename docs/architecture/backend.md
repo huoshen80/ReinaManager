@@ -27,7 +27,7 @@ database/commands/ 或 cli/dispatch.rs → database/service/ → DTO 清洗与�
 
 CLI 与 Tauri commands 共用业务实现。Command 负责提取 Tauri 状态和转换参数，CLI 负责通信及协议适配。公共 Service 不依赖 Tauri State 或 CLI 协议，统一处理业务校验、操作锁和文件清理。游戏列表复用排序 ID 和按 ID 读取完整聚合的仓储入口，分组成员由收藏仓储去重。本地通信契约与客户端位于 [`reinacli`](../../src-tauri/reinacli)，应用侧入口位于 [`cli`](../../src-tauri/src/cli.rs)。通信信息随运行环境与数据目录隔离，数据库关闭或替换前停止接收请求并等待当前操作结束。
 
-- 游戏聚合写入在同一事务中维护 `games` 与 `game_sources`；来源的外部 ID 和元数据不能同时为空。
+- 游戏聚合写入在同一事务中维护 `games` 与 `game_sources`。新增或更新来源必须提供非空外部 ID。历史迁移留下的无 ID 快照仍可读取、切换展示、用完整资料重新绑定或整条移除，应用不提供单独解绑操作。
 - 合集、会话统计等跨表不变量由仓储事务维护；安装导入将游戏写入与任务完成提交到同一事务。
 - 更新 DTO 的 `Option<Option<T>>` 区分“不修改”与“显式清空”。
 

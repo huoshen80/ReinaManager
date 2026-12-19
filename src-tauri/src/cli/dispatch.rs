@@ -213,7 +213,15 @@ pub(super) async fn execute_with_app(
                 .cloned()
                 .map(parse_game)
                 .collect::<Result<Vec<_>, _>>()?;
-            encode(service::insert_games_data(db, games).await?)
+            // 完整游戏供 GUI 更新缓存，CLI 只需核对成功 ID 和失败项。
+            let result = service::insert_games_data(db, games).await?;
+            Ok(json!({
+                "total": result.total,
+                "success": result.success,
+                "failed": result.failed,
+                "ids": result.ids,
+                "errors": result.errors,
+            }))
         }
         Request::GamesDelete { ids } => {
             validate_batch_size(&ids, false)?;
@@ -444,9 +452,6 @@ fn parse_updates(value: Value) -> Result<(UpdateGameData, Option<Map<String, Val
         .as_object()
         .cloned()
         .ok_or("更新内容必须是 JSON 对象")?;
-    if object.is_empty() {
-        return Err("更新内容不能为空".into());
-    }
     for key in object.keys() {
         if !matches!(
             key.as_str(),
@@ -536,6 +541,9 @@ fn parse_updates(value: Value) -> Result<(UpdateGameData, Option<Map<String, Val
         .transpose()?;
     let updates: UpdateGameData = serde_json::from_value(Value::Object(object))
         .map_err(|e| format!("更新字段格式无效: {e}"))?;
+    if patch.is_none() && !updates.has_changes() {
+        return Err("更新内容不能为空".into());
+    }
     Ok((updates, patch))
 }
 

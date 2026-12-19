@@ -1,6 +1,5 @@
 use reinacli::{
-    Endpoint, Envelope, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, PROTOCOL_VERSION, Request, Response,
-    endpoint_path,
+    Endpoint, Envelope, MAX_REQUEST_BYTES, PROTOCOL_VERSION, Request, Response, endpoint_path,
 };
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -178,26 +177,13 @@ pub fn send_request(request: Request) -> Result<Response, String> {
     })
     .map_err(|e| e.to_string())?;
     if bytes.len() > MAX_REQUEST_BYTES {
-        return Err("请求超过 8 MiB，请缩小修改范围".into());
+        return Err("请求超过 16 MiB，请缩小修改范围".into());
     }
     stream
         .write_all(&(bytes.len() as u32).to_be_bytes())
         .and_then(|_| stream.write_all(&bytes))
         .map_err(|_| "发送请求失败，操作结果未知，请查询当前数据后再决定是否重试".to_string())?;
-    let mut size = [0; 4];
-    stream.read_exact(&mut size).map_err(|_| {
-        "等待结果失败或超时，操作可能已完成，请查询当前数据，勿直接重试写入".to_string()
-    })?;
-    let size = u32::from_be_bytes(size) as usize;
-    if size == 0 || size > MAX_RESPONSE_BYTES {
-        return Err("响应大小无效；写操作结果请通过查询确认".into());
-    }
-    let mut bytes = vec![0; size];
-    stream
-        .read_exact(&mut bytes)
-        .map_err(|_| "读取结果中断，请查询当前数据确认操作结果".to_string())?;
-    let response: Response =
-        serde_json::from_slice(&bytes).map_err(|_| "主程序返回了无效响应，请确认客户端版本一致")?;
+    let response = Response::read_frame(&mut stream)?;
     if waits_for_exit && matches!(response, Response::Ok { .. }) {
         // 退出响应先于服务端清理连接文件，避免下一条还原命令误连旧实例。
         let path = endpoint_path()?;

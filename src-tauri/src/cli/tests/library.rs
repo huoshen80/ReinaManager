@@ -79,13 +79,67 @@ async fn profile_patch_preserves_unprovided_personal_fields_and_sources() {
 }
 
 #[tokio::test]
+async fn empty_source_lists_do_not_cancel_explicit_profile_changes() {
+    let db = setup_database().await;
+    let game = GamesRepository::insert(
+        &db,
+        insert_data(
+            "custom",
+            Some(CustomData {
+                tags: Some(vec!["待移除".into()]),
+                ..Default::default()
+            }),
+            vec![],
+        ),
+    )
+    .await
+    .unwrap();
+    for (updates, expected) in [
+        (json!({"clear":2, "upsert_sources":[]}), json!(2)),
+        (json!({"clear":null}), json!(null)),
+    ] {
+        let saved = execute(
+            &db,
+            Request::GameUpdate {
+                id: game.id,
+                updates,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved["clear"], expected);
+    }
+    let saved = execute(
+        &db,
+        Request::GameUpdate {
+            id: game.id,
+            updates: json!({"custom_data":{"tags":[]}}),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(saved["custom_data"]["tags"], json!([]));
+}
+
+#[tokio::test]
 async fn rejected_updates_do_not_write_any_fields() {
     let db = setup_database().await;
     let game = GamesRepository::insert(&db, insert_data("custom", None, vec![]))
         .await
         .unwrap();
+    // 避免同一秒内的错误写入与初始时间戳相同。
+    db.execute_unprepared("UPDATE games SET updated_at = 1")
+        .await
+        .unwrap();
     for updates in [
         json!({}),
+        json!({"upsert_sources":[]}),
+        json!({"remove_sources":[]}),
+        json!({"remove_sources":["  "],"upsert_sources":[]}),
+        json!({"refresh_source_covers":true}),
+        json!({"tag_origins":[{"source":null,"name":"原生"}]}),
+        json!({"tag_refs":[{"source":"bgm","external_id":"1","data":null}]}),
+        json!({"id_type":null,"launch_type":null}),
         json!({"custom_data": null}),
         json!({"custom_data": {"name":"不应保存", "user_rating": 11}}),
         json!({"clear": 6, "custom_data": {"name":"不应保存"}}),
@@ -115,6 +169,7 @@ async fn rejected_updates_do_not_write_any_fields() {
             .unwrap();
         assert_eq!(current.custom_data, None);
         assert_eq!(current.clear, game.clear);
+        assert_eq!(current.updated_at, Some(1));
         assert_eq!(current.executable, None);
     }
 }

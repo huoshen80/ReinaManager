@@ -106,8 +106,38 @@ impl InsertGameData {
     }
 }
 
-/// 清洗 UpdateGameData 中的空字符串
 impl UpdateGameData {
+    pub(crate) fn has_source_changes(&self) -> bool {
+        self.upsert_sources
+            .as_ref()
+            .is_some_and(|sources| !sources.is_empty())
+            || self
+                .remove_sources
+                .iter()
+                .flatten()
+                .any(|key| !key.trim().is_empty())
+    }
+
+    /// 判断是否指定了写入操作，不比较数据库旧值。显式清空也算修改，
+    /// 刷新封面和标签清洗参数只能辅助来源写入，单独提供时没有效果。
+    pub(crate) fn has_changes(&self) -> bool {
+        self.custom_cover_path.is_some()
+            || self.id_type.is_some()
+            || self.date.is_some()
+            || self.localpath.is_some()
+            || self.executable.is_some()
+            || self.launch_type.is_some()
+            || self.steam_launch_id.is_some()
+            || self.savepath.is_some()
+            || self.autosave.is_some()
+            || self.maxbackups.is_some()
+            || self.clear.is_some()
+            || self.le_launch.is_some()
+            || self.magpie.is_some()
+            || self.custom_data.is_some()
+            || self.has_source_changes()
+    }
+
     /// 返回清洗后的数据，将空字符串转换为 None
     pub fn cleaned(mut self) -> Self {
         self.date = clean_double_option_string(self.date);
@@ -234,6 +264,7 @@ pub struct GameSourceData {
 
 /// 外部元数据源写入参数。
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct UpsertGameSourceData {
     pub source: String,
     pub external_id: Option<String>,

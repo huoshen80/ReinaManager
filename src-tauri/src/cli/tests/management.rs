@@ -51,6 +51,98 @@ async fn members(db: &DatabaseConnection, id: i32) -> Value {
 }
 
 #[tokio::test]
+async fn source_writes_reject_unknown_keys_before_any_write() {
+    let db = fixture().await;
+    let valid = json!({"id_type":"vndb","sources":[
+        {"source":"vndb","external_id":"v4","data":{"name":"原作品"}}
+    ]});
+    let typo = json!({"source":"vndb","externalId":"v5","data":{"name":"误写"}});
+    let invalid = json!({"id_type":"vndb","sources":[typo]});
+    for request in [
+        Request::GameCreate {
+            game: invalid.clone(),
+        },
+        Request::GamesImport {
+            games: json!([valid, invalid]),
+        },
+    ] {
+        assert!(
+            execute(&db, request)
+                .await
+                .unwrap_err()
+                .contains("externalId")
+        );
+    }
+    assert_eq!(GamesRepository::count(&db).await.unwrap(), 0);
+
+    let created = execute(&db, Request::GameCreate { game: valid })
+        .await
+        .unwrap();
+    let id = created["id"].as_i64().unwrap() as i32;
+    for record in [
+        typo,
+        json!({"source":"vndb","external_id":"  ","data":{"name":"误写"}}),
+    ] {
+        let updates = json!({"clear":3,"upsert_sources":[record]});
+        assert!(
+            execute(&db, Request::GameUpdate { id, updates })
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            execute(&db, Request::GameGet { id }).await.unwrap(),
+            created
+        );
+    }
+}
+
+#[tokio::test]
+async fn import_returns_only_receipts_and_unbound_sources_never_replace_snapshots() {
+    let db = fixture().await;
+    let valid = json!({"source":"vndb","external_id":"v4","data":{"name":"原作品"}});
+    let missing = json!({"source":"vndb","data":{"name":"无绑定"}});
+    let result = execute(
+        &db,
+        Request::GamesImport {
+            games: json!([
+                {"id_type":"vndb","sources":[valid]},
+                {"id_type":"vndb","sources":[missing]}
+            ]),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(result["total"], 2);
+    assert_eq!(result["success"], 1);
+    assert_eq!(result["failed"], 1);
+    assert_eq!(result["errors"][0]["index"], 1);
+    assert!(
+        result["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("external_id")
+    );
+    assert!(result.get("games").is_none());
+    let id = result["ids"][0].as_i64().unwrap() as i32;
+    for record in [
+        missing,
+        json!({"source":"vndb","external_id":null}),
+        json!({"source":"vndb","external_id":null,"data":{"name":"覆盖"}}),
+        json!({"source":"vndb","external_id":"  ","data":{"name":"覆盖"}}),
+    ] {
+        let updates = json!({"clear":3,"upsert_sources":[record]});
+        assert!(
+            execute(&db, Request::GameUpdate { id, updates })
+                .await
+                .is_err()
+        );
+    }
+    let saved = execute(&db, Request::GameGet { id }).await.unwrap();
+    assert_eq!(saved["sources"][0], valid);
+    assert_eq!(saved["clear"], 1);
+}
+
+#[tokio::test]
 async fn source_writes_reject_invalid_display_fields_before_any_write() {
     let db = fixture().await;
     let game = |data| {

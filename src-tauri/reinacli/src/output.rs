@@ -157,12 +157,23 @@ pub fn formatter(request: &Request) -> fn(&Value) -> String {
         Request::GameUpdate { .. } => |data| format!("已更新游戏，ID: {}", text(&data["id"])),
         Request::GameCreate { .. } => |data| format!("已创建游戏，ID: {}", text(&data["id"])),
         Request::GamesImport { .. } => |data| {
-            format!(
-                "新增完成：成功 {}，失败 {}\n{}",
+            let mut lines = vec![format!(
+                "新增完成：共 {}，成功 {}，失败 {}",
+                text(&data["total"]),
                 text(&data["success"]),
                 text(&data["failed"]),
-                details(data)
-            )
+            )];
+            if data["ids"].as_array().is_some_and(|ids| !ids.is_empty()) {
+                lines.push(format!("新增 ID：{}", text(&data["ids"])));
+            }
+            for error in data["errors"].as_array().into_iter().flatten() {
+                lines.push(format!(
+                    "[{}] {}",
+                    text(&error["index"]),
+                    text(&error["message"])
+                ));
+            }
+            lines.join("\n")
         },
         Request::GamesDelete { .. } => {
             |data| format!("已删除 {} 款游戏记录", text(&data["deleted"]))
@@ -396,6 +407,19 @@ mod tests {
         assert!(text.is_ascii());
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), data);
         assert_eq!(json_text(data.to_string(), true), data.to_string());
+    }
+
+    #[test]
+    fn import_summary_keeps_zero_based_failure_indices() {
+        let format = formatter(&Request::GamesImport { games: json!([]) });
+        let summary = format(&json!({
+            "total": 3, "success": 2, "failed": 1, "ids": [12, 13],
+            "errors": [{"index": 0, "message": "缺少 ID"}]
+        }));
+        assert_eq!(
+            summary,
+            "新增完成：共 3，成功 2，失败 1\n新增 ID：12、13\n[0] 缺少 ID"
+        );
     }
 
     #[test]

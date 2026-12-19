@@ -130,9 +130,14 @@ impl GamesRepository {
         if source.source.is_empty() {
             return Err(DbErr::Custom("source 不能为空".to_string()));
         }
-        if source.external_id.is_none() && source.data.is_none() {
+        // 无 ID 的快照仅兼容历史迁移，正常写入不能产生新的解绑记录。
+        if source
+            .external_id
+            .as_deref()
+            .is_none_or(|id| id.trim().is_empty())
+        {
             return Err(DbErr::Custom(format!(
-                "{} source 的 external_id 和 data 不能同时为空",
+                "写入 {} 来源必须提供非空 external_id",
                 source.source
             )));
         }
@@ -278,16 +283,8 @@ impl GamesRepository {
     where
         C: ConnectionTrait,
     {
-        let has_source_changes = updates
-            .upsert_sources
-            .as_ref()
-            .is_some_and(|sources| !sources.is_empty())
-            || updates
-                .remove_sources
-                .as_ref()
-                .is_some_and(|sources| !sources.is_empty());
-        let recalc_date =
-            matches!(updates.date, Some(None)) || updates.date.is_none() && has_source_changes;
+        let recalc_date = matches!(updates.date, Some(None))
+            || updates.date.is_none() && updates.has_source_changes();
         let clean_tags = !updates.tag_origins.is_empty()
             && updates
                 .upsert_sources
@@ -1902,9 +1899,14 @@ pub(crate) mod tests {
     async fn metadata_only_snapshot_can_switch_relink_and_be_removed() {
         let db = setup_database().await;
         let original = json!({"name": "旧快照", "summary": "保留内容", "date": "2016-07-29"});
-        let mut old_kun = source("kun", "923", original.clone());
-        old_kun.external_id = None;
-        let game = GamesRepository::insert(&db, insert_data("mixed", None, vec![old_kun]))
+        let game = GamesRepository::insert(
+            &db,
+            insert_data("mixed", None, vec![source("kun", "923", original.clone())]),
+        )
+        .await
+        .unwrap();
+        // 模拟 NextMoe 迁移留下的旧快照。
+        db.execute_unprepared("UPDATE game_sources SET external_id = NULL WHERE source = 'kun'")
             .await
             .unwrap();
         assert!(

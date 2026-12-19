@@ -32,7 +32,9 @@ Windows 安装版与便携版的 `reinacli.exe` 位于主程序同级。可以�
 
 默认输出适合终端阅读的列表、分层详情或操作摘要。全局参数 `--json` 可放在子命令前后，输出完整 JSON 结果，适合 Agent 和脚本。游戏、分组和分类均使用查询结果中的真实 ID，不使用名称或列表序号作为 ID。游戏列表默认按 ID 升序分页，`--offset` 用于继续读取。以下示例省略路径和 Windows 的 `.exe` 后缀。
 
-游戏列表默认每页 20 条，分页时 `--limit` 最多为 100。使用 `games list --all` 或 `games list --limit 0` 输出全部匹配游戏，可与 `--query`、`--json` 组合；全部输出时不能指定非零 offset，`--all` 不与显式分页参数混用。单次响应仍受通信大小限制，超出时应使用分页。
+游戏列表默认每页 20 条，分页时 `--limit` 最多为 100。使用 `games list --all` 或 `games list --limit 0` 输出全部匹配游戏，可与 `--query`、`--json` 组合；全部输出时不能指定非零 offset，`--all` 不与显式分页参数混用。
+
+16 MiB 限制仅适用于文件输入和封装后的请求。响应可以超过 16 MiB，单帧长度仍由 4 字节无符号整数表示。单条新增和更新返回完整游戏资料，批量导入只返回统计、成功 ID 和逐项错误。大数据量查询建议分页，以降低内存占用。
 
 普通列表用符号展示状态：`✓` 玩过、`▶` 在玩、`○` 搁置、`✗` 弃坑。想玩和未标记不显示符号；JSON 中的原始 `clear` 数值保持不变。
 
@@ -76,7 +78,7 @@ reinacli metadata get --source kun --id 86 --expand --json > expanded.json
 
 `metadata get` 可重复传入 `--pick 来源:ID` 并行查询指定作品，每个来源仅允许一个 ID。单源 `--source` 和 `--id` 查询可加 `--expand`，仅本次尝试补全已启用 Mixed 来源的一跳关联。两种模式均返回 `data.sources` 和 `failed_sources`，将完整响应传给 `metadata compose` 选择要写入的来源。只有 ID 的记录不能当作完整资料写入。标签归属信息仅供组合时清洗，不会入库。
 
-`games update` 可直接读取未加 `--expand` 的单源详情查询输出的 UTF-8 JSON 草稿，`--file -` 从标准输入读取。输入与封装后的请求均受 8 MiB 上限约束。写入时仅更新草稿主来源并切换到该来源展示，忽略仅含 ID 的关联来源，保留其他来源、自定义字段和本地路径。不会再次请求元数据。多源写入仍使用显式的 `upsert_sources` 补丁。
+`games update` 可直接读取未加 `--expand` 的单源详情查询输出的 UTF-8 JSON 草稿，`--file -` 从标准输入读取。输入与封装后的请求均受 16 MiB 上限约束。写入时仅更新草稿主来源并切换到该来源展示，忽略仅含 ID 的关联来源，保留其他来源、自定义字段和本地路径。不会再次请求元数据。多源写入仍使用显式的 `upsert_sources` 补丁。
 
 按名称执行 `search` 或 `metadata search` 时，可以用 `--sources bgm,vndb` 临时选择 2 至 4 个不同来源，不能与 `--source` 同用。单源查询用 `--source`。
 
@@ -133,7 +135,9 @@ reinacli games import --file games.json
 reinacli games delete 123 456
 ```
 
-新增文件为游戏对象，批量新增文件为对象数组；最小自定义游戏可写为 `{"custom_data":{"name":"游戏名"}}`，默认新增为想玩。提供来源快照时使用已有新增 DTO 的 `sources`，来源更新使用更新 DTO 的 `upsert_sources` / `remove_sources`；来源数据必须为对象或空值，共享展示字段检查类型，私有字段继续保留。批量新增保留 service 逐项执行语义，存在失败时返回完整结果和非零退出码，不能盲目重试整个批次。`delete` 删除库内记录、关联资料和封面，不删除游戏安装目录。
+新增文件为游戏对象，批量新增文件为对象数组。最小自定义游戏可写为 `{"custom_data":{"name":"游戏名"}}`，默认新增为想玩。`sources` 和 `upsert_sources` 的每条记录都必须提供非空 `external_id`，不支持仅解除 ID 绑定。使用 `remove_sources` 移除整个来源。来源数据必须为对象或空值，共享展示字段检查类型，私有字段继续保留。`delete` 删除库内记录、关联资料和封面，不删除游戏安装目录。
+
+`games import --json` 仅返回 `total`、`success`、`failed`、成功的 `ids` 和逐项 `errors`。错误下标从 0 开始。部分失败时退出码非零，请按结果核对后只重试失败项。需要完整资料时按 ID 调用 `games get`。
 
 将局部修改保存为 UTF-8 JSON 文件，例如 `changes.json`：
 
