@@ -1594,7 +1594,12 @@ pub(super) async fn cleanup_old_backups(
         .await
         .map_err(|error| format!("获取游戏信息失败: {error}"))?
         .ok_or_else(|| format!("游戏不存在: {game_id}"))?;
-    let max_backups = game.maxbackups.unwrap_or(20).max(1) as usize;
+    // 旧库可能已有非法配置，不能把它解释为只保留最新一份。
+    let max_backups = game.maxbackups.unwrap_or(20);
+    if max_backups < 1 {
+        return Err("最大备份数量无效，已跳过历史备份清理".into());
+    }
+    let max_backups = max_backups as usize;
     let mut records = GamesRepository::get_savedata_records(db, game_id)
         .await
         .map_err(|error| format!("获取备份记录失败: {error}"))?;
@@ -1629,6 +1634,32 @@ mod tests {
             "reina-savedata-migration-{}-{id}",
             std::process::id()
         ))
+    }
+
+    #[tokio::test]
+    async fn invalid_legacy_retention_preserves_previous_backups() {
+        use sea_orm::ConnectionTrait;
+        let db = crate::database::repository::games_repository::tests::setup_database().await;
+        db.execute_unprepared(
+            "INSERT INTO games(id, id_type, maxbackups) VALUES (1, 'custom', 0);
+             INSERT INTO savedata VALUES (1, 1, 'old.7z', 1, 1), (2, 1, 'new.7z', 2, 1);",
+        )
+        .await
+        .unwrap();
+        let dir = test_directory();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("old.7z"), b"old").unwrap();
+        assert!(cleanup_old_backups(&db, &dir, 1, 2).await.is_err());
+        assert_eq!(fs::read(dir.join("old.7z")).unwrap(), b"old");
+        assert_eq!(
+            GamesRepository::get_savedata_records(&db, 1)
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
+        fs::remove_file(dir.join("old.7z")).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 
     #[test]

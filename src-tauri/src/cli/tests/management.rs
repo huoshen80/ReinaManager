@@ -475,6 +475,13 @@ async fn membership_replacement_clears_and_collection_delete_preserves_games() {
 #[tokio::test]
 async fn game_create_defaults_to_custom_and_wish() {
     let db = fixture().await;
+    for key in ["autosave", "maxbackups"] {
+        let game = json!({"custom_data":{"name":"新作品"}, (key):1});
+        let error = execute(&db, Request::GameCreate { game })
+            .await
+            .unwrap_err();
+        assert!(error.contains("games update"));
+    }
     let created = execute(
         &db,
         Request::GameCreate {

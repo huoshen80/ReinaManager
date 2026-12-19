@@ -7,10 +7,14 @@ use sea_orm::DatabaseConnection;
 use sea_orm::TransactionTrait;
 
 fn validate_profile(
+    switches: [Option<i32>; 3],
     status: Option<i32>,
     custom: Option<&crate::entity::custom_data::CustomData>,
     sources: &[crate::database::dto::UpsertGameSourceData],
 ) -> Result<(), String> {
+    if switches.into_iter().flatten().any(|v| !matches!(v, 0 | 1)) {
+        return Err("autosave、le_launch 和 magpie 只能为 0、1 或 null".into());
+    }
     if status.is_some_and(|value| !(1..=5).contains(&value)) {
         return Err("游玩状态必须是 1 至 5 或 null".into());
     }
@@ -48,7 +52,15 @@ fn validate_profile(
 }
 
 fn validate_update(data: &UpdateGameData) -> Result<(), String> {
+    if data.maxbackups.flatten().is_some_and(|count| count < 1) {
+        return Err("最大备份数量不能小于 1".into());
+    }
     validate_profile(
+        [
+            data.autosave.flatten(),
+            data.le_launch.flatten(),
+            data.magpie.flatten(),
+        ],
         data.clear.flatten(),
         data.custom_data.as_ref().and_then(Option::as_ref),
         data.upsert_sources.as_deref().unwrap_or_default(),
@@ -59,7 +71,12 @@ pub(crate) async fn insert_game_data(
     db: &DatabaseConnection,
     game: InsertGameData,
 ) -> Result<FullGameData, String> {
-    validate_profile(game.clear, game.custom_data.as_ref(), &game.sources)?;
+    validate_profile(
+        [game.autosave, game.le_launch, game.magpie],
+        game.clear,
+        game.custom_data.as_ref(),
+        &game.sources,
+    )?;
     GamesRepository::insert(db, game)
         .await
         .map_err(|e| format!("插入游戏数据失败: {}", e))
@@ -70,7 +87,12 @@ pub(crate) async fn insert_games_data(
     games: Vec<InsertGameData>,
 ) -> Result<BatchOperationResult, String> {
     for game in &games {
-        validate_profile(game.clear, game.custom_data.as_ref(), &game.sources)?;
+        validate_profile(
+            [game.autosave, game.le_launch, game.magpie],
+            game.clear,
+            game.custom_data.as_ref(),
+            &game.sources,
+        )?;
     }
     Ok(GamesRepository::insert_batch(db, games).await)
 }

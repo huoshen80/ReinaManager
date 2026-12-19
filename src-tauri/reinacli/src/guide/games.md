@@ -32,7 +32,7 @@ The default page has 20 games in ascending ID order. Keep filters and sorting fi
 | `localpath`, `executable` | Game directory and executable filename. Use absolute directories. |
 | `launch_type`, `steam_launch_id` | `local` (default) or `steam`. Steam requires a positive decimal ID string. To switch back send `{"launch_type":"local","steam_launch_id":null}` with the local path and filename. |
 | `le_launch`, `magpie` | Integer switches (0 off, 1 on). Omit on create for app defaults. |
-| `autosave`, `maxbackups` | Integer save backup switch and retention count. Creation uses database defaults. Set these in a subsequent update and verify. |
+| `autosave`, `maxbackups` | Update only. Use 0 or 1 for automatic backups and a retention count of at least 1. Create and import reject both fields. |
 | `custom_data` | Object of overrides, described below. |
 | `sources` | Create with source records. On update this selects the separate metadata draft format. See `reinacli guide metadata`. |
 | `upsert_sources`, `remove_sources` | Patch only. Array of source records to write or array of source keys to remove explicitly. |

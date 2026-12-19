@@ -398,14 +398,15 @@ fn parse_game(value: Value) -> Result<InsertGameData, String> {
                 | "launch_type"
                 | "steam_launch_id"
                 | "savepath"
-                | "autosave"
-                | "maxbackups"
                 | "clear"
                 | "le_launch"
                 | "magpie"
                 | "custom_data"
                 | "sources"
         ) {
+            if matches!(key.as_str(), "autosave" | "maxbackups") {
+                return Err(format!("{key} 请在新增后使用 games update 设置"));
+            }
             return Err(format!("不支持的新增字段: {key}"));
         }
     }
