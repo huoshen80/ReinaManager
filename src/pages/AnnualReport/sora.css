@@ -5,15 +5,12 @@
 	--box: #e6e1fb;
 	--line: #493f8133;
 	background: #f6f4ff;
-	border-top: 16px solid var(--ink);
 }
 header {
 	text-align: left;
-	border-bottom: 4px double var(--ink);
 	background-size: cover;
 	color: white;
 	--accent: #e0daff;
-	--ink: #ddd3ff;
 }
 header strong {
 	font:
@@ -22,9 +19,7 @@ header strong {
 	color: var(--accent);
 }
 .stamp {
-	border-bottom: 1px solid var(--ink);
-	padding-bottom: 15px;
-	margin-bottom: 16px;
+	margin-bottom: 32px;
 }
 .album h2 {
 	font-weight: 900;
