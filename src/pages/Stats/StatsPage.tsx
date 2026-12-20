@@ -1,12 +1,13 @@
 import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
 import EventAvailableIcon from "@mui/icons-material/EventAvailable";
 import SportsEsportsIcon from "@mui/icons-material/SportsEsports";
 import { Alert, Box, Button, Paper, Skeleton, Typography } from "@mui/material";
 import { LineChart } from "@mui/x-charts/LineChart";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useScrollRestore } from "@/hooks/common/useScrollRestore";
 import { useGameIndex } from "@/hooks/features/games/useGameListFacade";
@@ -35,6 +36,7 @@ import {
 } from "./statsData";
 
 const EMPTY_STATISTICS = new Map<number, GameStatistics>();
+const AnnualReport = lazy(() => import("../AnnualReport/AnnualReport"));
 const STAT_SKELETON_KEYS = [
 	"playtime",
 	"games",
@@ -65,6 +67,7 @@ function StatisticsSkeleton() {
 }
 
 export function Stats() {
+	const [showReport, setShowReport] = useState(false);
 	const { t } = useTranslation();
 	const [range, setRange] = useState<StatisticsRange>("30D");
 	const [customDates, setCustomDates] = useState({
@@ -193,6 +196,25 @@ export function Stats() {
 		<Box className="box-border min-h-[calc(100dvh-64px)] bg-[var(--mui-palette-background-default)] p-4 min-[1000px]:p-5">
 			<Box className="w-full">
 				<Box className="mb-3">
+					<Button
+						className="float-right"
+						variant="outlined"
+						startIcon={<AutoAwesomeIcon />}
+						disabled={isLoading || !!error}
+						onClick={() => setShowReport(true)}
+					>
+						{t("pages.AnnualReport.title", "年度回顾")}
+					</Button>
+					{showReport && (
+						<Suspense fallback={null}>
+							<AnnualReport
+								games={visibleGames}
+								statistics={statisticsQuery.data ?? EMPTY_STATISTICS}
+								replaceCover={nsfwCoverReplace}
+								onClose={() => setShowReport(false)}
+							/>
+						</Suspense>
+					)}
 					<Typography variant="h4" component="h1" fontWeight={700}>
 						{t("app.NAVIGATION.stats", "统计")}
 					</Typography>

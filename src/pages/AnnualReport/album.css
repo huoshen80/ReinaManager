@@ -1,0 +1,247 @@
+.album,
+.album * {
+	box-sizing: border-box;
+}
+.album {
+	width: 720px;
+	color: var(--ink);
+	font:
+		17px / 1.55 "Segoe UI",
+		"Microsoft YaHei",
+		sans-serif;
+	overflow-wrap: anywhere;
+	text-align: left;
+	letter-spacing: normal;
+}
+.album header,
+.album footer {
+	padding: 52px 44px;
+}
+.album section {
+	margin: 38px 44px;
+}
+.album .stamp {
+	font:
+		700 20px / 2 "Segoe UI",
+		sans-serif;
+}
+.album h1,
+.album h2,
+.album blockquote {
+	font:
+		600 44px / 1.35 Georgia,
+		"Songti SC",
+		serif;
+	margin: 14px 0;
+}
+.album h2 {
+	font-size: 32px;
+	color: var(--accent);
+}
+.total {
+	color: var(--muted);
+	margin-bottom: 20px;
+}
+.total strong {
+	display: block;
+	color: var(--accent);
+	font:
+		600 48px / 1.25 Georgia,
+		serif;
+}
+.album .summary {
+	margin-top: 25px;
+}
+.album p,
+.album small {
+	color: var(--muted);
+	font-size: 16px;
+}
+.album header p {
+	color: inherit;
+}
+.album .signed {
+	font-style: italic;
+	font-size: 22px;
+}
+.album img {
+	display: block;
+	object-fit: cover;
+}
+.facts {
+	display: flex;
+	justify-content: space-between;
+	gap: 14px;
+}
+.facts div {
+	flex: 1;
+	min-width: 0;
+}
+.facts b,
+.brands b,
+.game b,
+.month b,
+.records b {
+	display: block;
+}
+.facts b {
+	font-size: 22px;
+}
+.facts span,
+.brands span {
+	color: var(--muted);
+	font-size: 15px;
+}
+.game {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+}
+.game img {
+	width: 72px;
+	height: 102px;
+}
+.game div {
+	flex: 1;
+	min-width: 0;
+}
+.game em {
+	color: var(--accent);
+}
+.game i,
+.month i {
+	display: block;
+	height: 4px;
+	background: var(--accent);
+	margin-top: 10px;
+}
+.month {
+	min-width: 0;
+	font-size: 15px;
+}
+.calendar {
+	display: grid;
+	grid-template-columns: 26px repeat(31, 1fr);
+	gap: 3px;
+}
+.calendar i:not(:empty) {
+	grid-column: 1;
+	background: none;
+	font: 14px / 18px monospace;
+}
+.calendar i {
+	height: 18px;
+	background: var(--ink);
+	border-radius: 3px;
+}
+.records {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 20px;
+}
+.records div {
+	border-top: 1px solid var(--line);
+	padding: 12px 0;
+}
+.records b {
+	color: var(--accent);
+	margin-bottom: 4px;
+}
+.records strong {
+	display: block;
+	font:
+		600 24px / 1.5 Georgia,
+		serif;
+}
+.records span {
+	color: var(--muted);
+}
+.records div:only-child {
+	grid-column: 1 / -1;
+}
+.brands div {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 44% 9em;
+	align-items: center;
+	gap: 1em;
+	padding: 0.65em 0;
+}
+.brands span {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+.brands em,
+.brands i {
+	display: block;
+	height: 6px;
+	border-radius: 4px;
+	background: var(--line);
+}
+.brands i {
+	background: var(--accent);
+}
+.album blockquote {
+	font-size: 26px;
+	white-space: pre-wrap;
+	margin-bottom: 36px;
+}
+
+.album .guide {
+	width: 238px;
+	float: right;
+	margin: 24px 0 8px 16px;
+}
+.album header h1 {
+	font-size: 28px;
+	text-wrap: balance;
+}
+.album header {
+	display: flow-root;
+}
+.album .farewell {
+	width: 225px;
+	margin: 0 auto 24px;
+}
+
+.album section:has(.chapter-art) {
+	display: flow-root;
+}
+.album .chapter-art {
+	float: right;
+	width: 106px;
+	height: 108px;
+	object-fit: contain;
+	margin: -6px 4px 12px;
+}
+.album section:has(.chapter-art) [data-list] {
+	clear: both;
+}
+
+.album .stamp img {
+	display: inline-block;
+	vertical-align: middle;
+	width: 40px;
+	height: 40px;
+	margin-right: 8px;
+}
+
+.album.overview footer {
+	padding-block: 20px;
+}
+.album.overview .game {
+	padding: 8px 12px;
+	gap: 14px;
+}
+.album.overview .game img {
+	width: 72px;
+	height: 96px;
+	transform: none;
+	border: none;
+}
+.album.overview .game b {
+	font-size: 20px;
+}
+.album.overview .ranking {
+	display: grid;
+	grid-template-columns: 1fr;
+}

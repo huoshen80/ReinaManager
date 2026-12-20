@@ -1,0 +1,99 @@
+.album {
+	--ink: #302952;
+	--accent: #71519a;
+	--muted: #5d577f;
+	--box: #e6e1fb;
+	--line: #493f8133;
+	background: #f6f4ff;
+	border-top: 16px solid var(--ink);
+}
+header {
+	text-align: left;
+	border-bottom: 4px double var(--ink);
+	background-size: cover;
+	color: white;
+	--accent: #e0daff;
+	--ink: #ddd3ff;
+}
+header strong {
+	font:
+		900 86px / 1 Georgia,
+		serif;
+	color: var(--accent);
+}
+.stamp {
+	border-bottom: 1px solid var(--ink);
+	padding-bottom: 15px;
+	margin-bottom: 16px;
+}
+.album h2 {
+	font-weight: 900;
+	border-top: 2px solid var(--ink);
+	padding-top: 16px;
+}
+.summary h2 {
+	border: none;
+	padding: 0;
+}
+.month {
+	display: grid;
+	grid-template-columns: 42px 1fr 146px;
+	align-items: center;
+	padding: 10px 0;
+	gap: 8px;
+	border-bottom: 1px solid var(--line);
+}
+.month:has(img) {
+	grid-template-columns: 42px 50px 1fr 146px;
+}
+.month small {
+	grid-area: 1 / 1;
+	font:
+		italic 28px Georgia,
+		serif;
+	color: var(--accent);
+}
+.month img {
+	width: 44px;
+	height: 54px;
+	grid-column: 2;
+}
+.month span {
+	text-align: right;
+}
+.month i {
+	grid-column: 1 / -1;
+	margin: 0;
+}
+.game {
+	border-bottom: 1px solid var(--line);
+	padding: 14px 0;
+}
+.game img {
+	width: 96px;
+	height: 125px;
+}
+.game small {
+	font:
+		italic 28px Georgia,
+		serif;
+	color: var(--accent);
+}
+.game b {
+	font-size: 22px;
+}
+aside {
+	display: grid;
+	gap: 10px;
+}
+aside p {
+	background: var(--box);
+	border-left: 3px solid var(--accent);
+	padding: 14px 18px;
+	margin: 0;
+	color: var(--ink);
+}
+footer {
+	border-top: 3px solid var(--ink);
+	text-align: right;
+}

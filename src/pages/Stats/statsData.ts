@@ -63,7 +63,7 @@ function getPresetRangeStart(
 	return start;
 }
 
-function parseLocalDate(dateKey: string): Date | null {
+export function parseLocalDate(dateKey: string): Date | null {
 	if (!DATE_PATTERN.test(dateKey)) return null;
 	const date = new Date(`${dateKey}T00:00:00`);
 	return Number.isNaN(date.getTime()) || formatLocalDate(date) !== dateKey

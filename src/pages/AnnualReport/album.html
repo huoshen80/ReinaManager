@@ -1,0 +1,52 @@
+<header data-pose="intro">
+  <img class="guide" alt="">
+  <div class="stamp"><img data-art="logo" alt="">ReinaManager</div>
+  <strong data-text="year"></strong>
+  <h1 data-text="intro">{{intro}}</h1>
+  <p class="signed" data-text="signature"></p>
+</header>
+
+<section data-pose="time" class="summary"><img class="chapter-art" data-art="time" alt="">
+  <h2 data-text="summaryTitle">{{summaryTitle}}</h2>
+  <div class="total"><span data-text="timeLabel"></span> <strong data-text="time"></strong></div>
+  <div class="facts" data-list="facts"><div><b data-text="value"></b><span data-text="label"></span></div></div>
+</section>
+
+<section data-pose="memory"><img class="chapter-art" data-art="memory" alt=""/><h2 data-text="moments">{{moments}}</h2>
+  <div class="records" data-list="records"><div><b data-text="label"></b><strong data-text="value"></strong><span data-text="detail"></span></div></div>
+</section>
+
+<section data-if="highlights">
+  <h2 data-text="highlightsTitle">{{highlightsTitle}}</h2>
+  <aside data-list="highlights"><p data-text="text"></p></aside>
+</section>
+
+<section data-pose="rank"><img class="chapter-art" data-art="rank" alt=""/><h2 data-text="rank">{{rank}}</h2>
+  <div class="ranking" data-list="games">
+    <div class="game"><img data-cover="cover" alt=""><div><small data-text="position"></small>
+      <b data-text="name"></b><span data-text="duration"></span>　<em data-text="share"></em>
+      <i data-width="width"></i></div>
+    </div>
+  </div>
+</section>
+
+<section data-if="spotlight"><h2 data-text="spotlight">{{spotlight}}</h2>
+  <div class="records" data-if="gameRecords" data-list="gameRecords"><div><b data-text="label"></b><strong data-text="value"></strong><span data-text="detail"></span></div></div>
+  <p data-if="brandLabel" data-text="brandLabel"></p>
+  <div class="brands" data-if="brands" data-list="brands"><div><b data-text="name"></b><em><i data-width="width"></i></em><span data-text="time"></span></div></div>
+</section>
+
+<section><h2 data-text="monthsLabel">{{monthsLabel}}</h2><p data-text="monthlyHint"></p>
+  <div class="months" data-list="months">
+    <div class="month"><img data-cover="cover" alt=""><small data-text="month"></small>
+    <b data-text="name"></b><span data-text="duration"></span><i data-width="width"></i></div>
+  </div>
+</section>
+
+<section><h2 data-text="calendarLabel">{{calendarLabel}}</h2><p data-text="calendarHint"></p>
+  <div class="calendar" data-list="calendar"><i data-text="month" data-opacity="opacity" data-tooltip="label"></i></div>
+</section>
+
+<footer data-pose="end"><img class="farewell" data-art="end" alt=""><blockquote data-text="note"></blockquote>
+  <div><span data-text="start"></span>　—　<span data-text="end"></span></div>
+</footer>

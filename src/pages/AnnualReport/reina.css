@@ -1,0 +1,107 @@
+.album {
+	--ink: #4a291c;
+	--accent: #98400e;
+	--muted: #795132;
+	--box: #fff9e7;
+	--line: #b174393f;
+	background: linear-gradient(#fff7dc, #ffe4aa 47%, #fff9e8);
+}
+header {
+	background-size: cover;
+	text-shadow: 0 1px 5px #fff2cb;
+	min-height: 450px;
+}
+.stamp {
+	color: #26283a;
+}
+header strong {
+	font:
+		italic 150px / 1 Georgia,
+		serif;
+	letter-spacing: -9px;
+	color: var(--accent);
+}
+header,
+footer,
+.summary {
+	text-align: center;
+}
+.album h2:before {
+	content: "✦";
+	font-size: 20px;
+	margin-right: 14px;
+}
+.summary h2:before {
+	content: none;
+}
+.ranking {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 12px;
+}
+.game {
+	background: var(--box);
+	padding: 12px;
+	box-shadow: 0 3px 10px #b1844630;
+	border: 1px solid #ebc789;
+	border-radius: 4px;
+}
+.game:first-child {
+	grid-column: 1 / -1;
+	padding: 22px;
+	gap: 30px;
+}
+.game:first-child img {
+	width: 168px;
+	height: 224px;
+	border: 6px solid ivory;
+	transform: rotate(-4deg);
+}
+.game:first-child b {
+	font-size: 30px;
+}
+.months {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 12px;
+}
+.month {
+	border-radius: 12px;
+	background: var(--box);
+	padding: 10px;
+	position: relative;
+}
+.months .month img {
+	width: 100%;
+	height: 156px;
+	border-radius: 6px;
+}
+.month small {
+	font-size: 16px;
+	background: #92471b;
+	color: #fff;
+	padding: 3px 8px;
+	border-radius: 8px;
+}
+.month img + small {
+	position: absolute;
+	left: 16px;
+	top: 16px;
+}
+.months .month b {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	margin: 6px 0;
+}
+aside {
+	border-left: 3px solid var(--accent);
+	padding: 4px 24px;
+	background: var(--box);
+}
+aside p {
+	color: var(--ink);
+	font:
+		20px / 1.7 Georgia,
+		serif;
+}
