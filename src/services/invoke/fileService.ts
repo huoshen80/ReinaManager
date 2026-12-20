@@ -3,6 +3,7 @@
  * @description 封装文件系统、目录打开与数据库备份/导入相关后端调用
  */
 
+import { invoke } from "@tauri-apps/api/core";
 import type { GameDirectoryScanMode, ScanResult } from "@/types";
 import { BaseService } from "./base";
 
@@ -109,6 +110,16 @@ export interface BulkImportPathResult {
 }
 
 class FileService extends BaseService {
+	async saveAnnualReport(blob: Blob, year: string, overview: boolean) {
+		// 二进制直传，避免长图被序列化成大型 JSON 数组。
+		return invoke<boolean>("save_annual_report", await blob.arrayBuffer(), {
+			headers: {
+				"x-report-year": year,
+				...(overview && { "x-report-overview": "1" }),
+			},
+		});
+	}
+
 	/** 解析用户配置路径并读取当前文件系统状态。 */
 	async inspectUserPath(path: string): Promise<UserPathInspection> {
 		return this.invoke<UserPathInspection>("inspect_user_path", { path });

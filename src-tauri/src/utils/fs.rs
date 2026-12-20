@@ -560,9 +560,100 @@ pub async fn delete_file(file_path: String) -> Result<(), String> {
     Ok(())
 }
 
+#[command]
+pub async fn save_annual_report(
+    window: tauri::WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("年度报告内容无效".into());
+    };
+    let extension = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "png"
+    } else if bytes.starts_with(b"<!doctype html>") {
+        "html"
+    } else {
+        return Err("不支持的年度报告格式".into());
+    };
+    let year = request
+        .headers()
+        .get("x-report-year")
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()))
+        .ok_or("年度报告年份无效")?;
+    let suffix = if request.headers().contains_key("x-report-overview") {
+        "-overview"
+    } else {
+        ""
+    };
+    let dialog = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_file_name(format!("ReinaManager-{year}{suffix}.{extension}"))
+        .add_filter(extension.to_uppercase(), &[extension]);
+    let Some(file) = dialog.blocking_save_file() else {
+        return Ok(false);
+    };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    write_annual_report(&path, extension, bytes).await?;
+    Ok(true)
+}
+
+async fn write_annual_report(path: &Path, extension: &str, bytes: &[u8]) -> Result<(), String> {
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
+    {
+        return Err("文件扩展名与报告格式不符".into());
+    }
+    // 在同一目录写完再替换，磁盘写满时保留原文件。
+    let temp = path.with_file_name(format!(".{}.part", uuid::Uuid::now_v7()));
+    let result = async {
+        tokio::fs::write(&temp, bytes).await?;
+        tokio::fs::rename(&temp, path).await
+    }
+    .await;
+    if let Err(error) = result {
+        let _ = tokio::fs::remove_file(temp).await;
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::validate_configured_user_path;
+
+    #[tokio::test]
+    async fn annual_report_replaces_only_matching_files_and_cleans_up_failed_writes() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::now_v7().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("年度回顾.PNG");
+        std::fs::write(&file, b"original").unwrap();
+        assert!(
+            super::write_annual_report(&file, "html", b"wrong")
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), b"original");
+        super::write_annual_report(&file, "png", b"new")
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"new");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(
+            super::write_annual_report(&file, "png", b"new")
+                .await
+                .is_err()
+        );
+        std::fs::remove_dir(&file).unwrap();
+        // 若替换失败后留下临时文件，非递归删除会失败。
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn configured_path_allows_undefined_variable() {

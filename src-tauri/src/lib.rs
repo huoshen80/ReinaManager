@@ -38,7 +38,7 @@ use oauth::commands::{
 use utils::{
     fs::{
         copy_file, delete_file, inspect_user_path, is_portable_mode, open_directory,
-        open_savedata_location, resolve_dropped_local_path,
+        open_savedata_location, resolve_dropped_local_path, save_annual_report,
     },
     http::get_system_proxy_status,
     image::register_image_proxy_protocol,
@@ -114,6 +114,7 @@ pub fn run() {
             running_games,
             stop_game,
             open_directory,
+            save_annual_report,
             open_savedata_location,
             inspect_user_path,
             resolve_dropped_local_path,
