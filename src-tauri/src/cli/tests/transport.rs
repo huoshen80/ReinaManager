@@ -26,6 +26,7 @@ fn failed_rollback_keeps_manual_recovery_instructions_after_reply() {
         warning: None,
         recovery_path: Some("old.db".into()),
         covers_recovery_path: Some("old/custom".into()),
+        albums_recovery_path: Some("old/albums".into()),
     };
     let (response, exit) = server::restore_response(result, &mut recovery);
     assert!(!exit);
@@ -34,7 +35,7 @@ fn failed_rollback_keeps_manual_recovery_instructions_after_reply() {
     };
     assert_eq!(code, "manual_recovery_required");
     assert_eq!(recovery.as_ref(), Some(&message));
-    for item in ["app quit", "old.db", "old/custom", "safe.7z"] {
+    for item in ["app quit", "old.db", "old/custom", "old/albums", "safe.7z"] {
         assert!(message.contains(item));
     }
 }

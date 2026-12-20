@@ -182,6 +182,9 @@ pub(super) fn restore_response(
         if let Some(covers) = result.covers_recovery_path {
             message.push_str(&format!("\n旧自定义封面位置：{covers}"));
         }
+        if let Some(albums) = result.albums_recovery_path {
+            message.push_str(&format!("\n旧相册位置：{albums}"));
+        }
         *recovery = Some(message.clone());
         return (Response::error("manual_recovery_required", message), false);
     }
