@@ -3,7 +3,7 @@ members = ["reina-path", "migration", "reina-download", "reina-metadata", "reina
 
 [package]
 name = "ReinaManager"
-version = "0.36.0"
+version = "0.36.1"
 description = "A lightweight visual novel manager"
 authors = ["huoshen80"]
 license = "GNU AFFERO GENERAL PUBLIC LICENSE"

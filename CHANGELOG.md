@@ -1,3 +1,18 @@
+## [0.36.1](https://github.com/huoshen80/ReinaManager/compare/v0.36.0...v0.36.1) (2026-12-20)
+
+<details>
+<summary>查看中文版本</summary>
+
+### 🐛 Bug 修复
+
+- *(report)* 修正「每月的主角」中的时长显示，展示当月代表作的实际游玩时长 ([dd1e1ae](https://github.com/huoshen80/ReinaManager/commit/dd1e1ae44fb7c5f05e9e080c21fa987bc2b0b41d))
+
+</details>
+
+### 🐛 Bug Fixes
+
+- *(report)* Show playtime for each monthly pick ([dd1e1ae](https://github.com/huoshen80/ReinaManager/commit/dd1e1ae44fb7c5f05e9e080c21fa987bc2b0b41d))
+
 ## [0.36.0](https://github.com/huoshen80/ReinaManager/compare/v0.35.0...v0.36.0) (2026-12-20)
 
 <details>
