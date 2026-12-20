@@ -2,14 +2,16 @@ import Close from "@mui/icons-material/Close";
 import { CircularProgress, Dialog, MenuItem, Select } from "@mui/material";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useSessionSummary } from "@/hooks/queries/useStats";
-import type { GameData, GameStatistics } from "@/types";
-import { formatLocalDate } from "../Stats/statsData";
 import { describe } from "./describe";
-import { buildReport, reportYears } from "./report";
+import {
+	type ReportSource,
+	resources,
+	saveReport,
+	useReportSource,
+} from "./host";
+import { buildReport } from "./report";
 import { Story } from "./Story";
 import {
-	appIcon,
 	character,
 	type Design,
 	exportAlbum,
@@ -18,26 +20,16 @@ import {
 } from "./template";
 import "./report.css";
 
-interface Props {
-	games: readonly GameData[];
-	statistics: ReadonlyMap<number, GameStatistics>;
-	replaceCover: boolean;
-	onClose: () => void;
-}
-export default function AnnualReport({
-	games,
-	statistics,
-	replaceCover,
-	onClose,
-}: Props) {
+export default function AnnualReport(
+	props: ReportSource & { onClose: () => void },
+) {
+	const { onClose } = props;
 	const { t, i18n } = useTranslation();
-	const today = formatLocalDate(new Date());
-	const years = useMemo(
-		() => reportYears(games, statistics, today),
-		[games, statistics, today],
-	);
 	const [selected, select] = useState("");
-	const year = years.includes(selected) ? selected : years[0];
+	const { year, years, overview, sessions, isLoading, retry } = useReportSource(
+		props,
+		selected,
+	);
 	const [design, setDesign] = useState<Design>("reina");
 	const [scope, setScope] = useState<ReportScope | null>(null);
 	const menuProps = {
@@ -53,22 +45,13 @@ export default function AnnualReport({
 	const [success, setSuccess] = useState("");
 	const [article, setArticle] = useState<HTMLElement | null>(null);
 	const host = useRef<HTMLDivElement>(null);
-	const report = useMemo(
-		() => (year ? buildReport(games, statistics, year, today) : null),
-		[games, statistics, year, today],
-	);
-	const ids = useMemo(() => games.map((g) => g.id), [games]);
-	const query = useSessionSummary(
-		ids,
-		report?.startDate ?? "",
-		report?.endDate ?? "",
-	);
+	const report = useMemo(() => overview && buildReport(overview), [overview]);
 	const data = useMemo(
 		() =>
-			report && !query.isLoading
-				? describe(report, query.data, i18n.language, t, replaceCover)
+			report && !isLoading
+				? describe(report, sessions, i18n.language, t, resources)
 				: null,
-		[report, query.isLoading, query.data, i18n.language, t, replaceCover],
+		[report, isLoading, sessions, i18n.language, t],
 	);
 	useLayoutEffect(() => {
 		const target = host.current;
@@ -120,13 +103,22 @@ export default function AnnualReport({
 		setSuccess("");
 		setMessage("");
 		try {
-			if (await exportAlbum(article, format, year)) {
-				setSuccess(
-					format === "copy"
-						? t("pages.AnnualReport.copied", "已复制")
-						: t("pages.AnnualReport.saved", "已保存"),
-				);
-			}
+			const blob = await exportAlbum(
+				article,
+				format === "copy" ? "png" : format,
+				year,
+			);
+			if (format === "copy") {
+				await navigator.clipboard.write([
+					new ClipboardItem({ "image/png": blob }),
+				]);
+			} else if (!(await saveReport(blob, year, scope === "overview"))) return;
+
+			setSuccess(
+				format === "copy"
+					? t("pages.AnnualReport.copied", "已复制")
+					: t("pages.AnnualReport.saved", "已保存"),
+			);
 		} catch {
 			setMessage(t("pages.AnnualReport.error", "导出失败，请重试"));
 		} finally {
@@ -145,7 +137,7 @@ export default function AnnualReport({
 		>
 			<header className="flex items-center gap-4">
 				<strong>
-					<img src={appIcon} alt="" width="34" height="34" />
+					<img src={resources.appIcon} alt="" width="34" height="34" />
 					ReinaManager
 				</strong>
 				{year && (
@@ -298,10 +290,10 @@ export default function AnnualReport({
 			) : (
 				<CircularProgress className="m-auto" color="inherit" />
 			)}
-			{query.isError && (
+			{retry && (
 				<div role="alert">
 					{t("pages.AnnualReport.loadError", "会话统计加载失败")}{" "}
-					<button type="button" onClick={() => query.refetch()}>
+					<button type="button" onClick={() => retry()}>
 						{t("common.retry", "重试")}
 					</button>
 				</div>

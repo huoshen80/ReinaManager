@@ -1,9 +1,3 @@
-import { fileService } from "@/services/invoke";
-import appIcon from "../../../src-tauri/icons/128x128.png";
-
-export { appIcon };
-export type ReportScope = "overview" | "full";
-
 import base from "./album.css?raw";
 import layout from "./album.html?raw";
 import type { describe } from "./describe";
@@ -22,6 +16,7 @@ import soraMemory from "./soraMemory.webp";
 import soraRank from "./soraRank.webp";
 import soraTime from "./soraTime.webp";
 
+export type ReportScope = "overview" | "full";
 const styles = { reina, sora };
 export type Design = keyof typeof styles;
 export const character = { reina: "Reina", sora: "Sora" };
@@ -160,7 +155,7 @@ export async function renderAlbum(
 			if (!image.dataset.source) {
 				image.src = await embed(
 					image.dataset.art === "logo"
-						? appIcon
+						? data.appIcon
 						: art[design][image.dataset.art ?? "intro"],
 				);
 				return;
@@ -172,7 +167,7 @@ export async function renderAlbum(
 					src,
 					thumbnail(src).catch(() => {
 						missing = true;
-						return thumbnail("/images/default.png").catch(() => "");
+						return thumbnail(data.fallbackCover).catch(() => "");
 					}),
 				);
 			const url = await cache.get(src);
@@ -185,14 +180,13 @@ export async function renderAlbum(
 
 export async function exportAlbum(
 	article: HTMLElement,
-	format: "html" | "png" | "copy",
+	format: "html" | "png",
 	year: string,
 ) {
-	let blob: Blob;
 	const clone = article.cloneNode(true) as HTMLElement;
 	clone.style.zoom = "";
 	if (format === "html") {
-		blob = new Blob(
+		return new Blob(
 			[
 				'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=720"><title>ReinaManager ' +
 					year +
@@ -201,46 +195,25 @@ export async function exportAlbum(
 			],
 			{ type: "text/html;charset=utf-8" },
 		);
-	} else {
-		const width = article.offsetWidth,
-			height = article.offsetHeight;
-		if (!width || !height) throw new Error();
-		// 使用与预览相同的布局尺寸，所有图片已内嵌，导出不再访问本地协议。
-		const xml = new XMLSerializer().serializeToString(clone);
-		const svg =
-			'<svg xmlns="http://www.w3.org/2000/svg" width="' +
-			width * 1.5 +
-			'" height="' +
-			height * 1.5 +
-			'" viewBox="0 0 ' +
-			width +
-			" " +
-			height +
-			'"><foreignObject width="100%" height="100%">' +
-			xml +
-			"</foreignObject></svg>";
-		const image = new Image();
-		image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-		await image.decode();
-		const canvas = document.createElement("canvas");
-		canvas.width = image.naturalWidth;
-		canvas.height = image.naturalHeight;
-		const ctx = canvas.getContext("2d");
-		if (!ctx) throw new Error();
-		ctx.drawImage(image, 0, 0);
-		const png = await new Promise<Blob | null>((resolve) =>
-			canvas.toBlob(resolve),
-		);
-		if (!png) throw new Error();
-		blob = png;
 	}
-	if (format === "copy") {
-		await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-		return true;
-	}
-	return fileService.saveAnnualReport(
-		blob,
-		year,
-		article.classList.contains("overview"),
+	const width = article.offsetWidth,
+		height = article.offsetHeight;
+	if (!width || !height) throw new Error();
+	// 使用与预览相同的布局尺寸，所有图片已内嵌，导出不再访问本地协议。
+	const xml = new XMLSerializer().serializeToString(clone);
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width * 1.5}" height="${height * 1.5}" viewBox="0 0 ${width} ${height}"><foreignObject width="100%" height="100%">${xml}</foreignObject></svg>`;
+	const image = new Image();
+	image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+	await image.decode();
+	const canvas = document.createElement("canvas");
+	canvas.width = image.naturalWidth;
+	canvas.height = image.naturalHeight;
+	const ctx = canvas.getContext("2d");
+	if (!ctx) throw new Error();
+	ctx.drawImage(image, 0, 0);
+	const png = await new Promise<Blob | null>((resolve) =>
+		canvas.toBlob(resolve),
 	);
+	if (!png) throw new Error();
+	return png;
 }

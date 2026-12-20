@@ -561,53 +561,53 @@ pub async fn delete_file(file_path: String) -> Result<(), String> {
 }
 
 #[command]
-pub async fn save_annual_report(
+pub async fn save_export_file(
     window: tauri::WebviewWindow,
     request: tauri::ipc::Request<'_>,
 ) -> Result<bool, String> {
     use tauri_plugin_dialog::DialogExt;
 
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("年度报告内容无效".into());
+        return Err("导出文件内容无效".into());
     };
     let extension = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         "png"
     } else if bytes.starts_with(b"<!doctype html>") {
         "html"
     } else {
-        return Err("不支持的年度报告格式".into());
+        return Err("不支持的导出文件格式".into());
     };
-    let year = request
+    let stem = request
         .headers()
-        .get("x-report-year")
+        .get("x-file-stem")
         .and_then(|v| v.to_str().ok())
-        .filter(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()))
-        .ok_or("年度报告年份无效")?;
-    let suffix = if request.headers().contains_key("x-report-overview") {
-        "-overview"
-    } else {
-        ""
-    };
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() <= 100
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+        .ok_or("导出文件名无效")?;
     let dialog = window
         .dialog()
         .file()
         .set_parent(&window)
-        .set_file_name(format!("ReinaManager-{year}{suffix}.{extension}"))
+        .set_file_name(format!("{stem}.{extension}"))
         .add_filter(extension.to_uppercase(), &[extension]);
     let Some(file) = dialog.blocking_save_file() else {
         return Ok(false);
     };
     let path = file.into_path().map_err(|e| e.to_string())?;
-    write_annual_report(&path, extension, bytes).await?;
+    write_export_file(&path, extension, bytes).await?;
     Ok(true)
 }
 
-async fn write_annual_report(path: &Path, extension: &str, bytes: &[u8]) -> Result<(), String> {
+async fn write_export_file(path: &Path, extension: &str, bytes: &[u8]) -> Result<(), String> {
     if !path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
     {
-        return Err("文件扩展名与报告格式不符".into());
+        return Err("文件扩展名与导出格式不符".into());
     }
     // 在同一目录写完再替换，磁盘写满时保留原文件。
     let temp = path.with_file_name(format!(".{}.part", uuid::Uuid::now_v7()));
@@ -628,25 +628,25 @@ mod tests {
     use super::validate_configured_user_path;
 
     #[tokio::test]
-    async fn annual_report_replaces_only_matching_files_and_cleans_up_failed_writes() {
+    async fn export_file_replaces_only_matching_files_and_cleans_up_failed_writes() {
         let dir = std::env::temp_dir().join(uuid::Uuid::now_v7().to_string());
         std::fs::create_dir(&dir).unwrap();
         let file = dir.join("年度回顾.PNG");
         std::fs::write(&file, b"original").unwrap();
         assert!(
-            super::write_annual_report(&file, "html", b"wrong")
+            super::write_export_file(&file, "html", b"wrong")
                 .await
                 .is_err()
         );
         assert_eq!(std::fs::read(&file).unwrap(), b"original");
-        super::write_annual_report(&file, "png", b"new")
+        super::write_export_file(&file, "png", b"new")
             .await
             .unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"new");
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir(&file).unwrap();
         assert!(
-            super::write_annual_report(&file, "png", b"new")
+            super::write_export_file(&file, "png", b"new")
                 .await
                 .is_err()
         );

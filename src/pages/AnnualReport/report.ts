@@ -1,10 +1,7 @@
-import type { GameData, GameStatistics } from "@/types";
-import { getDeveloperNames } from "@/utils/game/gameIndex";
-import {
-	buildStatisticsOverview,
-	parseLocalDate,
-	type StatisticsRankingItem,
-} from "../Stats/statsData";
+import type { ReportOverview } from "./host";
+
+type RankingItem = ReportOverview["ranking"][number];
+type ReportGame = RankingItem["game"];
 
 const dayNumber = (date: string) => Date.parse(date) / 86400000;
 
@@ -26,50 +23,19 @@ function addBrandTime(
 	}
 }
 
-export function reportYears(
-	games: readonly GameData[],
-	stats: ReadonlyMap<number, GameStatistics>,
-	today: string,
-) {
-	const years = new Set<string>();
-	for (const game of games) {
-		for (const { date, playtime } of stats.get(game.id)?.daily_stats ?? []) {
-			if (
-				date <= today &&
-				playtime > 0 &&
-				Number.isFinite(playtime) &&
-				parseLocalDate(date)
-			)
-				years.add(date.slice(0, 4));
-		}
-	}
-	return [...years].sort().reverse();
-}
-
-export function buildReport(
-	games: readonly GameData[],
-	stats: ReadonlyMap<number, GameStatistics>,
-	year: string,
-	today: string,
-) {
-	const startDate = `${year}-01-01`;
-	const endDate = today.startsWith(year) ? today : `${year}-12-31`;
-	const overview = buildStatisticsOverview(games, stats, {
-		startDate,
-		endDate,
-		groupByMonth: true,
-	});
+export function buildReport(overview: ReportOverview) {
+	const { year, startDate, endDate } = overview;
 	const months = overview.trend.map(({ date, playtime }) => ({
 		date,
 		playtime,
-		winner: null as StatisticsRankingItem | null,
+		winner: null as RankingItem | null,
 	}));
 	const days = new Map<string, number>();
 	let returning = 0;
 	let companion = { game: overview.ranking[0].game, days: 0 };
 	const brands = new Map<string, { name: string; value: number }>();
-	let classic: { game: GameData; year: number } | undefined;
-	let reunion: { game: GameData; date: string; gap: number } | null = null;
+	let classic: { game: ReportGame; year: number } | undefined;
+	let reunion: { game: ReportGame; date: string; gap: number } | null = null;
 	for (const { game, playtime: total } of overview.ranking) {
 		const release = Number(game.date?.match(/^\d{4}/)?.[0]);
 		if (
@@ -78,18 +44,12 @@ export function buildReport(
 			(!classic || release < classic.year)
 		)
 			classic = { game, year: release };
-		addBrandTime(brands, getDeveloperNames(game.developer, ""), total);
+		addBrandTime(brands, game.brands, total);
 
 		const monthly = Array<number>(12).fill(0);
 		const dates: string[] = [];
-		for (const { date, playtime } of stats.get(game.id)?.daily_stats ?? []) {
-			if (
-				date > endDate ||
-				playtime <= 0 ||
-				!Number.isFinite(playtime) ||
-				!parseLocalDate(date)
-			)
-				continue;
+		for (const { date, playtime } of game.daily) {
+			if (date > endDate) continue;
 			dates.push(date);
 			if (date < startDate) continue;
 			days.set(date, (days.get(date) ?? 0) + playtime);
@@ -131,8 +91,6 @@ export function buildReport(
 	}
 	return {
 		...overview,
-		startDate,
-		endDate,
 		months,
 		streak,
 		peak,

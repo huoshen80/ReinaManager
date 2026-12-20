@@ -110,13 +110,10 @@ export interface BulkImportPathResult {
 }
 
 class FileService extends BaseService {
-	async saveAnnualReport(blob: Blob, year: string, overview: boolean) {
+	async saveExportFile(blob: Blob, stem: string) {
 		// 二进制直传，避免长图被序列化成大型 JSON 数组。
-		return invoke<boolean>("save_annual_report", await blob.arrayBuffer(), {
-			headers: {
-				"x-report-year": year,
-				...(overview && { "x-report-overview": "1" }),
-			},
+		return invoke<boolean>("save_export_file", await blob.arrayBuffer(), {
+			headers: { "x-file-stem": stem },
 		});
 	}
 

@@ -61,7 +61,7 @@ export function Story({ data, design, sharing, onShare, children }: Props) {
 			img.src = img.dataset.source ?? "";
 			img.onerror = () => {
 				img.onerror = null;
-				img.src = "/images/default.png";
+				img.src = data.fallbackCover;
 			};
 		}
 		node
@@ -73,7 +73,7 @@ export function Story({ data, design, sharing, onShare, children }: Props) {
 					item.style.setProperty("--i", String(i));
 			});
 		shadow.replaceChildren(style, node);
-	}, [current]);
+	}, [current, data.fallbackCover]);
 	useEffect(() => {
 		if (sharing) return;
 		function handle(e: KeyboardEvent) {

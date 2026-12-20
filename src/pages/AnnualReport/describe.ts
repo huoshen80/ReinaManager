@@ -1,7 +1,5 @@
 import type { TFunction } from "i18next";
-import type { GameSession, SessionSummary } from "@/types";
-import { formatPlayTime } from "@/utils/dateTime";
-import { getGameDisplayName, getVisibleGameCover } from "@/utils/game";
+import type { GameSession, resources, SessionSummary } from "./host";
 import type { Report } from "./report";
 
 const percent = (n: number) => `${Math.round(n * 100)}%`;
@@ -12,7 +10,7 @@ export function describe(
 	sessions: SessionSummary | undefined,
 	locale: string,
 	t: TFunction,
-	replaceCover: boolean,
+	{ formatPlayTime, appIcon, fallbackCover }: typeof resources,
 ) {
 	const {
 		ranking,
@@ -26,7 +24,7 @@ export function describe(
 		reunion,
 		days,
 	} = report;
-	const year = report.startDate.slice(0, 4);
+	const { year } = report;
 	const count = sessions?.session_count ?? 0;
 	const top = ranking[0];
 	const activeMonths = months.filter((m) => m.playtime > 0).length;
@@ -59,7 +57,7 @@ export function describe(
 			t(
 				"pages.AnnualReport.companion",
 				"在 {{days}} 个不同的日子里，你都打开过《{{name}}》。",
-				{ days: companion.days, name: getGameDisplayName(companion.game) },
+				{ days: companion.days, name: companion.game.name },
 			),
 		);
 	if (classic)
@@ -70,7 +68,7 @@ export function describe(
 				{
 					years: Number(year) - classic.year,
 					date: String(classic.year),
-					name: getGameDisplayName(classic.game),
+					name: classic.game.name,
 				},
 			),
 		);
@@ -119,7 +117,7 @@ export function describe(
 					...(date.getFullYear() !== Number(year) && { year: "numeric" }),
 				}),
 				duration && clock,
-				game && getGameDisplayName(game),
+				game?.name,
 			]
 				.filter(Boolean)
 				.join(" · "),
@@ -150,7 +148,7 @@ export function describe(
 				gap: reunion.gap,
 			}),
 			value: reunion.date,
-			detail: getGameDisplayName(reunion.game),
+			detail: reunion.game.name,
 		});
 	if (latest?.end_time)
 		records.push(
@@ -202,6 +200,8 @@ export function describe(
 	}));
 
 	return {
+		appIcon,
+		fallbackCover,
 		year,
 		start: report.startDate,
 		end: report.endDate,
@@ -238,16 +238,16 @@ export function describe(
 				: "",
 		games: ranking.slice(0, 5).map(({ game, playtime }, i) => ({
 			position: pad(i + 1),
-			name: getGameDisplayName(game),
-			cover: getVisibleGameCover(game, replaceCover),
+			name: game.name,
+			cover: game.cover,
 			duration: formatPlayTime(playtime),
 			share: percent(playtime / totalPlayTime),
 			width: percent(playtime / top.playtime),
 		})),
 		months: months.map(({ date, winner, playtime }) => ({
 			month: date.slice(5),
-			name: winner ? getGameDisplayName(winner.game) : "",
-			cover: winner ? getVisibleGameCover(winner.game, replaceCover) : "",
+			name: winner?.game.name ?? "",
+			cover: winner?.game.cover ?? "",
 			duration: playtime ? formatPlayTime(playtime) : "—",
 			width: percent(playtime / best.playtime),
 		})),

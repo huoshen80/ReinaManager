@@ -26,6 +26,8 @@
 
 全库统计复用共享 Query，按展示游戏 ID 关联。读取失败保留错误态，不能转换为空结果；聚合与派生逻辑见 [`pages/Stats/`](../../src/pages/Stats)。
 
+游玩时段分布与会话摘要独立查询和缓存，共用统计失效策略。年度报告通过 [`AnnualReport/host.ts`](../../src/pages/AnnualReport/host.ts) 接入可见游戏、封面偏好、统计数据和文件保存。报告计算与模板渲染只消费传入的数据和资源，不直接访问游戏库或原生命令。
+
 ## 桌面能力边界
 
 持久化路径使用 [`PathInput`](../../src/components/PathInput.tsx) 展示原始表达式与解析预览；扫描、拖拽和一次性文件选择使用实际路径。预览不改写配置，保存校验和执行时解析由 Rust 负责，见 [`backend.md`](backend.md)。
