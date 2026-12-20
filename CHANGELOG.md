@@ -1,3 +1,108 @@
+## [0.36.0](https://github.com/huoshen80/ReinaManager/compare/v0.35.0...v0.36.0) (2026-12-20)
+
+<details>
+<summary>查看中文版本</summary>
+
+### 构建
+
+- *(cli)* 将 reinacli 随应用打包并补充使用说明 ([39bd929](https://github.com/huoshen80/ReinaManager/commit/39bd929ca2ed1ce49e7dbeaec95acd3f83a2e51d))
+
+### ✨ 新功能
+
+- *(cards)* 支持拖动框选卡片进行批量操作 ([7dad36a](https://github.com/huoshen80/ReinaManager/commit/7dad36a4c23fbc146bd7e22d358f41d348f444f5))
+- *(cli)* 新增本地游戏库和统计数据查询客户端 ([1a97ffb](https://github.com/huoshen80/ReinaManager/commit/1a97ffb6d12220c819e63e653cd40429c760af51))
+- *(cli)* 支持在无界面模式和图形界面模式下处理请求 ([a1056d5](https://github.com/huoshen80/ReinaManager/commit/a1056d5d1cc003f9d325c495f122db651189ab4c))
+- *(metadata)* 与 reinacli 共用原生元数据查询功能 ([fee3d05](https://github.com/huoshen80/ReinaManager/commit/fee3d0544472ca25aec9015830ce94a0d5506465))
+- *(cli)* 支持搜索元数据并应用已保存的草稿 ([3671660](https://github.com/huoshen80/ReinaManager/commit/3671660b3bc591a4b3b516efa7ba7c40d5587aaf))
+- *(game)* 与图形界面共享正在进行的游戏会话 ([2a1e8bc](https://github.com/huoshen80/ReinaManager/commit/2a1e8bcfda0591ee43a951b4f913ec867544d0ff))
+- *(cli)* 支持管理游戏、备份和应用生命周期 ([f44b122](https://github.com/huoshen80/ReinaManager/commit/f44b1223f7c65326ca2b0071e5afe8a7f0a86148))
+- *(cli)* 内置主题指南和英文帮助 ([6a983dd](https://github.com/huoshen80/ReinaManager/commit/6a983dd1bb815400f4e10c7cfc379962d569e0dd))
+- *(stats)* 记录首次游玩、单次最长游玩和最晚结束时间 ([1afdfad](https://github.com/huoshen80/ReinaManager/commit/1afdfade709f785825ff4394fd7172fb4aa14517))
+- *(export)* 支持将年度报告保存为 PNG 或 HTML ([b9028a3](https://github.com/huoshen80/ReinaManager/commit/b9028a3fa926313d2d65aebe65daa3a253f1e8fb))
+- *(stats)* 新增多主题年度游玩报告 ([24dfb62](https://github.com/huoshen80/ReinaManager/commit/24dfb620ef737df9548f6a9b7a474896747555d9))
+
+### 🐛 Bug 修复
+
+- *(collections)* 修复批量切换时的闪烁问题 ([1ab96a8](https://github.com/huoshen80/ReinaManager/commit/1ab96a89735f8cb54d17a9f603868ecc6dcb59b1))
+- *(import)* 移除搜索名称中的版本号 ([a2b9e91](https://github.com/huoshen80/ReinaManager/commit/a2b9e91188290e7da00d606cd56bf033059a2998))
+- *(cli)* 回滚失败时保持恢复模式 ([a8c311b](https://github.com/huoshen80/ReinaManager/commit/a8c311b4f3a6af498b8226b88e4fa2e1b42f9b6d))
+- *(cli)* 宿主退出后重试启动一次 ([42c4599](https://github.com/huoshen80/ReinaManager/commit/42c4599de6d2b700f3122f4f5e60b83e0a91f51e))
+- *(cli)* 防止无界面进程继承管道 ([644fe5e](https://github.com/huoshen80/ReinaManager/commit/644fe5e9996c2c97bea90c8c8ee5513e62707e2a))
+- *(metadata)* 根据已保存的数据源清理 Kun 标签 ([5d3c3e8](https://github.com/huoshen80/ReinaManager/commit/5d3c3e8e629f0b19cff6986a066d9b91efa180a5))
+- *(games)* 加强备份保留设置校验 ([bbf8cfa](https://github.com/huoshen80/ReinaManager/commit/bbf8cfa6d65aa98fb74303e9ec4bf21cfe485c5b))
+- *(metadata)* 部分刷新时保留 Mixed 模式 ([607f039](https://github.com/huoshen80/ReinaManager/commit/607f03961655db72b6a3a2062aacf7acd35bd527))
+- *(library)* 按显示名称对旧版游戏数据排序 ([7909da2](https://github.com/huoshen80/ReinaManager/commit/7909da2dd6ccf4a3f05a70b0510aa0e5c5d575cc))
+- *(stats)* 修复游玩会话分页不稳定的问题 ([9503380](https://github.com/huoshen80/ReinaManager/commit/9503380a7c4d81687ecca28bec1883a292758442))
+- *(cli)* 修复来源更新、空补丁、封面路径、会话回退和大响应处理 (#109) ([dcd31e2](https://github.com/huoshen80/ReinaManager/commit/dcd31e2da4ccc0d306893fa97e62bc8b788c9436))
+- *(report)* 移除 Sora 主题封面的边框 ([5896133](https://github.com/huoshen80/ReinaManager/commit/589613333afab6617e185fcfe2e10cf5ce7ae6bd))
+
+### 📚 文档
+
+- *(skill)* 补充智能体使用 reinacli 的工作流程 ([a59bae0](https://github.com/huoshen80/ReinaManager/commit/a59bae0cd2141fb91361fdac8a816066898e3eb0))
+- *(cli)* 说明使用限制和已知风险 ([9e06658](https://github.com/huoshen80/ReinaManager/commit/9e06658aa1ae533d2144401096b6c5fc3390a382))
+
+### 🚀 性能优化
+
+- *(cli)* 隔离请求并缩小图形界面的刷新范围 ([72cb7bc](https://github.com/huoshen80/ReinaManager/commit/72cb7bccf8f0051d04a0bbe1ebd888862bf530e6))
+- *(stats)* 按需查询游玩会话摘要 ([31f3fe8](https://github.com/huoshen80/ReinaManager/commit/31f3fe8e1a2d8046cd27e50dd08d621432d3c753))
+
+### 🚜 重构
+
+- *(database)* 复用游戏库查询和展示逻辑 ([14b3867](https://github.com/huoshen80/ReinaManager/commit/14b386737545daacb5acc846b955c85030a36090))
+- *(metadata)* 在 Rust 中复用 Mixed 解析逻辑 ([6f8b7c6](https://github.com/huoshen80/ReinaManager/commit/6f8b7c6e7979253e696f98bea6e8616762fe02bc))
+- *(report)* 将年度报告对宿主的依赖集中到适配层 ([c3ac11f](https://github.com/huoshen80/ReinaManager/commit/c3ac11f3637480dfa524117872ae82a35d67a5bf))
+
+</details>
+
+### Build
+
+- *(cli)* Bundle reinacli and document usage ([39bd929](https://github.com/huoshen80/ReinaManager/commit/39bd929ca2ed1ce49e7dbeaec95acd3f83a2e51d))
+
+### ✨ Features
+
+- *(cards)* Add drag selection for batch actions ([7dad36a](https://github.com/huoshen80/ReinaManager/commit/7dad36a4c23fbc146bd7e22d358f41d348f444f5))
+- *(cli)* Add local library and statistics client ([1a97ffb](https://github.com/huoshen80/ReinaManager/commit/1a97ffb6d12220c819e63e653cd40429c760af51))
+- *(cli)* Serve headless and GUI requests ([a1056d5](https://github.com/huoshen80/ReinaManager/commit/a1056d5d1cc003f9d325c495f122db651189ab4c))
+- *(metadata)* Share native lookups with reinacli ([fee3d05](https://github.com/huoshen80/ReinaManager/commit/fee3d0544472ca25aec9015830ce94a0d5506465))
+- *(cli)* Search metadata and apply saved drafts ([3671660](https://github.com/huoshen80/ReinaManager/commit/3671660b3bc591a4b3b516efa7ba7c40d5587aaf))
+- *(game)* Share running sessions with the GUI ([2a1e8bc](https://github.com/huoshen80/ReinaManager/commit/2a1e8bcfda0591ee43a951b4f913ec867544d0ff))
+- *(cli)* Manage games, backups and app lifecycle ([f44b122](https://github.com/huoshen80/ReinaManager/commit/f44b1223f7c65326ca2b0071e5afe8a7f0a86148))
+- *(cli)* Embed topic guides and English help ([6a983dd](https://github.com/huoshen80/ReinaManager/commit/6a983dd1bb815400f4e10c7cfc379962d569e0dd))
+- *(stats)* Track play session milestones ([1afdfad](https://github.com/huoshen80/ReinaManager/commit/1afdfade709f785825ff4394fd7172fb4aa14517))
+- *(export)* Save annual reports as PNG or HTML ([b9028a3](https://github.com/huoshen80/ReinaManager/commit/b9028a3fa926313d2d65aebe65daa3a253f1e8fb))
+- *(stats)* Add themed annual play reports ([24dfb62](https://github.com/huoshen80/ReinaManager/commit/24dfb620ef737df9548f6a9b7a474896747555d9))
+
+### 🐛 Bug Fixes
+
+- *(collections)* Prevent batch toggle flicker ([1ab96a8](https://github.com/huoshen80/ReinaManager/commit/1ab96a89735f8cb54d17a9f603868ecc6dcb59b1))
+- *(import)* Strip versions from search names ([a2b9e91](https://github.com/huoshen80/ReinaManager/commit/a2b9e91188290e7da00d606cd56bf033059a2998))
+- *(cli)* Keep failed rollbacks in recovery mode ([a8c311b](https://github.com/huoshen80/ReinaManager/commit/a8c311b4f3a6af498b8226b88e4fa2e1b42f9b6d))
+- *(cli)* Retry host startup once after exit ([42c4599](https://github.com/huoshen80/ReinaManager/commit/42c4599de6d2b700f3122f4f5e60b83e0a91f51e))
+- *(cli)* Prevent headless pipe inheritance ([644fe5e](https://github.com/huoshen80/ReinaManager/commit/644fe5e9996c2c97bea90c8c8ee5513e62707e2a))
+- *(metadata)* Clean Kun tags against saved sources ([5d3c3e8](https://github.com/huoshen80/ReinaManager/commit/5d3c3e8e629f0b19cff6986a066d9b91efa180a5))
+- *(games)* Guard backup retention settings ([bbf8cfa](https://github.com/huoshen80/ReinaManager/commit/bbf8cfa6d65aa98fb74303e9ec4bf21cfe485c5b))
+- *(metadata)* Keep Mixed on partial refresh ([607f039](https://github.com/huoshen80/ReinaManager/commit/607f03961655db72b6a3a2062aacf7acd35bd527))
+- *(library)* Sort legacy games by display name ([7909da2](https://github.com/huoshen80/ReinaManager/commit/7909da2dd6ccf4a3f05a70b0510aa0e5c5d575cc))
+- *(stats)* Stabilize session pagination ([9503380](https://github.com/huoshen80/ReinaManager/commit/9503380a7c4d81687ecca28bec1883a292758442))
+- *(cli)* 修复来源更新、空补丁、封面路径、会话回退和大响应处理 (#109) ([dcd31e2](https://github.com/huoshen80/ReinaManager/commit/dcd31e2da4ccc0d306893fa97e62bc8b788c9436))
+- *(report)* Remove borders from the Sora cover ([5896133](https://github.com/huoshen80/ReinaManager/commit/589613333afab6617e185fcfe2e10cf5ce7ae6bd))
+
+### 📚 Documentation
+
+- *(skill)* Add reinacli agent workflows ([a59bae0](https://github.com/huoshen80/ReinaManager/commit/a59bae0cd2141fb91361fdac8a816066898e3eb0))
+- *(cli)* Clarify limits and known risks ([9e06658](https://github.com/huoshen80/ReinaManager/commit/9e06658aa1ae533d2144401096b6c5fc3390a382))
+
+### 🚀 Performance
+
+- *(cli)* Isolate requests and scope GUI refresh ([72cb7bc](https://github.com/huoshen80/ReinaManager/commit/72cb7bccf8f0051d04a0bbe1ebd888862bf530e6))
+- *(stats)* Query session summaries on demand ([31f3fe8](https://github.com/huoshen80/ReinaManager/commit/31f3fe8e1a2d8046cd27e50dd08d621432d3c753))
+
+### 🚜 Refactor
+
+- *(database)* Share library queries and display ([14b3867](https://github.com/huoshen80/ReinaManager/commit/14b386737545daacb5acc846b955c85030a36090))
+- *(metadata)* Share Mixed resolution in Rust ([6f8b7c6](https://github.com/huoshen80/ReinaManager/commit/6f8b7c6e7979253e696f98bea6e8616762fe02bc))
+- *(report)* Isolate host dependencies ([c3ac11f](https://github.com/huoshen80/ReinaManager/commit/c3ac11f3637480dfa524117872ae82a35d67a5bf))
+
 ## [0.35.0](https://github.com/huoshen80/ReinaManager/compare/v0.34.0...v0.35.0) (2026-11-29)
 
 <details>
