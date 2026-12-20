@@ -1,5 +1,7 @@
 use crate::database::repository::game_stats_repository::GameStatsRepository;
-use crate::database::repository::game_stats_repository::{GameLastPlayed, StatisticsDistribution};
+use crate::database::repository::game_stats_repository::{
+    GameLastPlayed, SessionSummary, StatisticsDistribution,
+};
 use sea_orm::DatabaseConnection;
 
 pub(crate) async fn create_manual_game_session_data(
@@ -108,4 +110,15 @@ pub(crate) async fn statistics_summary(
         total_playtime,
         games,
     })
+}
+
+pub(crate) async fn get_session_summary_data(
+    db: &DatabaseConnection,
+    game_ids: Vec<i32>,
+    start_date: String,
+    end_date: String,
+) -> Result<SessionSummary, String> {
+    GameStatsRepository::get_session_summary(db, game_ids, &start_date, &end_date)
+        .await
+        .map_err(|e| format!("获取游玩会话摘要失败: {e}"))
 }

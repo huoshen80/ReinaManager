@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { GameSession, StatisticsDistribution } from "@/types";
+import type { GameSession, SessionSummary } from "@/types";
 import { formatPlayTime } from "@/utils/dateTime";
 import { getGameDisplayName, getVisibleGameCover } from "@/utils/game";
 import type { Report } from "./report";
@@ -9,7 +9,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 export function describe(
 	report: Report,
-	sessions: StatisticsDistribution | undefined,
+	sessions: SessionSummary | undefined,
 	locale: string,
 	t: TFunction,
 	replaceCover: boolean,

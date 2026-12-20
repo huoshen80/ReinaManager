@@ -37,6 +37,10 @@ pub struct GameLastPlayed {
 pub struct StatisticsDistribution {
     pub hourly: [i64; 24],
     pub weekdays: [i64; 7],
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct SessionSummary {
     pub session_count: u64,
     pub first: Option<game_sessions::Model>,
     pub longest: Option<game_sessions::Model>,
@@ -101,7 +105,6 @@ fn aggregate_session_distribution<Tz: TimeZone>(
     timezone: &Tz,
 ) -> Result<StatisticsDistribution, DbErr> {
     let mut distribution = StatisticsDistribution::default();
-    let mut latest_key = None;
 
     for session in sessions {
         if session.duration <= 0 {
@@ -113,35 +116,6 @@ fn aggregate_session_distribution<Tz: TimeZone>(
         let weekday = usize::try_from(start.weekday().num_days_from_sunday())
             .map_err(|_| custom_error("星期索引无效"))?;
         let duration = i64::from(session.duration);
-        let order = |s: &game_sessions::Model| (s.start_time, s.session_id);
-        if session.end_time > session.start_time {
-            let end = timestamp_in_timezone(timezone, session.end_time)?;
-            // 凌晨五点前仍归入前一晚，只调整时刻的排序，不改变展示日期。
-            let key = (
-                end.hour() < 5,
-                end.time(),
-                std::cmp::Reverse(order(session)),
-            );
-            if latest_key.is_none_or(|previous| key > previous) {
-                latest_key = Some(key);
-                distribution.latest_end = Some(session.clone());
-            }
-        }
-        distribution.session_count += 1;
-        if distribution
-            .first
-            .as_ref()
-            .is_none_or(|first| order(session) < order(first))
-        {
-            distribution.first = Some(session.clone());
-        }
-        if distribution.longest.as_ref().is_none_or(|longest| {
-            session.duration > longest.duration
-                || (session.duration == longest.duration && order(session) < order(longest))
-        }) {
-            distribution.longest = Some(session.clone());
-        }
-
         distribution.hourly[hour] = distribution.hourly[hour]
             .checked_add(duration)
             .ok_or_else(|| custom_error("小时分布时长溢出"))?;
@@ -151,6 +125,43 @@ fn aggregate_session_distribution<Tz: TimeZone>(
     }
 
     Ok(distribution)
+}
+
+fn aggregate_session_summary<Tz: TimeZone>(
+    sessions: &[game_sessions::Model],
+    timezone: &Tz,
+) -> Result<SessionSummary, DbErr> {
+    use std::cmp::Reverse;
+
+    let mut count = 0;
+    let mut first = None;
+    let mut longest = None;
+    let mut latest = None;
+    let order = |s: &game_sessions::Model| (s.start_time, s.session_id);
+    let length = |s: &game_sessions::Model| (s.duration, Reverse(order(s)));
+    for session in sessions.iter().filter(|s| s.duration > 0) {
+        count += 1;
+        if first.is_none_or(|s| order(session) < order(s)) {
+            first = Some(session);
+        }
+        if longest.is_none_or(|s| length(session) > length(s)) {
+            longest = Some(session);
+        }
+        if session.end_time > session.start_time {
+            let end = timestamp_in_timezone(timezone, session.end_time)?;
+            // 凌晨五点前仍归入前一晚，只调整时刻的排序，不改变展示日期。
+            let key = (end.hour() < 5, end.time(), Reverse(order(session)));
+            if latest.is_none_or(|(previous, _)| key > previous) {
+                latest = Some((key, session));
+            }
+        }
+    }
+    Ok(SessionSummary {
+        session_count: count,
+        first: first.cloned(),
+        longest: longest.cloned(),
+        latest_end: latest.map(|(_, s)| s.clone()),
+    })
 }
 
 fn manual_session_end_time(
@@ -706,13 +717,12 @@ impl GameStatsRepository {
             .await
     }
 
-    /// 获取指定游戏和日期范围内的会话开始时段分布。
-    pub async fn get_statistics_distribution(
+    async fn sessions_in_range(
         db: &DatabaseConnection,
         game_ids: Option<Vec<i32>>,
         start_date: &str,
         end_date: &str,
-    ) -> Result<StatisticsDistribution, DbErr> {
+    ) -> Result<Vec<game_sessions::Model>, DbErr> {
         if game_ids.iter().flatten().any(|game_id| *game_id <= 0) {
             return Err(custom_error("游戏 ID 必须大于零"));
         }
@@ -725,13 +735,31 @@ impl GameStatsRepository {
             }
             query = query.filter(game_sessions::Column::GameId.is_in(ids));
         }
-        let sessions = query
+        query
             .filter(game_sessions::Column::StartTime.gte(start_timestamp))
             .filter(game_sessions::Column::StartTime.lt(end_timestamp))
             .all(db)
-            .await?;
+            .await
+    }
 
+    pub async fn get_statistics_distribution(
+        db: &DatabaseConnection,
+        game_ids: Option<Vec<i32>>,
+        start_date: &str,
+        end_date: &str,
+    ) -> Result<StatisticsDistribution, DbErr> {
+        let sessions = Self::sessions_in_range(db, game_ids, start_date, end_date).await?;
         aggregate_session_distribution(&sessions, &Local)
+    }
+
+    pub async fn get_session_summary(
+        db: &DatabaseConnection,
+        game_ids: Vec<i32>,
+        start_date: &str,
+        end_date: &str,
+    ) -> Result<SessionSummary, DbErr> {
+        let sessions = Self::sessions_in_range(db, Some(game_ids), start_date, end_date).await?;
+        aggregate_session_summary(&sessions, &Local)
     }
 }
 
@@ -922,9 +950,24 @@ pub(crate) mod tests {
             session(4, timestamp(5, 3), timestamp(5, 4), 0),
             session(5, timestamp(6, 4), timestamp(6, 3), 60),
         ];
-        let stats = aggregate_session_distribution(&sessions, &timezone()).unwrap();
+        let stats = aggregate_session_summary(&sessions, &timezone()).unwrap();
+        assert_eq!(stats.session_count, 4);
+        assert_eq!(stats.first.as_ref(), Some(&sessions[0]));
         assert_eq!(stats.latest_end.as_ref(), Some(&sessions[1]));
         assert_eq!(stats.longest.as_ref(), Some(&sessions[0]));
+    }
+
+    #[test]
+    fn summary_breaks_ties_by_start_time_then_id() {
+        let sessions = [
+            session(1, timestamp(2, 20), timestamp(2, 22), 120),
+            session(3, timestamp(1, 20), timestamp(1, 22), 120),
+            session(2, timestamp(1, 20), timestamp(1, 22), 120),
+        ];
+        let stats = aggregate_session_summary(&sessions, &timezone()).unwrap();
+        for record in [stats.first, stats.longest, stats.latest_end] {
+            assert_eq!(record.as_ref(), Some(&sessions[2]));
+        }
     }
 
     #[test]
@@ -939,9 +982,13 @@ pub(crate) mod tests {
             aggregate_session_distribution(&sessions, &timezone()).expect("时段统计应成功");
 
         assert_eq!(distribution.hourly[9], 120);
-        assert_eq!(distribution.session_count, 3);
-        assert_eq!(distribution.first.as_ref(), Some(&sessions[0]));
-        assert_eq!(distribution.longest.as_ref(), Some(&sessions[0]));
+        assert_eq!(
+            serde_json::to_value(&distribution).unwrap(),
+            serde_json::json!({
+                "hourly": distribution.hourly,
+                "weekdays": distribution.weekdays
+            })
+        );
         assert_eq!(distribution.hourly[20], 45);
         assert_eq!(distribution.weekdays[4], 120);
         assert_eq!(distribution.weekdays[5], 45);
@@ -974,6 +1021,30 @@ pub(crate) mod tests {
         assert_eq!(end, timestamp(3, 0));
         assert!(date_range_timestamps(&timezone(), "2026-01-03", "2026-01-02").is_err());
         assert!(date_range_timestamps(&timezone(), "2026/01/01", "2026-01-02").is_err());
+    }
+
+    #[tokio::test]
+    async fn session_summary_respects_visible_games_and_local_day_boundaries() {
+        let db = test_database().await;
+        let day = "2026-01-02";
+        let (start, end) = date_range_timestamps(&Local, day, day).unwrap();
+        for at in [start - 60, start, end] {
+            GameStatsRepository::record_session_with_statistics(&db, 1, at, at + 60, 1)
+                .await
+                .unwrap();
+        }
+        for ids in [vec![], vec![2]] {
+            let summary = GameStatsRepository::get_session_summary(&db, ids, day, day)
+                .await
+                .unwrap();
+            assert_eq!(summary.session_count, 0);
+            assert!(summary.first.is_none());
+        }
+        let summary = GameStatsRepository::get_session_summary(&db, vec![1], day, day)
+            .await
+            .unwrap();
+        assert_eq!(summary.session_count, 1);
+        assert_eq!(summary.first.unwrap().start_time, start);
     }
 
     #[tokio::test]

@@ -1,4 +1,6 @@
-use crate::database::repository::game_stats_repository::{GameLastPlayed, StatisticsDistribution};
+use crate::database::repository::game_stats_repository::{
+    GameLastPlayed, SessionSummary, StatisticsDistribution,
+};
 use crate::database::service;
 use sea_orm::DatabaseConnection;
 use tauri::State;
@@ -90,4 +92,14 @@ pub async fn get_statistics_distribution(
     end_date: String,
 ) -> Result<StatisticsDistribution, String> {
     service::get_statistics_distribution_data(&db, Some(game_ids), start_date, end_date).await
+}
+
+#[tauri::command]
+pub async fn get_session_summary(
+    db: State<'_, DatabaseConnection>,
+    game_ids: Vec<i32>,
+    start_date: String,
+    end_date: String,
+) -> Result<SessionSummary, String> {
+    service::get_session_summary_data(&db, game_ids, start_date, end_date).await
 }

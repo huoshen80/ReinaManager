@@ -27,6 +27,8 @@ export const statsKeys = {
 		[...statsKeys.all, "recentSessionsForGames", gameIds, limit] as const,
 	distribution: (gameIds: number[], startDate: string, endDate: string) =>
 		[...statsKeys.all, "distribution", gameIds, startDate, endDate] as const,
+	sessionSummary: (gameIds: number[], startDate: string, endDate: string) =>
+		[...statsKeys.all, "sessionSummary", gameIds, startDate, endDate] as const,
 	totalPlayTime: () => [...statsKeys.all, "totalPlayTime"] as const,
 	weekPlayTime: () => [...statsKeys.all, "weekPlayTime"] as const,
 	todayPlayTime: () => [...statsKeys.all, "todayPlayTime"] as const,
@@ -168,6 +170,18 @@ function useStatisticsDistribution(
 		queryFn: () =>
 			statsService.getStatisticsDistribution(gameIds, startDate, endDate),
 		enabled: enabled && gameIds.length > 0,
+	});
+}
+
+export function useSessionSummary(
+	gameIds: number[],
+	startDate: string,
+	endDate: string,
+) {
+	return useQuery({
+		queryKey: statsKeys.sessionSummary(gameIds, startDate, endDate),
+		queryFn: () => statsService.getSessionSummary(gameIds, startDate, endDate),
+		enabled: gameIds.length > 0 && !!startDate && !!endDate,
 	});
 }
 

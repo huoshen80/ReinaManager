@@ -2,7 +2,7 @@ import Close from "@mui/icons-material/Close";
 import { CircularProgress, Dialog, MenuItem, Select } from "@mui/material";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useStatisticsDistribution } from "@/hooks/queries/useStats";
+import { useSessionSummary } from "@/hooks/queries/useStats";
 import type { GameData, GameStatistics } from "@/types";
 import { formatLocalDate } from "../Stats/statsData";
 import { describe } from "./describe";
@@ -58,11 +58,10 @@ export default function AnnualReport({
 		[games, statistics, year, today],
 	);
 	const ids = useMemo(() => games.map((g) => g.id), [games]);
-	const query = useStatisticsDistribution(
+	const query = useSessionSummary(
 		ids,
 		report?.startDate ?? "",
 		report?.endDate ?? "",
-		{ enabled: !!report },
 	);
 	const data = useMemo(
 		() =>

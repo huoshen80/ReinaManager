@@ -117,10 +117,9 @@ pub(super) async fn execute_with_app(
             end_date,
         } => {
             let scope = (!game_ids.is_empty()).then_some(game_ids);
-            let distribution =
-                service::get_statistics_distribution_data(db, scope, start_date, end_date).await?;
-            // CLI 的分布查询只返回聚合值，不暴露单次会话。
-            Ok(json!({"hourly": distribution.hourly, "weekdays": distribution.weekdays}))
+            encode(
+                service::get_statistics_distribution_data(db, scope, start_date, end_date).await?,
+            )
         }
         Request::StatsAddSession {
             game_id,

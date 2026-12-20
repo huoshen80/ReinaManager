@@ -7,6 +7,7 @@ import type {
 	GameLastPlayed,
 	GameSession,
 	GameStatistics,
+	SessionSummary,
 	StatisticsDistribution,
 } from "@/types";
 import { BaseService } from "./base";
@@ -151,6 +152,17 @@ class StatsService extends BaseService {
 		endDate: string,
 	): Promise<StatisticsDistribution> {
 		return this.invoke<StatisticsDistribution>("get_statistics_distribution", {
+			gameIds,
+			startDate,
+			endDate,
+		});
+	}
+	async getSessionSummary(
+		gameIds: number[],
+		startDate: string,
+		endDate: string,
+	) {
+		return this.invoke<SessionSummary>("get_session_summary", {
 			gameIds,
 			startDate,
 			endDate,
