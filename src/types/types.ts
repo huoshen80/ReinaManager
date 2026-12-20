@@ -537,6 +537,10 @@ export interface GameLastPlayed {
 export interface StatisticsDistribution {
 	hourly: number[];
 	weekdays: number[];
+	session_count: number;
+	first: GameSession | null;
+	longest: GameSession | null;
+	latest_end: GameSession | null;
 }
 
 /** 游戏时间统计 */

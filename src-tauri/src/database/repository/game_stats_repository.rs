@@ -37,6 +37,10 @@ pub struct GameLastPlayed {
 pub struct StatisticsDistribution {
     pub hourly: [i64; 24],
     pub weekdays: [i64; 7],
+    pub session_count: u64,
+    pub first: Option<game_sessions::Model>,
+    pub longest: Option<game_sessions::Model>,
+    pub latest_end: Option<game_sessions::Model>,
 }
 
 fn custom_error(message: impl Into<String>) -> DbErr {
@@ -97,6 +101,7 @@ fn aggregate_session_distribution<Tz: TimeZone>(
     timezone: &Tz,
 ) -> Result<StatisticsDistribution, DbErr> {
     let mut distribution = StatisticsDistribution::default();
+    let mut latest_key = None;
 
     for session in sessions {
         if session.duration <= 0 {
@@ -108,6 +113,34 @@ fn aggregate_session_distribution<Tz: TimeZone>(
         let weekday = usize::try_from(start.weekday().num_days_from_sunday())
             .map_err(|_| custom_error("星期索引无效"))?;
         let duration = i64::from(session.duration);
+        let order = |s: &game_sessions::Model| (s.start_time, s.session_id);
+        if session.end_time > session.start_time {
+            let end = timestamp_in_timezone(timezone, session.end_time)?;
+            // 凌晨五点前仍归入前一晚，只调整时刻的排序，不改变展示日期。
+            let key = (
+                end.hour() < 5,
+                end.time(),
+                std::cmp::Reverse(order(session)),
+            );
+            if latest_key.is_none_or(|previous| key > previous) {
+                latest_key = Some(key);
+                distribution.latest_end = Some(session.clone());
+            }
+        }
+        distribution.session_count += 1;
+        if distribution
+            .first
+            .as_ref()
+            .is_none_or(|first| order(session) < order(first))
+        {
+            distribution.first = Some(session.clone());
+        }
+        if distribution.longest.as_ref().is_none_or(|longest| {
+            session.duration > longest.duration
+                || (session.duration == longest.duration && order(session) < order(longest))
+        }) {
+            distribution.longest = Some(session.clone());
+        }
 
         distribution.hourly[hour] = distribution.hourly[hour]
             .checked_add(duration)
@@ -881,6 +914,20 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn latest_end_compares_local_nights_independently_of_session_length() {
+        let sessions = [
+            session(1, timestamp(1, 16), timestamp(1, 23), 420),
+            session(2, timestamp(2, 23), timestamp(3, 2), 180),
+            session(3, timestamp(4, 4), timestamp(4, 5), 60),
+            session(4, timestamp(5, 3), timestamp(5, 4), 0),
+            session(5, timestamp(6, 4), timestamp(6, 3), 60),
+        ];
+        let stats = aggregate_session_distribution(&sessions, &timezone()).unwrap();
+        assert_eq!(stats.latest_end.as_ref(), Some(&sessions[1]));
+        assert_eq!(stats.longest.as_ref(), Some(&sessions[0]));
+    }
+
+    #[test]
     fn session_distribution_uses_local_start_hour_and_weekday() {
         let sessions = vec![
             session(1, timestamp(1, 9), timestamp(1, 11), 90),
@@ -892,6 +939,9 @@ pub(crate) mod tests {
             aggregate_session_distribution(&sessions, &timezone()).expect("时段统计应成功");
 
         assert_eq!(distribution.hourly[9], 120);
+        assert_eq!(distribution.session_count, 3);
+        assert_eq!(distribution.first.as_ref(), Some(&sessions[0]));
+        assert_eq!(distribution.longest.as_ref(), Some(&sessions[0]));
         assert_eq!(distribution.hourly[20], 45);
         assert_eq!(distribution.weekdays[4], 120);
         assert_eq!(distribution.weekdays[5], 45);
