@@ -667,7 +667,7 @@
 			"missing": "Some covers could not load and were replaced.",
 			"moments": "Days to remember",
 			"months": "A story for each month",
-			"monthTotal": "Monthly totals and leading games",
+			"monthTotal": "Month total {{time}} · Game share {{share}}",
 			"nextPage": "Next",
 			"nickname": "Signature (optional)",
 			"note": "Note to self (optional)",

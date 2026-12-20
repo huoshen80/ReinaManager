@@ -56,10 +56,6 @@ header strong {
 .month span {
 	text-align: right;
 }
-.month i {
-	grid-column: 1 / -1;
-	margin: 0;
-}
 .game {
 	border-bottom: 1px solid var(--line);
 	padding: 14px 0;

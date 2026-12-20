@@ -123,16 +123,14 @@ section:has(.ranking) h2 {
 .game:where(:first-child) b {
 	font-size: 1.38em;
 }
-.game b,
-.month b {
+.game b {
 	overflow: hidden;
 	display: -webkit-box;
 	-webkit-line-clamp: 2;
 	-webkit-box-orient: vertical;
 }
 .brands i,
-.game i,
-.month i {
+.game i {
 	animation: grow 1s ease both;
 	transform-origin: left;
 }
@@ -172,6 +170,26 @@ section:has(.ranking) h2 {
 		italic 23px Georgia,
 		serif;
 	margin-bottom: auto;
+}
+.month[data-detail]:is(:hover, :focus-visible)::before {
+	content: attr(data-detail);
+	position: absolute;
+	z-index: 1;
+	inset: 0 0 auto;
+	padding: 8px;
+	background: #11132bd9;
+	color: white;
+	font-size: 13px;
+	text-align: center;
+	text-wrap: balance;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.month img {
+		transition: transform 0.4s ease;
+	}
+	.month:is(:hover, :focus-visible) img {
+		transform: scale(1.06);
+	}
 }
 .month span,
 .records b,
@@ -279,7 +297,6 @@ section:has(.ranking) h2 {
 			.facts div,
 			.calendar i,
 			.game i,
-			.month i,
 			aside p
 		) {
 		animation: none;

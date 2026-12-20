@@ -89,8 +89,8 @@ footer,
 	top: 16px;
 }
 .months .month b {
+	display: block;
 	white-space: nowrap;
-	overflow: hidden;
 	text-overflow: ellipsis;
 	margin: 6px 0;
 }

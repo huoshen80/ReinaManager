@@ -641,7 +641,7 @@
 			"missing": "部分封面无法加载，已使用占位图。",
 			"moments": "值得记住的日子",
 			"months": "每月的主角",
-			"monthTotal": "每月总时长与当月代表作",
+			"monthTotal": "当月共 {{time}} · 本作占 {{share}}",
 			"nextPage": "下一页",
 			"nickname": "署名（选填）",
 			"note": "写给自己的话（选填）",

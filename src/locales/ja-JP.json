@@ -641,7 +641,7 @@
 			"missing": "一部の画像を読み込めず代替表示しています。",
 			"moments": "心に残る日々",
 			"months": "月ごとの主役",
-			"monthTotal": "各月の合計と代表作",
+			"monthTotal": "月間 {{time}} · 本作の割合 {{share}}",
 			"nextPage": "次へ",
 			"nickname": "署名（任意）",
 			"note": "自分への一言（任意）",

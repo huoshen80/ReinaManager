@@ -36,10 +36,10 @@
   <div class="brands" data-if="brands" data-list="brands"><div><b data-text="name"></b><em><i data-width="width"></i></em><span data-text="time"></span></div></div>
 </section>
 
-<section><h2 data-text="monthsLabel">{{monthsLabel}}</h2><p data-text="monthlyHint"></p>
+<section><h2 data-text="monthsLabel">{{monthsLabel}}</h2>
   <div class="months" data-list="months">
     <div class="month"><img data-cover="cover" alt=""><small data-text="month"></small>
-    <b data-text="name"></b><span data-text="duration"></span><i data-width="width"></i></div>
+    <b data-text="name"></b><span data-if="duration" data-text="duration"></span></div>
   </div>
 </section>
 

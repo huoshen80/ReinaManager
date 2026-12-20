@@ -218,7 +218,6 @@ export function describe(
 		gameRecords,
 		rank: t("pages.AnnualReport.rank", "陪伴最久的作品"),
 		monthsLabel: t("pages.AnnualReport.months", "每月的主角"),
-		monthlyHint: t("pages.AnnualReport.monthTotal", "每月总时长与当月代表作"),
 		moments: t("pages.AnnualReport.moments", "值得记住的日子"),
 		calendarLabel: t("pages.AnnualReport.calendar", "这一年的足迹"),
 		calendarHint: t(
@@ -244,12 +243,27 @@ export function describe(
 			share: percent(playtime / totalPlayTime),
 			width: percent(playtime / top.playtime),
 		})),
-		months: months.map(({ date, winner, playtime }) => ({
-			month: date.slice(5),
-			name: winner?.game.name ?? "",
-			cover: winner?.game.cover ?? "",
-			duration: playtime ? formatPlayTime(playtime) : "—",
-			width: percent(playtime / best.playtime),
-		})),
+		months: months.map(({ date, winner, playtime }) => {
+			const month = date.slice(5);
+			if (!playtime || !winner)
+				return {
+					month,
+					name: playtime ? "—" : t("home.focus.notPlayedShort", "未游玩"),
+				};
+			return {
+				month,
+				detail: t(
+					"pages.AnnualReport.monthTotal",
+					"当月共 {{time}} · 本作占 {{share}}",
+					{
+						time: formatPlayTime(playtime),
+						share: percent(winner.playtime / playtime),
+					},
+				),
+				name: winner.game.name,
+				cover: winner.game.cover,
+				duration: formatPlayTime(winner.playtime),
+			};
+		}),
 	};
 }

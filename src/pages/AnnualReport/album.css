@@ -80,7 +80,6 @@
 .facts b,
 .brands b,
 .game b,
-.month b,
 .records b {
 	display: block;
 }
@@ -108,8 +107,7 @@
 .game em {
 	color: var(--accent);
 }
-.game i,
-.month i {
+.game i {
 	display: block;
 	height: 4px;
 	background: var(--accent);
@@ -118,6 +116,12 @@
 .month {
 	min-width: 0;
 	font-size: 15px;
+}
+.month b {
+	overflow: hidden;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
 }
 .calendar {
 	display: grid;

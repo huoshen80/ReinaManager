@@ -55,6 +55,13 @@ export function Story({ data, design, sharing, onShare, children }: Props) {
 		const style = document.createElement("style");
 		style.textContent = base + css;
 		const node = current.cloneNode(true) as HTMLElement;
+		node.querySelectorAll<HTMLElement>(".month").forEach((card, i) => {
+			const { detail, name, duration } = data.months[i];
+			if (!detail) return;
+			card.tabIndex = 0;
+			card.dataset.detail = detail;
+			card.setAttribute("aria-label", `${name} · ${duration} · ${detail}`);
+		});
 		for (const img of node.querySelectorAll<HTMLImageElement>(
 			"img[data-source]",
 		)) {
@@ -73,7 +80,7 @@ export function Story({ data, design, sharing, onShare, children }: Props) {
 					item.style.setProperty("--i", String(i));
 			});
 		shadow.replaceChildren(style, node);
-	}, [current, data.fallbackCover]);
+	}, [current, data]);
 	useEffect(() => {
 		if (sharing) return;
 		function handle(e: KeyboardEvent) {
