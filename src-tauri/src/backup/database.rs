@@ -45,7 +45,9 @@ pub(crate) async fn backup_library(db: &DatabaseConnection) -> Result<BackupResu
 
 async fn backup_data_file(db: &DatabaseConnection, covers: &Path) -> Result<BackupResult, String> {
     let backup_dir = resolve_backup_dir(db).await?;
-    let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let timestamp = chrono::Utc::now()
+        .format(reina_path::BACKUP_UTC_FORMAT)
+        .to_string();
     let name = next_backup_filename(&backup_dir, "reina_data_", &timestamp, ".7z")?;
     backup_data_archive_to(db, &[covers], &backup_dir.join(name), None, false).await
 }

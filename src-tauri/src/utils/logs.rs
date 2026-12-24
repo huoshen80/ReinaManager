@@ -15,7 +15,16 @@ pub async fn open_log_directory(app: &tauri::AppHandle) -> Result<(), String> {
 
 pub fn setup_logging(app: &tauri::App) -> tauri::Result<()> {
     let builder = tauri_plugin_log::Builder::default()
-        .timezone_strategy(TimezoneStrategy::UseLocal)
+        .timezone_strategy(TimezoneStrategy::UseUtc)
+        .format(|out, message, record| {
+            out.finish(format_args!(
+                "[{}][{}][{}] {}",
+                chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ"),
+                record.level(),
+                record.target(),
+                message
+            ))
+        })
         .level(log::LevelFilter::Debug)
         .level_for("reqwest::connect", log::LevelFilter::Warn)
         .level_for("hyper", log::LevelFilter::Warn)

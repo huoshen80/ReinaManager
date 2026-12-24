@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use chrono::Local;
+use chrono::Utc;
 use reina_path::{next_backup_filename, temporary_sibling_path};
 use sea_orm_migration::sea_orm::{ConnectionTrait, DbBackend, DbErr, Statement};
 
@@ -141,7 +141,7 @@ async fn create_verified_backup(
         ))
     })?;
 
-    let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let timestamp = Utc::now().format(reina_path::BACKUP_UTC_FORMAT).to_string();
     let prefix = format!(
         "reina_manager_pre_migration_v{}_",
         version.trim_start_matches('v')

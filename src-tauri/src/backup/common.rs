@@ -66,13 +66,27 @@ pub async fn resolve_backup_dir(db: &DatabaseConnection) -> Result<PathBuf, Stri
     Ok(backup_dir)
 }
 
+/// 返回文件名中的日历时间和 UTC 标记。旧整库批次缺少时区，不能当作 UTC 解析。
+pub(super) fn parse_backup_stamp(id: &str) -> Option<(chrono::NaiveDateTime, bool)> {
+    let (stamp, rest) = id.split_at_checked(15)?;
+    let suffix = rest.strip_prefix('Z').unwrap_or(rest);
+    if !suffix.is_empty() {
+        let digits = suffix.strip_prefix('_')?;
+        if digits.len() != 3 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+    }
+    let time = chrono::NaiveDateTime::parse_from_str(stamp, "%Y%m%d_%H%M%S").ok()?;
+    (time.format("%Y%m%d_%H%M%S").to_string() == stamp).then_some((time, rest.starts_with('Z')))
+}
+
 pub fn cleanup_auto_backup_batches(
     backup_dir: &Path,
     max_count: usize,
 ) -> Result<Vec<String>, String> {
     let max_count = max_count.max(1);
     let entries = fs::read_dir(backup_dir).map_err(|e| format!("读取备份目录失败: {}", e))?;
-    let mut batches: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+    let mut batches: BTreeMap<(bool, String), Vec<PathBuf>> = BTreeMap::new();
 
     for entry in entries {
         let entry = entry.map_err(|e| format!("读取备份文件失败: {}", e))?;
@@ -85,9 +99,14 @@ pub fn cleanup_auto_backup_batches(
             continue;
         };
 
-        let batch_id = extract_auto_backup_batch_id(file_name);
-        if let Some(batch_id) = batch_id {
-            batches.entry(batch_id.to_string()).or_default().push(path);
+        if let Some(batch_id) = extract_auto_backup_batch_id(file_name)
+            && let Some((_, utc)) = parse_backup_stamp(batch_id)
+        {
+            // 升级前的本地时间没有时区信息，旧批次排在 UTC 批次之前，避免误删新备份。
+            batches
+                .entry((utc, batch_id.to_string()))
+                .or_default()
+                .push(path);
         }
     }
 
@@ -181,6 +200,23 @@ mod tests {
         assert_eq!(deleted.len(), 2);
         assert!(root.join("reina_data_auto_20260103_000000.7z").exists());
         assert!(root.join("reina_manager_20250101_000000.db").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn local_batches_precede_utc_batches_even_when_the_clock_moves_back() {
+        let root = std::env::temp_dir().join(uuid::Uuid::now_v7().to_string());
+        fs::create_dir_all(&root).unwrap();
+        let old = root.join("reina_data_auto_20260102_050000.7z");
+        let new = root.join("reina_data_auto_20260101_210001Z.7z");
+        let newest = root.join("reina_data_auto_20260101_210001Z_001.7z");
+        for path in [&old, &new, &newest] {
+            fs::write(path, b"backup").unwrap();
+        }
+        cleanup_auto_backup_batches(&root, 2).unwrap();
+        assert!(!old.exists() && new.exists() && newest.exists());
+        cleanup_auto_backup_batches(&root, 1).unwrap();
+        assert!(!new.exists() && newest.exists());
         fs::remove_dir_all(root).unwrap();
     }
 

@@ -96,6 +96,9 @@ pub fn get_default_savedata_backup_path() -> Result<PathBuf, String> {
     Ok(get_base_data_dir()?.join(BACKUP_SUBDIR))
 }
 
+/// 存档和整库备份共用 UTC 时间，序号追加在 Z 之后。
+pub const BACKUP_UTC_FORMAT: &str = "%Y%m%d_%H%M%SZ";
+
 /// 为同一秒内创建的备份分配不会覆盖现有文件的编号。
 ///
 /// `artifacts` 列出共享该编号的所有产物；任意一个产物已存在都会跳过该编号。

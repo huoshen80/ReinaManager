@@ -46,7 +46,9 @@ pub async fn create_auto_backup(
     ensure_database_backup_available()?;
 
     let backup_dir = resolve_backup_dir(&db).await?;
-    let timestamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let timestamp = chrono::Utc::now()
+        .format(reina_path::BACKUP_UTC_FORMAT)
+        .to_string();
     let batch_id = next_backup_id(
         &backup_dir,
         &timestamp,
