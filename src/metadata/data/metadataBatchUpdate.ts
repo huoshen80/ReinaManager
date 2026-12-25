@@ -17,7 +17,7 @@ import {
 async function batchUpdateCommon(
 	type: "vndb" | "bgm",
 	fetchFunction: (ids: string[]) => Promise<GameMetadataDraft[]>,
-	getAllIdsFunction: () => Promise<Array<[number, string]>>,
+	getAllIdsFunction: () => Promise<Array<[string, string]>>,
 	source: "vndb" | "bgm",
 ): Promise<{
 	total: number;
@@ -46,7 +46,7 @@ async function batchUpdateCommon(
 			}
 		}
 
-		const updates: Array<[number, UpdateGameParams]> = [];
+		const updates: Array<[string, UpdateGameParams]> = [];
 
 		for (const [gameId, apiId] of idPairs) {
 			const data = resultByApiId.get(apiId);

@@ -7,6 +7,7 @@ import type {
 	SteamLaunchTargetScanResult,
 } from "@/services/invoke/fileService";
 import type { GameData, GameLaunchType } from "@/types";
+import type { GameId } from "@/types/identity";
 import { getUserErrorMessage } from "@/utils/errors";
 import { isSteamTargetPathMatch } from "./SteamLaunchAssociationDialog";
 
@@ -21,7 +22,7 @@ interface UseSteamAssociationOptions {
 }
 
 interface SteamAssociationGame {
-	id: number;
+	id: string;
 	launch_type?: GameLaunchType | null;
 	steam_launch_id?: string | null;
 }
@@ -54,7 +55,7 @@ export function useSteamAssociation({
 
 	const syncDraft = useCallback(
 		(
-			gameId: number,
+			gameId: GameId,
 			nextLaunchType: GameLaunchType,
 			nextSteamLaunchId: string,
 		) => {

@@ -5,6 +5,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { GameDirectoryScanMode, ScanResult } from "@/types";
+import type { GameId } from "@/types/identity";
 import { BaseService } from "./base";
 
 export interface CoverCleanupResult {
@@ -17,6 +18,7 @@ export interface BackupResult {
 	success: boolean;
 	path: string | null;
 	message: string;
+	warning?: string | null;
 }
 
 export interface ImportResult {
@@ -205,7 +207,7 @@ class FileService extends BaseService {
 	/**
 	 * 从剪贴板导入图片到临时文件
 	 */
-	async importClipboardImageToTemp(gameId: number): Promise<string> {
+	async importClipboardImageToTemp(gameId: GameId): Promise<string> {
 		return this.invoke<string>("import_clipboard_image_to_temp", { gameId });
 	}
 

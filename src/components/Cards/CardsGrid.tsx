@@ -1,14 +1,15 @@
 import { memo } from "react";
 import type { GameData } from "@/types";
+import type { CollectionId, GameId } from "@/types/identity";
 import { GameCardItem } from "./CardItem";
 import { CARDS_GRID_CLASS, useCardsGridLayout } from "./CardsGridLayout";
 import { CardsSelectionArea } from "./CardsSelectionArea";
 import { useCardsController } from "./useCardsController";
 
 interface CardsGridProps {
-	gameIds: number[];
-	displayById: Map<number, GameData>;
-	categoryId?: number;
+	gameIds: GameId[];
+	displayById: Map<string, GameData>;
+	categoryId?: CollectionId;
 }
 
 /**

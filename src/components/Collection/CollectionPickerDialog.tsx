@@ -20,6 +20,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { GameListStateView } from "@/components/GameListStateView";
 import {
 	useAddGamesToCategories,
 	useCategories,
@@ -28,16 +29,17 @@ import {
 	useSetGameCategories,
 } from "@/hooks/queries/useCollections";
 import { snackbar } from "@/providers/snackBar";
+import type { GameId } from "@/types/identity";
 
 interface CollectionPickerDialogProps {
 	open: boolean;
 	mode: "add" | "manage";
-	gameIds: number[];
+	gameIds: GameId[];
 	onClose: () => void;
 	onSaved?: () => void;
 }
 
-function toggleId(ids: number[], targetId: number): number[] {
+function toggleId(ids: string[], targetId: string): string[] {
 	return ids.includes(targetId)
 		? ids.filter((id) => id !== targetId)
 		: [...ids, targetId];
@@ -58,7 +60,7 @@ export function CollectionPickerDialog({
 	const gameCategoryIdsQuery = useGameCategoryIds(manageGameId);
 
 	const [selectedGroupId, setSelectedGroupId] = useState("");
-	const [selectedCategoryIds, setSelectedCategoryIds] = useState<number[]>([]);
+	const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
 
 	const categoriesQuery = useCategories(selectedGroupId || null);
 	const originalCategoryIds = useMemo(
@@ -73,8 +75,13 @@ export function CollectionPickerDialog({
 		addGamesToCategoriesMutation.isPending ||
 		setGameCategoriesMutation.isPending;
 	const isManageLoading = mode === "manage" && gameCategoryIdsQuery.isLoading;
+	const loadError =
+		groupsQuery.error ?? categoriesQuery.error ?? gameCategoryIdsQuery.error;
 	const canSave =
 		gameIds.length > 0 &&
+		!loadError &&
+		!groupsQuery.isLoading &&
+		!categoriesQuery.isLoading &&
 		(mode === "manage" || selectedCategoryIds.length > 0) &&
 		!isSaving &&
 		!isManageLoading;
@@ -84,7 +91,7 @@ export function CollectionPickerDialog({
 
 		const firstGroup = groupsQuery.data?.[0];
 		if (firstGroup && !selectedGroupId) {
-			setSelectedGroupId(firstGroup.id.toString());
+			setSelectedGroupId(firstGroup.id);
 		}
 	}, [groupsQuery.data, open, selectedGroupId]);
 
@@ -188,7 +195,7 @@ export function CollectionPickerDialog({
 							}
 						>
 							{(groupsQuery.data ?? []).map((group) => (
-								<MenuItem key={group.id} value={group.id.toString()}>
+								<MenuItem key={group.id} value={group.id}>
 									{group.name}
 								</MenuItem>
 							))}
@@ -196,7 +203,11 @@ export function CollectionPickerDialog({
 					</FormControl>
 
 					<Box className="min-h-48">
-						{categoriesQuery.isLoading || isManageLoading ? (
+						{loadError ? (
+							<GameListStateView error={loadError}>{null}</GameListStateView>
+						) : groupsQuery.isLoading ||
+							categoriesQuery.isLoading ||
+							isManageLoading ? (
 							<Box className="h-48 flex items-center justify-center">
 								<CircularProgress size={24} />
 							</Box>

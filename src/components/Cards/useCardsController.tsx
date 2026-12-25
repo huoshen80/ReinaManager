@@ -10,6 +10,8 @@ import { useAllGameLastPlayedMap } from "@/hooks/queries/useStats";
 import { snackbar } from "@/providers/snackBar";
 import { useStore } from "@/store/appStore";
 import type { GameData } from "@/types";
+import type { CollectionId, GameId } from "@/types/identity";
+import { parseEntityId } from "@/types/identity";
 import { getGameDisplayName } from "@/utils/game";
 import { getSafeLocale } from "@/utils/locale";
 import { CardsBatchBar } from "./CardsBatchBar";
@@ -18,8 +20,8 @@ import { RightMenuHost } from "./RightMenuHost";
 import type { CardItemProps, RightMenuHostHandle } from "./types";
 
 interface UseCardsControllerOptions {
-	gameIds: number[];
-	categoryId?: number;
+	gameIds: GameId[];
+	categoryId?: CollectionId;
 	enableBatchMode?: boolean;
 	enableSortFieldOverlay?: boolean;
 }
@@ -35,7 +37,7 @@ export function useCardsController({
 	const navigate = useNavigate();
 	const path = useLocation().pathname;
 	const isLibraries = path === "/libraries";
-	const isCollectionCategory = typeof categoryId === "number" && categoryId > 0;
+	const isCollectionCategory = Boolean(parseEntityId(categoryId));
 	const canUseBatchMode =
 		enableBatchMode || isLibraries || isCollectionCategory;
 	const rightMenuRef = useRef<RightMenuHostHandle>(null);
@@ -66,7 +68,7 @@ export function useCardsController({
 		enabled: shouldLoadLastPlayed,
 	});
 	const [batchMode, setBatchMode] = useState(false);
-	const [selectedBatchGameIds, setSelectedBatchGameIds] = useState<number[]>(
+	const [selectedBatchGameIds, setSelectedBatchGameIds] = useState<string[]>(
 		[],
 	);
 	const selectedBatchGameIdSet = useMemo(
@@ -76,7 +78,7 @@ export function useCardsController({
 	const showBatchControls = canUseBatchMode && batchMode;
 	const { mutateAsync: removeGamesFromCategory } = useRemoveGamesFromCategory();
 
-	const toggleBatchGame = useCallback((gameId: number) => {
+	const toggleBatchGame = useCallback((gameId: GameId) => {
 		setSelectedBatchGameIds((prev) =>
 			prev.includes(gameId)
 				? prev.filter((id) => id !== gameId)
@@ -85,7 +87,7 @@ export function useCardsController({
 	}, []);
 
 	const handleCardClick = useCallback(
-		(cardId: number) => {
+		(cardId: GameId) => {
 			if (showBatchControls) {
 				toggleBatchGame(cardId);
 				return;
@@ -119,7 +121,7 @@ export function useCardsController({
 	);
 
 	const handleContextMenu = useCallback(
-		(event: React.MouseEvent, cardId: number) => {
+		(event: React.MouseEvent, cardId: GameId) => {
 			if (showBatchControls) {
 				event.preventDefault();
 				return;
@@ -136,7 +138,7 @@ export function useCardsController({
 	}, []);
 
 	const handleRemoveFromCategory = useCallback(
-		async (targetGameIds: number[]) => {
+		async (targetGameIds: GameId[]) => {
 			if (!isCollectionCategory || !categoryId) return;
 
 			const targetGameIdSet = new Set(targetGameIds);
@@ -153,7 +155,7 @@ export function useCardsController({
 	);
 
 	const handleRemoveSingleFromCategory = useCallback(
-		async (cardId: number) => {
+		async (cardId: GameId) => {
 			try {
 				await handleRemoveFromCategory([cardId]);
 				snackbar.success(

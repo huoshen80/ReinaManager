@@ -12,8 +12,8 @@ import { type GameIndex, UNKNOWN_DEVELOPER_KEY } from "@/utils/game/gameIndex";
 /**
  * 判断是否为虚拟分类
  */
-export function isVirtualCategory(categoryId: number): boolean {
-	return categoryId < 0;
+export function isVirtualCategory(category: Category): boolean {
+	return category.type === "developer";
 }
 
 function translateDeveloperCategoryName(

@@ -26,6 +26,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { GameListStateView } from "@/components/GameListStateView";
 import { useDebouncedValue } from "@/hooks/common/useDebouncedValue";
 import { useGameIndex } from "@/hooks/features/games/useGameListFacade";
 import {
@@ -34,6 +35,8 @@ import {
 } from "@/hooks/queries/useCollections";
 import { snackbar } from "@/providers/snackBar";
 import type { GameData } from "@/types";
+import type { CollectionId, GameId } from "@/types/identity";
+import { parseEntityId } from "@/types/identity";
 import { getGameDisplayName } from "@/utils/game";
 import {
 	createSearchIndex,
@@ -43,7 +46,7 @@ import {
 interface ManageGamesDialogProps {
 	open: boolean;
 	onClose: () => void;
-	categoryId: number;
+	categoryId: CollectionId;
 	categoryName?: string;
 }
 
@@ -52,7 +55,7 @@ const GAMES_PER_PAGE = 10;
 interface GameListItemProps {
 	game: GameData;
 	checked: boolean;
-	onClick: (gameId: number) => void;
+	onClick: (gameId: GameId) => void;
 }
 
 /**
@@ -93,9 +96,11 @@ export const ManageGamesDialog: React.FC<ManageGamesDialogProps> = ({
 	categoryName,
 }) => {
 	const { t } = useTranslation();
-	const { index } = useGameIndex();
+	const { index, isLoading, error } = useGameIndex();
 	const displayAllGames = index.displayList;
 	const categoryGameIdsQuery = useCategoryGameIds(categoryId);
+	const loading = isLoading || categoryGameIdsQuery.isPending;
+	const loadError = error ?? categoryGameIdsQuery.error;
 	const updateCategoryGamesMutation = useUpdateCategoryGames();
 
 	// 从缓存获取分类游戏 ID（未经 NSFW 筛选的完整列表）
@@ -112,14 +117,14 @@ export const ManageGamesDialog: React.FC<ManageGamesDialogProps> = ({
 	const rightSearchText = useDebouncedValue(rightSearchInput, 300);
 	const [leftPage, setLeftPage] = useState(1); // 左栏页码
 	const [rightPage, setRightPage] = useState(1); // 右栏页码
-	const [gamesInCategory, setGamesInCategory] = useState<Set<number>>(
+	const [gamesInCategory, setGamesInCategory] = useState<Set<GameId>>(
 		new Set(),
 	); // 当前分类中的游戏ID
 	const [isProcessing, setIsProcessing] = useState(false);
 
 	// 初始化：加载分类游戏
 	useEffect(() => {
-		if (open && categoryId > 0) {
+		if (open && parseEntityId(categoryId)) {
 			setLeftSearchInput("");
 			setRightSearchInput("");
 			setLeftPage(1);
@@ -220,7 +225,7 @@ export const ManageGamesDialog: React.FC<ManageGamesDialogProps> = ({
 	/**
 	 * 添加游戏到分类（左栏点击 → 移到右栏）
 	 */
-	const handleAddGameToCategory = useCallback((gameId: number) => {
+	const handleAddGameToCategory = useCallback((gameId: GameId) => {
 		setGamesInCategory((prev) => {
 			const newSet = new Set(prev);
 			newSet.add(gameId);
@@ -231,7 +236,7 @@ export const ManageGamesDialog: React.FC<ManageGamesDialogProps> = ({
 	/**
 	 * 从分类移除游戏（右栏点击 → 移到左栏）
 	 */
-	const handleRemoveGameFromCategory = useCallback((gameId: number) => {
+	const handleRemoveGameFromCategory = useCallback((gameId: GameId) => {
 		setGamesInCategory((prev) => {
 			const newSet = new Set(prev);
 			newSet.delete(gameId);
@@ -243,7 +248,7 @@ export const ManageGamesDialog: React.FC<ManageGamesDialogProps> = ({
 	 * 保存游戏变更
 	 */
 	const handleSaveGamesChanges = async () => {
-		if (categoryId < 0) {
+		if (!parseEntityId(categoryId)) {
 			console.warn("无法修改虚拟分类");
 			snackbar.warning(
 				t(
@@ -312,8 +317,18 @@ export const ManageGamesDialog: React.FC<ManageGamesDialogProps> = ({
 				</Box>
 			</DialogTitle>
 			<DialogContent>
+				{(loading || !!loadError) && (
+					<GameListStateView loading={loading} error={loadError}>
+						{null}
+					</GameListStateView>
+				)}
 				{/* 双栏穿梭框布局 */}
-				<Box display="flex" gap={3} alignItems="stretch" minHeight={500}>
+				<Box
+					display={loading || loadError ? "none" : "flex"}
+					gap={3}
+					alignItems="stretch"
+					minHeight={500}
+				>
 					{/* 左栏：可用游戏 */}
 					<Paper
 						elevation={2}
@@ -506,7 +521,7 @@ export const ManageGamesDialog: React.FC<ManageGamesDialogProps> = ({
 				<Button
 					variant="contained"
 					onClick={handleSaveGamesChanges}
-					disabled={isProcessing}
+					disabled={isProcessing || loading || !!loadError}
 				>
 					{isProcessing
 						? t("common.saving", "保存中...")

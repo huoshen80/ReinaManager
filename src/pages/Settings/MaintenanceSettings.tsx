@@ -20,7 +20,10 @@ import { type ChangeEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useBlocker } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
-import { useRefreshSettings } from "@/hooks/queries/useSettings";
+import {
+	useImportDatabase,
+	useRefreshSettings,
+} from "@/hooks/queries/useSettings";
 import { snackbar } from "@/providers/snackBar";
 import {
 	type AppTerminationPermit,
@@ -30,7 +33,6 @@ import {
 } from "@/services/appExit";
 import {
 	backupDatabase,
-	importDatabase,
 	selectDatabaseImportFile,
 } from "@/services/fs/dataMaintenance";
 import { openDatabaseBackupFolder } from "@/services/fs/savedataBackup";
@@ -43,6 +45,7 @@ import { SettingsGroup, SettingsItem } from "./SettingsLayout";
 export const DatabaseBackupSettings = () => {
 	const { t } = useTranslation();
 	const refreshSettings = useRefreshSettings();
+	const importDatabaseMutation = useImportDatabase();
 	const [isBackingUp, setIsBackingUp] = useState(false);
 	const [isImporting, setIsImporting] = useState(false);
 	const [needsRestart, setNeedsRestart] = useState(false);
@@ -121,6 +124,7 @@ export const DatabaseBackupSettings = () => {
 						},
 					),
 				);
+				if (result.warning) snackbar.warning(result.warning);
 			} else {
 				snackbar.error(
 					t(
@@ -224,7 +228,7 @@ export const DatabaseBackupSettings = () => {
 				return;
 			}
 
-			const result = await importDatabase(filePath);
+			const result = await importDatabaseMutation.mutateAsync(filePath);
 			if (result.requires_backup_confirmation) {
 				return;
 			}
@@ -400,7 +404,7 @@ export const DatabaseBackupSettings = () => {
 			<Typography variant="caption" color="text.secondary" className="block">
 				{t(
 					"pages.Settings.databaseBackup.backupContentsHelp",
-					"数据备份包含数据库和自定义封面；恢复支持 .7z 数据包和 .db 数据库文件。",
+					"数据备份包含数据库和自定义封面，不含游戏存档。恢复支持 .7z 数据包和 .db 数据库文件。手动导入旧库不会迁移本机存档备份，安装任务不会自动继续。",
 				)}
 			</Typography>
 

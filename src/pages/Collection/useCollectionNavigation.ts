@@ -3,6 +3,7 @@ import { setScrollPosition } from "@/hooks/common/useScrollRestore";
 import { isVirtualCategory } from "@/hooks/features/collections/useVirtualCollections";
 import type { SelectedCategory } from "@/store/appStore";
 import { type Category, DefaultGroup } from "@/types/collection";
+import type { CollectionId } from "@/types/identity";
 
 const SCROLL_CONTAINER_SELECTOR = "main";
 
@@ -14,7 +15,7 @@ type CollectionScrollNavIntent =
 interface UseCollectionNavigationOptions {
 	currentGroupId: string | null;
 	selectedCategory: SelectedCategory;
-	setCurrentGroup: (groupId: string | null) => void;
+	setCurrentGroup: (groupId: CollectionId | null) => void;
 	setSelectedCategory: (category: SelectedCategory) => void;
 }
 
@@ -23,7 +24,7 @@ function getScrollContainer() {
 }
 
 function getCollectionLevelKey(
-	groupId: string | null,
+	groupId: CollectionId | null,
 	category: SelectedCategory,
 ): string {
 	if (!groupId) return "groups";
@@ -56,7 +57,7 @@ export function useCollectionNavigation({
 	}, [currentGroupId, selectedCategory]);
 
 	const handleGroupClick = useCallback(
-		(groupId: string) => {
+		(groupId: CollectionId) => {
 			saveCurrentLevelScroll();
 			navIntentRef.current = { type: "forward" };
 			if (groupId === DefaultGroup.DEVELOPER) {
@@ -74,7 +75,7 @@ export function useCollectionNavigation({
 			saveCurrentLevelScroll();
 			navIntentRef.current = { type: "forward" };
 
-			if (isVirtualCategory(category.id)) {
+			if (isVirtualCategory(category)) {
 				const nextCategory: SelectedCategory = {
 					type: "developer",
 					key: category.virtualKey ?? category.name,

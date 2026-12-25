@@ -29,6 +29,7 @@ import {
 import { snackbar } from "@/providers/snackBar";
 import { useGamePlayStore } from "@/store/gamePlayStore";
 import type { GameSession, GameTimeStats } from "@/types";
+import type { GameId } from "@/types/identity";
 import { formatPlayTime } from "@/utils/dateTime";
 import { getUserErrorMessage } from "@/utils/errors";
 import { getSafeLocale } from "@/utils/locale";
@@ -48,7 +49,7 @@ const SESSION_PAGE_SIZE = 30;
  * GameStatsOverview 组件属性类型
  */
 interface GameStatsOverviewProps {
-	gameID: number;
+	gameID: GameId;
 }
 
 /**
@@ -183,10 +184,12 @@ export const GameStatsOverview: React.FC<GameStatsOverviewProps> = ({
 				color: "primary",
 				icon: <BackupIcon fontSize="small" />,
 				title: t("pages.Detail.backupCount", "存档备份数"),
-				value: backupCountQuery.data ?? 0,
+				value: backupCountQuery.error
+					? getUserErrorMessage(backupCountQuery.error, t)
+					: (backupCountQuery.data ?? "…"),
 			},
 		],
-		[stats, t, backupCountQuery.data],
+		[stats, t, backupCountQuery.data, backupCountQuery.error],
 	);
 
 	const chartData = useMemo(

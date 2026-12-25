@@ -9,6 +9,7 @@ import type { SortOrder } from "@/services/invoke";
 import { collectionService } from "@/services/invoke";
 import type { SelectedCategory } from "@/store/appStore";
 import type { CollectionBackendSortField } from "@/types/collection";
+import type { CollectionId, GameId } from "@/types/identity";
 import {
 	type GameIndex,
 	getDeveloperCategoryGameIds,
@@ -16,7 +17,7 @@ import {
 
 export const collectionKeys = {
 	all: ["collections"] as const,
-	detail: (id: number) => [...collectionKeys.all, "detail", id] as const,
+	detail: (id: CollectionId) => [...collectionKeys.all, "detail", id] as const,
 	groups: () => [...collectionKeys.all, "groups"] as const,
 	groupList: (sortField?: CollectionBackendSortField, sortOrder?: SortOrder) =>
 		[
@@ -24,10 +25,10 @@ export const collectionKeys = {
 			"with-count",
 			...(sortField && sortOrder ? [{ sortField, sortOrder }] : []),
 		] as const,
-	categories: (groupId: string) =>
+	categories: (groupId: CollectionId) =>
 		[...collectionKeys.all, "categories", groupId] as const,
 	categoryList: (
-		groupId: string,
+		groupId: CollectionId,
 		sortField?: CollectionBackendSortField,
 		sortOrder?: SortOrder,
 	) =>
@@ -35,15 +36,15 @@ export const collectionKeys = {
 			...collectionKeys.categories(groupId),
 			...(sortField && sortOrder ? [{ sortField, sortOrder }] : []),
 		] as const,
-	games: (categoryId: number) =>
+	games: (categoryId: CollectionId | null) =>
 		[...collectionKeys.all, "games", categoryId] as const,
-	gameCategories: (gameId: number) =>
+	gameCategories: (gameId: GameId | null) =>
 		[...collectionKeys.all, "gameCategories", gameId] as const,
 };
 
 function isCategoryQueryForGroup(
 	queryKey: readonly unknown[],
-	groupId: string,
+	groupId: CollectionId,
 ): boolean {
 	const categoryPrefix = collectionKeys.categories(groupId);
 	return categoryPrefix.every((segment, index) => queryKey[index] === segment);
@@ -68,7 +69,7 @@ function useGroupsWithCount(
 }
 
 function useCategories(
-	groupId: string | null,
+	groupId: CollectionId | null,
 	sortField?: CollectionBackendSortField,
 	sortOrder?: SortOrder,
 ) {
@@ -82,13 +83,8 @@ function useCategories(
 				return [];
 			}
 
-			const groupIdNum = Number.parseInt(groupId, 10);
-			if (Number.isNaN(groupIdNum)) {
-				return [];
-			}
-
 			return collectionService.getCategoriesWithCount(
-				groupIdNum,
+				groupId,
 				sortField,
 				sortOrder,
 			);
@@ -102,23 +98,23 @@ function useCategories(
 	});
 }
 
-function useCategoryGameIds(categoryId: number | null) {
+function useCategoryGameIds(categoryId: CollectionId | null) {
 	return useQuery({
-		queryKey: collectionKeys.games(categoryId ?? 0),
+		queryKey: collectionKeys.games(categoryId),
 		queryFn: async () => {
-			if (!categoryId || categoryId < 0) {
+			if (!categoryId) {
 				return [];
 			}
 
 			return collectionService.getGamesInCollection(categoryId);
 		},
-		enabled: categoryId !== null && categoryId > 0,
+		enabled: categoryId !== null,
 	});
 }
 
-function useGameCategoryIds(gameId: number | null) {
+function useGameCategoryIds(gameId: GameId | null) {
 	return useQuery({
-		queryKey: collectionKeys.gameCategories(gameId ?? 0),
+		queryKey: collectionKeys.gameCategories(gameId),
 		queryFn: async () => {
 			if (!gameId) {
 				return [];
@@ -126,14 +122,14 @@ function useGameCategoryIds(gameId: number | null) {
 
 			return collectionService.getGameCollectionIds(gameId);
 		},
-		enabled: gameId !== null && gameId > 0,
+		enabled: gameId !== null,
 	});
 }
 
 /**
  * 从收藏分类中获取游戏 ID 列表
  *
- * 支持虚拟分类（负数 ID）和真实分类（正数 ID）。
+ * 开发商分类使用本地索引，只有真实分类查询数据库。
  * 返回原始 ID 列表，不做 NSFW 过滤（收藏夹显示全部内容）。
  */
 function useCategoryGames(
@@ -144,7 +140,7 @@ function useCategoryGames(
 		selectedCategory?.type === "real" ? selectedCategory.id : null;
 	const categoryGameIdsQuery = useCategoryGameIds(realCategoryId);
 
-	const data = useMemo((): number[] => {
+	const data = useMemo((): GameId[] => {
 		if (!selectedCategory) {
 			return [];
 		}
@@ -182,7 +178,7 @@ function useDeleteGroup() {
 	const queryClient = useQueryClient();
 
 	return useMutation({
-		mutationFn: (groupId: number) =>
+		mutationFn: (groupId: CollectionId) =>
 			collectionService.deleteCollection(groupId),
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: collectionKeys.groups() });
@@ -195,8 +191,13 @@ function useRenameGroup() {
 	const queryClient = useQueryClient();
 
 	return useMutation({
-		mutationFn: ({ groupId, newName }: { groupId: number; newName: string }) =>
-			collectionService.updateCollection(groupId, newName),
+		mutationFn: ({
+			groupId,
+			newName,
+		}: {
+			groupId: CollectionId;
+			newName: string;
+		}) => collectionService.updateCollection(groupId, newName),
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: collectionKeys.groups() });
 		},
@@ -207,11 +208,11 @@ function useCreateCategory() {
 	const queryClient = useQueryClient();
 
 	return useMutation({
-		mutationFn: ({ name, groupId }: { name: string; groupId: number }) =>
+		mutationFn: ({ name, groupId }: { name: string; groupId: CollectionId }) =>
 			collectionService.createCollection(name, groupId, 0),
 		onSuccess: (_, { groupId }) => {
 			queryClient.invalidateQueries({
-				queryKey: collectionKeys.categories(groupId.toString()),
+				queryKey: collectionKeys.categories(groupId),
 			});
 		},
 	});
@@ -225,8 +226,8 @@ function useDeleteCategory() {
 			categoryId,
 			groupId: _groupId,
 		}: {
-			categoryId: number;
-			groupId?: string | null;
+			categoryId: CollectionId;
+			groupId?: CollectionId | null;
 		}) => collectionService.deleteCollection(categoryId),
 		onSuccess: (_, { categoryId, groupId }) => {
 			queryClient.invalidateQueries({
@@ -255,7 +256,7 @@ function useRenameCategory() {
 			categoryId,
 			newName,
 		}: {
-			categoryId: number;
+			categoryId: CollectionId;
 			newName: string;
 		}) => collectionService.updateCollection(categoryId, newName),
 		onSuccess: () => {
@@ -272,8 +273,8 @@ function useAddGamesToCategories() {
 			gameIds,
 			categoryIds,
 		}: {
-			gameIds: number[];
-			categoryIds: number[];
+			gameIds: GameId[];
+			categoryIds: CollectionId[];
 		}) => collectionService.addGamesToCollections(gameIds, categoryIds),
 		onSuccess: (_, { gameIds, categoryIds }) => {
 			for (const categoryId of categoryIds) {
@@ -301,8 +302,8 @@ function useSetGameCategories() {
 			gameId,
 			categoryIds,
 		}: {
-			gameId: number;
-			categoryIds: number[];
+			gameId: GameId;
+			categoryIds: CollectionId[];
 		}) => collectionService.setGameCollections(gameId, categoryIds),
 		onSuccess: (_, { gameId }) => {
 			queryClient.invalidateQueries({
@@ -322,8 +323,8 @@ function useRemoveGamesFromCategory() {
 			categoryId,
 			gameIds,
 		}: {
-			categoryId: number;
-			gameIds: number[];
+			categoryId: CollectionId;
+			gameIds: GameId[];
 		}) => collectionService.removeGamesFromCollection(gameIds, categoryId),
 		onSuccess: (_, { categoryId, gameIds }) => {
 			queryClient.invalidateQueries({
@@ -349,8 +350,8 @@ function useCategoryGamesMutation(operation: "replace" | "reorder") {
 			categoryId,
 			gameIds,
 		}: {
-			categoryId: number;
-			gameIds: number[];
+			categoryId: CollectionId;
+			gameIds: GameId[];
 		}) =>
 			operation === "reorder"
 				? collectionService.reorderCategoryGames(gameIds, categoryId)
@@ -360,13 +361,13 @@ function useCategoryGamesMutation(operation: "replace" | "reorder") {
 				queryKey: collectionKeys.games(categoryId),
 				exact: true,
 			});
-			const previousGameIds = queryClient.getQueryData<number[]>(
+			const previousGameIds = queryClient.getQueryData<GameId[]>(
 				collectionKeys.games(categoryId),
 			);
 			queryClient.setQueryData(collectionKeys.games(categoryId), gameIds);
 			return {
 				previousGameIds,
-				optimisticGameIds: queryClient.getQueryData<number[]>(
+				optimisticGameIds: queryClient.getQueryData<GameId[]>(
 					collectionKeys.games(categoryId),
 				),
 			};

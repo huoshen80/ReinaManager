@@ -49,7 +49,7 @@ import { PlayStatusSubmenu } from "./PlayStatusSubmenu";
  * RightMenu 组件属性类型
  */
 interface RightMenuProps {
-	id: number;
+	id: string;
 	anchorPosition: { top: number; left: number };
 	onClose: () => void;
 	onLaunchGame: (game: GameData) => void | Promise<void>;

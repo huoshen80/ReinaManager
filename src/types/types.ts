@@ -1,3 +1,5 @@
+import type { GameId, SessionId } from "./identity";
+
 /**
  * @file 类型定义
  * @description 定义全局使用的核心数据类型，包括游戏数据、会话、统计等。
@@ -44,7 +46,7 @@ export interface BatchOperationResult {
 	total: number;
 	success: number;
 	failed: number;
-	ids?: number[];
+	ids?: GameId[];
 	games?: FullGameData[];
 	errors: BatchOperationError[];
 }
@@ -341,12 +343,12 @@ export interface FullGameData extends GameRuntimePayload {
 	custom_cover?: Nullable<string>;
 	cloud_covers?: Partial<Record<SourceType, string>>;
 	// --- 主键 ---
-	id: number;
+	id: GameId;
 	id_type?: IdType | string;
 	sources: GameSourceRecord[];
 	custom_data?: Nullable<CustomData>;
 	date?: string;
-	created_at?: number;
+	created_at?: Nullable<number>;
 	updated_at?: number;
 }
 
@@ -367,7 +369,7 @@ export interface GameMetadataDraft extends GameCustomPayload {
  * 插入游戏参数 - 用于新增游戏（写入用）
  *
  * 特点：
- * - 不包含 id（由数据库自动生成）
+ * - 不包含 id（由 Rust 生成 UUIDv7）
  * - 不包含 created_at/updated_at（由数据库自动设置）
  * - id_type 是必需的
  */
@@ -488,7 +490,7 @@ export interface GameData
 	custom_cover?: string;
 	cloud_covers?: Partial<Record<SourceType, string>>;
 	// 基础字段
-	id: number;
+	id: GameId;
 	id_type?: IdType | string;
 	sourceIds: Partial<Record<SourceType, string>>;
 	date?: string;
@@ -497,7 +499,7 @@ export interface GameData
 	steam_launch_id?: string;
 	savepath?: string;
 	custom_data?: CustomData;
-	created_at?: number;
+	created_at?: Nullable<number>;
 	updated_at?: number;
 }
 
@@ -507,8 +509,8 @@ export interface GameData
 export type TimeTrackingMode = "playtime" | "elapsed";
 
 export interface GameSession {
-	session_id: number; // 会话的唯一标识符
-	game_id: number; // 游戏的唯一标识符
+	session_id: SessionId; // 会话的唯一标识符
+	game_id: GameId; // 游戏的唯一标识符
 	start_time: number;
 	end_time?: number;
 	duration?: number; // 分钟
@@ -519,7 +521,7 @@ export interface GameSession {
  * 游戏统计数据（原始）
  */
 export interface GameStatistics {
-	game_id: number; // 游戏的唯一标识符
+	game_id: GameId; // 游戏的唯一标识符
 	total_time: number; // 分钟
 	session_count: number;
 	last_played?: number;
@@ -527,7 +529,7 @@ export interface GameStatistics {
 }
 
 export interface GameLastPlayed {
-	game_id: number;
+	game_id: GameId;
 	last_played?: number | null;
 }
 
@@ -560,7 +562,7 @@ export interface GameTimeStats {
  * @param gameId 游戏ID
  * @param minutes 已游玩分钟数
  */
-export type TimeUpdateCallback = (gameId: number, minutes: number) => void;
+export type TimeUpdateCallback = (gameId: GameId, minutes: number) => void;
 
 /**
  * 游戏会话结束结果
@@ -572,7 +574,7 @@ export interface SessionEndResult {
 
 /** 游戏会话结束回调类型 */
 export type SessionEndCallback = (
-	gameId: number,
+	gameId: GameId,
 	result: SessionEndResult,
 ) => void | Promise<void>;
 
@@ -589,9 +591,9 @@ export interface StopGameResult {
  * 存档备份记录
  */
 export interface SavedataRecord {
-	id: number;
-	game_id: number;
-	file: string; // 对应数据库中的 file 列（备份文件名）
+	game_id: GameId;
+	file: string; // 当前游戏备份目录中的文件名
+	format_version: 1 | 2;
 	backup_time: number;
 	file_size: number;
 }

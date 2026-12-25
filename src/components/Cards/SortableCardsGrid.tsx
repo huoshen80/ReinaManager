@@ -22,6 +22,7 @@ import {
 import { createPortal } from "react-dom";
 import type { GridStateSnapshot } from "react-virtuoso";
 import type { GameData } from "@/types";
+import type { GameId } from "@/types/identity";
 import { GameCardItem } from "./CardItem";
 import type { CardsDragSelection } from "./CardsSelectionArea";
 import type { GameCardItemProps, SortableCardItemProps } from "./types";
@@ -30,7 +31,7 @@ import { VirtualCardsGridContent } from "./VirtualCardsGrid";
 
 interface SortableCardsGridProps {
 	dragSort: ReturnType<typeof useDragSort>;
-	displayById: Map<number, GameData>;
+	displayById: Map<string, GameData>;
 	getCardProps: GameCardItemProps["getCardProps"];
 	closeContextMenu: () => void;
 	scrollRestoreKey: string;
@@ -46,7 +47,7 @@ interface GridLayout extends GridStateSnapshot {
 type LandingRect = Pick<DOMRect, "left" | "top" | "width" | "height">;
 
 interface CardLanding {
-	gameId: number;
+	gameId: GameId;
 	from: LandingRect;
 	to: LandingRect;
 }
@@ -212,7 +213,7 @@ export const SortableCardsGrid = memo(
 					const { left, top, width, height } = event.over.rect;
 					// 当前落点仍在虚拟窗口内，以它的槽位落下，不查找已经卸载的源节点。
 					setLanding({
-						gameId: event.active.id as number,
+						gameId: event.active.id as string,
 						from: {
 							left: from.left,
 							top: from.top,

@@ -11,6 +11,7 @@ import { GameListStateView } from "@/components/GameListStateView";
 import { useVirtuosoGridRestore } from "@/hooks/common/useScrollRestore";
 import { isVirtualCategory } from "@/hooks/features/collections/useVirtualCollections";
 import type { Category } from "@/types/collection";
+import type { CollectionId } from "@/types/identity";
 import { EntityCard } from "./EntityCard";
 
 const CATEGORY_MIN_WIDTH = 240;
@@ -23,11 +24,11 @@ export interface CollectionGroupListItem {
 
 interface CollectionGroupViewProps {
 	groups: CollectionGroupListItem[];
-	onGroupClick: (groupId: string) => void;
-	onDeleteGroup: (groupId: string) => void;
+	onGroupClick: (groupId: CollectionId) => void;
+	onDeleteGroup: (groupId: CollectionId) => void;
 	onContextMenu: (
 		event: MouseEvent,
-		groupId: string,
+		groupId: CollectionId,
 		groupName: string,
 	) => void;
 }
@@ -36,10 +37,10 @@ interface BaseCategoryViewProps {
 	categories: Category[];
 	sourceCount: number;
 	onCategoryClick: (category: Category) => void;
-	onDeleteCategory: (categoryId: number) => void;
+	onDeleteCategory: (categoryId: CollectionId) => void;
 	onContextMenu: (
 		event: MouseEvent,
-		categoryId: number,
+		categoryId: CollectionId,
 		categoryName: string,
 	) => void;
 }
@@ -167,11 +168,9 @@ export function CollectionGroupView({
 							count: group.game_count,
 						}}
 						onClick={() => onGroupClick(group.id)}
-						onDelete={
-							isDefault ? undefined : (id) => onDeleteGroup(id as string)
-						}
+						onDelete={isDefault ? undefined : onDeleteGroup}
 						onContextMenu={(event, id, name) => {
-							if (!isDefault) onContextMenu(event, id as string, name);
+							if (!isDefault) onContextMenu(event, id, name);
 						}}
 						showDelete={!isDefault}
 						deleteTitle={t("pages.Collection.deleteGroupTitle", "删除分组")}
@@ -198,7 +197,7 @@ function CategoryCard({
 	"onCategoryClick" | "onDeleteCategory" | "onContextMenu"
 > & { category: Category }) {
 	const { t } = useTranslation();
-	const isVirtual = isVirtualCategory(category.id);
+	const isVirtual = isVirtualCategory(category);
 
 	return (
 		<EntityCard
@@ -211,9 +210,9 @@ function CategoryCard({
 			fillHeight={isVirtual}
 			titleNoWrap={isVirtual}
 			onClick={() => onCategoryClick(category)}
-			onDelete={isVirtual ? undefined : (id) => onDeleteCategory(id as number)}
+			onDelete={isVirtual ? undefined : onDeleteCategory}
 			onContextMenu={(event, id, name) => {
-				if (!isVirtual) onContextMenu(event, id as number, name);
+				if (!isVirtual) onContextMenu(event, id, name);
 			}}
 			showDelete={!isVirtual}
 			deleteTitle={t("pages.Collection.deleteCategoryTitle", "删除分类")}

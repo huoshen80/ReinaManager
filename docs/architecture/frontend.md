@@ -18,6 +18,8 @@
 
 ## 状态与缓存
 
+游戏、收藏和会话 ID 在路由、事件和缓存中统一为小写 UUIDv7 字符串，外部输入通过 [identity.ts](../../src/types/identity.ts) 校验。安装任务沿用自增整数 ID，安装结果中的游戏 ID 使用 UUID。升级时只清理失效的整数导航和随机选择，保留无关偏好。界面换库成功后清除实体引用、滚动位置与 Query 缓存。
+
 后端事实由 Query 管理，界面偏好由 `useStore` 管理，运行中游戏由 `useGamePlayStore` 管理，表单草稿等短期交互留在组件中。共享偏好由后端持久化，Zustand 仅保留运行时值。首次 GUI 启动只补齐后端缺失的偏好，确认保存后才清理旧浏览器字段。纯界面偏好继续由 Zustand persist 管理。
 
 本地 Query 作为长期缓存，由写入路径主动维护；远程数据使用独立时效策略，具体配置见 [`queryClient.ts`](../../src/providers/queryClient.ts)。新增持久化偏好时检查 [`appStore.ts`](../../src/store/appStore.ts) 的持久化选择及 [`appStoreMigrations.ts`](../../src/store/appStoreMigrations.ts)。
@@ -33,5 +35,7 @@
 持久化路径使用 [`PathInput`](../../src/components/PathInput.tsx) 展示原始表达式与解析预览；扫描、拖拽和一次性文件选择使用实际路径。预览不改写配置，保存校验和执行时解析由 Rust 负责，见 [`backend.md`](backend.md)。
 
 程序设置缩放统一经过 [`services/uiZoom.ts`](../../src/services/uiZoom.ts)，由 `UiZoom` 同步原生缩放与持久化比例。自动备份由 [`autoBackupScheduler.ts`](../../src/services/autoBackupScheduler.ts) 在应用启动时调度，不依赖设置页是否挂载。
+
+存档备份列表和数量来自后端的单游戏目录扫描，挂载及窗口重新聚焦时刷新。恢复和删除提交游戏 ID 与单层文件名，由后端解析路径并校验。备份时间按设备本地时区显示，仅对 V1 标注旧版。
 
 外部元数据、账号及云同步边界见 [`metadata.md`](metadata.md)。

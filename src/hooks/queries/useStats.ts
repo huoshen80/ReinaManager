@@ -14,20 +14,22 @@ import {
 } from "@/services/game/gameStats";
 import { statsService } from "@/services/invoke";
 import type { GameStatistics } from "@/types";
+import type { GameId, SessionId } from "@/types/identity";
 import { getLocalDateString } from "@/utils/dateTime";
 
 export const statsKeys = {
 	all: ["stats"] as const,
 	allGameStatistics: () => [...statsKeys.all, "allGameStatistics"] as const,
-	gameStats: (gameId: number) => [...statsKeys.all, "game", gameId] as const,
-	sessions: (gameId: number, limit: number) =>
+	gameStats: (gameId: GameId | null) =>
+		[...statsKeys.all, "game", gameId] as const,
+	sessions: (gameId: GameId | null, limit: number) =>
 		[...statsKeys.all, "sessions", gameId, limit] as const,
 	allGameLastPlayed: () => [...statsKeys.all, "allGameLastPlayed"] as const,
-	recentSessionsForGames: (gameIds: number[], limit: number) =>
+	recentSessionsForGames: (gameIds: GameId[], limit: number) =>
 		[...statsKeys.all, "recentSessionsForGames", gameIds, limit] as const,
-	distribution: (gameIds: number[], startDate: string, endDate: string) =>
+	distribution: (gameIds: GameId[], startDate: string, endDate: string) =>
 		[...statsKeys.all, "distribution", gameIds, startDate, endDate] as const,
-	sessionSummary: (gameIds: number[], startDate: string, endDate: string) =>
+	sessionSummary: (gameIds: GameId[], startDate: string, endDate: string) =>
 		[...statsKeys.all, "sessionSummary", gameIds, startDate, endDate] as const,
 	totalPlayTime: () => [...statsKeys.all, "totalPlayTime"] as const,
 	weekPlayTime: () => [...statsKeys.all, "weekPlayTime"] as const,
@@ -42,7 +44,7 @@ interface PlayTimeSummary {
 }
 
 function getPlayTimeSummary(
-	statsMap: ReadonlyMap<number, GameStatistics>,
+	statsMap: ReadonlyMap<GameId, GameStatistics>,
 ): PlayTimeSummary {
 	let totalPlayTime = 0;
 	let weekPlayTime = 0;
@@ -114,9 +116,9 @@ function usePlayTimeSummaryQuery() {
 	});
 }
 
-function useGameStats(gameId: number | null) {
+function useGameStats(gameId: GameId | null) {
 	return useQuery({
-		queryKey: statsKeys.gameStats(gameId ?? 0),
+		queryKey: statsKeys.gameStats(gameId),
 		queryFn: async () => {
 			if (!gameId) {
 				return null;
@@ -128,9 +130,9 @@ function useGameStats(gameId: number | null) {
 	});
 }
 
-function useGameSessions(gameId: number | null, limit = 10) {
+function useGameSessions(gameId: GameId | null, limit = 10) {
 	return useQuery({
-		queryKey: statsKeys.sessions(gameId ?? 0, limit),
+		queryKey: statsKeys.sessions(gameId, limit),
 		queryFn: async () => {
 			if (!gameId) {
 				return [];
@@ -151,7 +153,7 @@ function useAllGameLastPlayedMap({ enabled }: { enabled: boolean }) {
 	});
 }
 
-function useRecentSessionsForGames(gameIds: number[], limit = 10) {
+function useRecentSessionsForGames(gameIds: GameId[], limit = 10) {
 	return useQuery({
 		queryKey: statsKeys.recentSessionsForGames(gameIds, limit),
 		queryFn: () => getRecentSessionsForGames(gameIds, limit),
@@ -160,7 +162,7 @@ function useRecentSessionsForGames(gameIds: number[], limit = 10) {
 }
 
 function useStatisticsDistribution(
-	gameIds: number[],
+	gameIds: GameId[],
 	startDate: string,
 	endDate: string,
 	{ enabled = true }: { enabled?: boolean } = {},
@@ -174,7 +176,7 @@ function useStatisticsDistribution(
 }
 
 export function useSessionSummary(
-	gameIds: number[],
+	gameIds: GameId[],
 	startDate: string,
 	endDate: string,
 ) {
@@ -194,7 +196,7 @@ function useCreateManualGameSession() {
 			startTime,
 			duration,
 		}: {
-			gameId: number;
+			gameId: GameId;
 			startTime: number;
 			duration: number;
 		}) => statsService.createManualGameSession(gameId, startTime, duration),
@@ -211,7 +213,7 @@ function useDeleteGameSession() {
 	const queryClient = useQueryClient();
 
 	return useMutation({
-		mutationFn: (sessionId: number) =>
+		mutationFn: (sessionId: SessionId) =>
 			statsService.deleteGameSession(sessionId),
 		onSuccess: async () => {
 			await Promise.all([

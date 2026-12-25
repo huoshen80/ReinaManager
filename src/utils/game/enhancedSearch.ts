@@ -7,9 +7,11 @@
 import Fuse, { type FuseResult, type IFuseOptions } from "fuse.js";
 import { pinyin } from "pinyin-pro";
 import type { GameData } from "@/types";
+import type { GameId } from "@/types/identity";
+import { compareGameAddedTime } from "./gameDisplay";
 
 interface SearchDocument {
-	id: number;
+	id: GameId;
 	game: GameData;
 	values: string[];
 	normalizedValues: string[];
@@ -163,6 +165,10 @@ function getDirectMatchScore(
 	return score;
 }
 
+function compareSearchResults(a: SearchResult, b: SearchResult) {
+	return b.score - a.score || compareGameAddedTime(a.item, b.item);
+}
+
 function searchDirect(
 	documents: SearchDocument[],
 	query: string,
@@ -179,13 +185,13 @@ function searchDirect(
 		}
 	}
 
-	return results.toSorted((a, b) => b.score - a.score || a.item.id - b.item.id);
+	return results.toSorted(compareSearchResults);
 }
 
 function searchPinyinDirect(
 	documents: SearchDocument[],
 	pinyinQuery: string,
-	existingIds: Set<number>,
+	existingIds: Set<GameId>,
 ): SearchResult[] {
 	if (!pinyinQuery || pinyinQuery.length < MIN_FUZZY_KEYWORD_LENGTH) return [];
 
@@ -209,7 +215,7 @@ function searchPinyinDirect(
 		}
 	}
 
-	return results.toSorted((a, b) => b.score - a.score || a.item.id - b.item.id);
+	return results.toSorted(compareSearchResults);
 }
 
 function shouldRunFuzzySearch(

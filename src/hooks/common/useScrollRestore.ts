@@ -6,6 +6,13 @@ const scrollPositions: Record<string, number> = {};
 const virtuosoGridStates: Record<string, GridStateSnapshot | undefined> = {};
 const VIRTUAL_SCROLL_CONTAINER_SELECTOR = "main";
 
+/** 换库后不复用旧实体列表的滚动快照。 */
+export function clearScrollPositions() {
+	for (const key of Object.keys(scrollPositions)) delete scrollPositions[key];
+	for (const key of Object.keys(virtuosoGridStates))
+		delete virtuosoGridStates[key];
+}
+
 export const getScrollPosition = (path: string): number => {
 	return scrollPositions[path] ?? 0;
 };

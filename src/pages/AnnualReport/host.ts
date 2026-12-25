@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useSessionSummary } from "@/hooks/queries/useStats";
 import { fileService } from "@/services/invoke";
 import type { GameData, GameStatistics } from "@/types";
+import type { GameId } from "@/types/identity";
 import { formatPlayTime } from "@/utils/dateTime";
 import { getGameDisplayName, getVisibleGameCover } from "@/utils/game";
 import { getDeveloperNames } from "@/utils/game/gameIndex";
@@ -21,7 +22,7 @@ export const resources = {
 
 export interface ReportSource {
 	games: readonly GameData[];
-	statistics: ReadonlyMap<number, GameStatistics>;
+	statistics: ReadonlyMap<GameId, GameStatistics>;
 	replaceCover: boolean;
 }
 
@@ -40,7 +41,7 @@ export function useReportSource(
 	const today = formatLocalDate(new Date());
 	const { years, stats, ids } = useMemo(() => {
 		const years = new Set<string>();
-		const stats = new Map<number, GameStatistics>();
+		const stats = new Map<GameId, GameStatistics>();
 		for (const { id } of games) {
 			const entry = statistics.get(id);
 			if (!entry?.daily_stats) continue;

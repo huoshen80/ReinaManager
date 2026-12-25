@@ -1,10 +1,11 @@
 import { statsService } from "@/services/invoke";
 import type { LaunchGameResult } from "@/services/invoke/statsService";
 import type { StopGameResult, TimeTrackingMode } from "@/types";
+import type { GameId } from "@/types/identity";
 import { toError } from "@/utils/errors";
 
 export async function launchGameWithTracking(
-	gameId: number,
+	gameId: GameId,
 	timeTrackingMode: TimeTrackingMode,
 	args?: string[],
 ): Promise<LaunchGameResult> {
@@ -16,7 +17,7 @@ export async function launchGameWithTracking(
 }
 
 export async function stopGameWithTracking(
-	gameId: number,
+	gameId: GameId,
 ): Promise<StopGameResult> {
 	try {
 		return await statsService.stopGame(gameId);

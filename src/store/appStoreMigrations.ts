@@ -6,8 +6,10 @@ import {
 } from "@/metadata/constants";
 import type { SourceType } from "@/types";
 import { DefaultGroup } from "@/types/collection";
+import { parseEntityId } from "@/types/identity";
 
-export const APP_STORE_VERSION = 4;
+export const APP_STORE_VERSION = 5;
+export const RANDOM_GAME_SESSION_KEY = "reina-home-random-game";
 
 type AppStorePersistedState = {
 	mixedEnabledSources?: SourceType[];
@@ -24,7 +26,7 @@ type AppStorePersistedState = {
 };
 
 type SelectedCategoryState =
-	| { type: "real"; id: number }
+	| { type: "real"; id: number | string }
 	| { type: "developer"; key: string }
 	| null;
 
@@ -71,6 +73,16 @@ export function migrateAppStorePersistedState(
 		migrateKunSourcePreferences(state);
 	}
 
+	if (version < 5) {
+		if (state.currentGroupId !== DefaultGroup.DEVELOPER) {
+			state.currentGroupId = parseEntityId(state.currentGroupId);
+		}
+		if (state.selectedCategory?.type === "real") {
+			const id = parseEntityId(state.selectedCategory.id);
+			state.selectedCategory =
+				id && state.currentGroupId ? { type: "real", id } : null;
+		}
+	}
 	return state;
 }
 

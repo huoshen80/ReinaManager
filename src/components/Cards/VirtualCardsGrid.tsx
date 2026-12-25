@@ -2,6 +2,7 @@ import { memo, type ReactNode, useCallback, useState } from "react";
 import { type GridStateSnapshot, VirtuosoGrid } from "react-virtuoso";
 import { useVirtuosoGridRestore } from "@/hooks/common/useScrollRestore";
 import type { GameData } from "@/types";
+import type { GameId } from "@/types/identity";
 import { GameCardItem } from "./CardItem";
 import { CARDS_GRID_CLASS, useCardsGridLayout } from "./CardsGridLayout";
 import {
@@ -12,8 +13,8 @@ import type { GameCardItemProps } from "./types";
 import { useCardsController } from "./useCardsController";
 
 interface VirtualCardsGridProps {
-	gameIds: number[];
-	displayById: Map<number, GameData>;
+	gameIds: GameId[];
+	displayById: Map<string, GameData>;
 	scrollRestoreKey?: string | null;
 	enableBatchMode?: boolean;
 	enableSortFieldOverlay?: boolean;

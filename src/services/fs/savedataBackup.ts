@@ -1,7 +1,8 @@
 import { fileService, savedataService } from "@/services/invoke";
+import type { GameId } from "@/types/identity";
 
 export async function createGameSavedataBackup(
-	gameId: number,
+	gameId: GameId,
 	saveDataPath: string,
 ): Promise<{ folder_name: string; backup_time: number; file_size: number }> {
 	try {
@@ -12,7 +13,7 @@ export async function createGameSavedataBackup(
 	}
 }
 
-export async function openGameBackupFolder(gameId: number): Promise<void> {
+export async function openGameBackupFolder(gameId: GameId): Promise<void> {
 	await savedataService.openBackupFolder(gameId);
 }
 

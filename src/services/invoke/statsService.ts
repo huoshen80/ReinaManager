@@ -10,6 +10,7 @@ import type {
 	SessionSummary,
 	StatisticsDistribution,
 } from "@/types";
+import type { GameId, SessionId } from "@/types/identity";
 import { BaseService } from "./base";
 
 export interface LaunchPathIssue {
@@ -32,7 +33,7 @@ export interface StopGameResult {
 }
 
 export interface RunningGame {
-	game_id: number;
+	game_id: GameId;
 	start_time: number;
 	total_seconds: number;
 	time_tracking_mode: "playtime" | "elapsed";
@@ -47,7 +48,7 @@ class StatsService extends BaseService {
 	 * 启动游戏并开始监控
 	 */
 	async launchGame(
-		gameId: number,
+		gameId: GameId,
 		args: string[] = [],
 		timeTrackingMode: "playtime" | "elapsed",
 	): Promise<LaunchGameResult> {
@@ -61,7 +62,7 @@ class StatsService extends BaseService {
 	/**
 	 * 停止游戏监控
 	 */
-	async stopGame(gameId: number): Promise<StopGameResult> {
+	async stopGame(gameId: GameId): Promise<StopGameResult> {
 		return this.invoke<StopGameResult>("stop_game", {
 			gameId,
 		});
@@ -71,11 +72,11 @@ class StatsService extends BaseService {
 	 * 手动创建游戏会话
 	 */
 	async createManualGameSession(
-		gameId: number,
+		gameId: GameId,
 		startTime: number,
 		duration: number,
-	): Promise<number> {
-		return this.invoke<number>("create_manual_game_session", {
+	): Promise<SessionId> {
+		return this.invoke<SessionId>("create_manual_game_session", {
 			gameId,
 			startTime,
 			duration,
@@ -86,7 +87,7 @@ class StatsService extends BaseService {
 	 * 获取游戏会话历史
 	 */
 	async getGameSessions(
-		gameId: number,
+		gameId: GameId,
 		limit: number = 10,
 		offset: number = 0,
 	): Promise<GameSession[]> {
@@ -101,7 +102,7 @@ class StatsService extends BaseService {
 	 * 获取指定游戏范围内的全局最近会话
 	 */
 	async getRecentSessionsForAll(
-		gameIds: number[],
+		gameIds: GameId[],
 		limit: number = 10,
 		offset: number = 0,
 	): Promise<GameSession[]> {
@@ -116,14 +117,14 @@ class StatsService extends BaseService {
 	/**
 	 * 删除游戏会话
 	 */
-	async deleteGameSession(sessionId: number): Promise<number> {
-		return this.invoke<number>("delete_game_session", { sessionId });
+	async deleteGameSession(sessionId: SessionId): Promise<GameId> {
+		return this.invoke<GameId>("delete_game_session", { sessionId });
 	}
 
 	/**
 	 * 获取游戏统计信息
 	 */
-	async getGameStatistics(gameId: number): Promise<GameStatistics | null> {
+	async getGameStatistics(gameId: GameId): Promise<GameStatistics | null> {
 		return this.invoke<GameStatistics | null>("get_game_statistics", {
 			gameId,
 		});
@@ -147,7 +148,7 @@ class StatsService extends BaseService {
 	 * 获取指定游戏和日期范围内的游玩时段分布
 	 */
 	async getStatisticsDistribution(
-		gameIds: number[],
+		gameIds: GameId[],
 		startDate: string,
 		endDate: string,
 	): Promise<StatisticsDistribution> {
@@ -158,7 +159,7 @@ class StatsService extends BaseService {
 		});
 	}
 	async getSessionSummary(
-		gameIds: number[],
+		gameIds: GameId[],
 		startDate: string,
 		endDate: string,
 	) {

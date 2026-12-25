@@ -29,6 +29,7 @@ import { initGameTimeTracking } from "@/services/game/gameStats";
 import type { LaunchGameResult } from "@/services/invoke/statsService";
 import { useStore } from "@/store/appStore";
 import type { StopGameResult, TimeTrackingMode } from "@/types";
+import type { GameId } from "@/types/identity";
 import { toError } from "@/utils/errors";
 
 /**
@@ -47,20 +48,20 @@ interface GameRealTimeState {
  * 游戏游玩状态全局管理
  */
 interface GamePlayState {
-	runningGameIds: Set<number>; // 正在运行的游戏ID集合
+	runningGameIds: Set<GameId>; // 正在运行的游戏ID集合
 	isTrackingInitialized: boolean; // 是否已初始化时间跟踪
 	gameRealTimeStates: Record<string, GameRealTimeState>; // 实时状态
 
 	// 方法
-	isGameRunning: (gameId?: number) => boolean;
-	launchGame: (gameId: number, args?: string[]) => Promise<LaunchGameResult>;
-	stopGame: (gameId: number) => Promise<StopGameResult>;
+	isGameRunning: (gameId?: GameId) => boolean;
+	launchGame: (gameId: GameId, args?: string[]) => Promise<LaunchGameResult>;
+	stopGame: (gameId: GameId) => Promise<StopGameResult>;
 	initTimeTracking: () => Promise<void>;
 	clearActiveGame: () => void;
-	getGameRealTimeState: (gameId: number) => GameRealTimeState | null;
+	getGameRealTimeState: (gameId: GameId) => GameRealTimeState | null;
 }
 
-const removeGameRuntimeState = (state: GamePlayState, gameId: number) => {
+const removeGameRuntimeState = (state: GamePlayState, gameId: GameId) => {
 	const runningGameIds = new Set(state.runningGameIds);
 	runningGameIds.delete(gameId);
 
@@ -77,7 +78,7 @@ let trackingInitialization: Promise<() => void> | null = null;
  * 管理游戏运行、统计、会话、实时状态等
  */
 export const useGamePlayStore = create<GamePlayState>((set, get) => ({
-	runningGameIds: new Set<number>(),
+	runningGameIds: new Set<GameId>(),
 	isTrackingInitialized: false,
 	gameRealTimeStates: {},
 
@@ -85,7 +86,7 @@ export const useGamePlayStore = create<GamePlayState>((set, get) => ({
 	 * 判断指定游戏是否正在运行
 	 * @param gameId 游戏ID（可选，未传则判断是否有任意游戏在运行）
 	 */
-	isGameRunning: (gameId?: number) => {
+	isGameRunning: (gameId?: GameId) => {
 		const runningGames = get().runningGameIds;
 		if (!gameId) return runningGames.size > 0;
 		return runningGames.has(gameId);
@@ -95,7 +96,7 @@ export const useGamePlayStore = create<GamePlayState>((set, get) => ({
 	 * 获取指定游戏的实时状态
 	 * @param gameId 游戏ID
 	 */
-	getGameRealTimeState: (gameId: number) => {
+	getGameRealTimeState: (gameId: GameId) => {
 		const state = get().gameRealTimeStates[gameId];
 		return state || null;
 	},
@@ -106,7 +107,7 @@ export const useGamePlayStore = create<GamePlayState>((set, get) => ({
 	 * @param args 启动参数
 	 */
 	launchGame: async (
-		gameId: number,
+		gameId: GameId,
 		args?: string[],
 	): Promise<LaunchGameResult> => {
 		try {
@@ -195,7 +196,7 @@ export const useGamePlayStore = create<GamePlayState>((set, get) => ({
 	 * 停止游戏
 	 * @param gameId 游戏ID
 	 */
-	stopGame: async (gameId: number): Promise<StopGameResult> => {
+	stopGame: async (gameId: GameId): Promise<StopGameResult> => {
 		try {
 			if (!get().isGameRunning(gameId)) {
 				return {
@@ -237,7 +238,7 @@ export const useGamePlayStore = create<GamePlayState>((set, get) => ({
 			// 设置事件监听
 			const initialization = initGameTimeTracking(
 				// 时间更新回调
-				(gameId: number, _minutes: number, totalSeconds: number) => {
+				(gameId: GameId, _minutes: number, totalSeconds: number) => {
 					// 更新实时游戏状态
 					set((state) => {
 						if (!state.gameRealTimeStates[gameId]) return state;
@@ -311,7 +312,7 @@ export const useGamePlayStore = create<GamePlayState>((set, get) => ({
 	 */
 	clearActiveGame: () => {
 		set({
-			runningGameIds: new Set<number>(),
+			runningGameIds: new Set<GameId>(),
 			gameRealTimeStates: {},
 		});
 	},

@@ -7,6 +7,13 @@ import { useStore } from "@/store/appStore";
 import type { GameData } from "@/types";
 import { buildTauriProtocolUrl } from "@/utils/tauriProtocol";
 
+export function compareGameAddedTime(a: GameData, b: GameData) {
+	return (
+		(a.created_at ?? Number.MAX_SAFE_INTEGER) -
+			(b.created_at ?? Number.MAX_SAFE_INTEGER) || a.id.localeCompare(b.id)
+	);
+}
+
 export const getGameDisplayName = (
 	game: GameData,
 	preferOriginalName = useStore.getState().preferOriginalName,

@@ -1,5 +1,7 @@
 import type { GameData, GameStatistics } from "@/types";
 import { PlayStatus } from "@/types/collection";
+import type { GameId } from "@/types/identity";
+import { compareGameAddedTime } from "@/utils/game/gameDisplay";
 
 export type StatisticsRange = "7D" | "30D" | "1Y" | "CUSTOM";
 
@@ -125,13 +127,13 @@ function buildTrendKeys(dateRange: StatisticsDateRange): string[] {
 
 export function buildStatisticsOverview(
 	games: readonly GameData[],
-	statistics: ReadonlyMap<number, GameStatistics>,
+	statistics: ReadonlyMap<GameId, GameStatistics>,
 	dateRange: StatisticsDateRange,
 ): StatisticsOverviewData {
 	const startKey = dateRange.startDate;
 	const endKey = dateRange.endDate;
 	const playtimeByDate = new Map<string, number>();
-	const rankingByGameId = new Map<number, StatisticsRankingItem>();
+	const rankingByGameId = new Map<GameId, StatisticsRankingItem>();
 	const visibleGamesById = new Map(games.map((game) => [game.id, game]));
 
 	for (const [gameId, stats] of statistics) {
@@ -170,7 +172,8 @@ export function buildStatisticsOverview(
 
 	const ranking = Array.from(rankingByGameId.values()).toSorted(
 		(left, right) =>
-			right.playtime - left.playtime || left.game.id - right.game.id,
+			right.playtime - left.playtime ||
+			compareGameAddedTime(left.game, right.game),
 	);
 
 	const trendValues = new Map<string, number>();

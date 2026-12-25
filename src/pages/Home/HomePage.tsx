@@ -21,7 +21,9 @@ import {
 import { snackbar } from "@/providers/snackBar";
 import { statsService } from "@/services/invoke";
 import { useStore } from "@/store/appStore";
+import { RANDOM_GAME_SESSION_KEY } from "@/store/appStoreMigrations";
 import { useGamePlayStore } from "@/store/gamePlayStore";
+import { parseEntityId } from "@/types/identity";
 import { getUserErrorMessage } from "@/utils/errors";
 import { applyNsfwFilter } from "@/utils/game";
 import { ActivityPanel } from "./ActivityPanel";
@@ -37,7 +39,6 @@ import {
 	getRecentGames,
 	getWeekPlayTime,
 	pickRandomGame,
-	RANDOM_GAME_SESSION_KEY,
 } from "./homeData";
 import { RandomGamePanel } from "./RandomGamePanel";
 
@@ -72,16 +73,16 @@ export const Home: React.FC = () => {
 	const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
 	const [visibleActivityCount, setVisibleActivityCount] =
 		useState(ACTIVITY_PAGE_SIZE);
-	const [selectedFocusGameId, setSelectedFocusGameId] = useState<number | null>(
+	const [selectedFocusGameId, setSelectedFocusGameId] = useState<string | null>(
 		null,
 	);
-	const [randomGameId, setRandomGameId] = useState<number | null>(() => {
+	const [randomGameId, setRandomGameId] = useState<string | null>(() => {
 		if (typeof window === "undefined") return null;
-		const stored = Number.parseInt(
-			window.sessionStorage.getItem(RANDOM_GAME_SESSION_KEY) ?? "",
-			10,
+		const stored = parseEntityId(
+			window.sessionStorage.getItem(RANDOM_GAME_SESSION_KEY),
 		);
-		return Number.isFinite(stored) ? stored : null;
+		if (!stored) window.sessionStorage.removeItem(RANDOM_GAME_SESSION_KEY);
+		return stored;
 	});
 	const [isStopping, setIsStopping] = useState(false);
 	const activityScrollRef = useRef<HTMLDivElement>(null);
@@ -170,7 +171,7 @@ export const Home: React.FC = () => {
 		const nextGame = pickRandomGame(visibleGames);
 		if (!nextGame) return;
 		setRandomGameId(nextGame.id);
-		window.sessionStorage.setItem(RANDOM_GAME_SESSION_KEY, String(nextGame.id));
+		window.sessionStorage.setItem(RANDOM_GAME_SESSION_KEY, nextGame.id);
 	}, [visibleGames, randomGame]);
 
 	useEffect(() => {
@@ -213,7 +214,7 @@ export const Home: React.FC = () => {
 		const nextGame = pickRandomGame(visibleGames, randomGameId ?? undefined);
 		if (!nextGame) return;
 		setRandomGameId(nextGame.id);
-		window.sessionStorage.setItem(RANDOM_GAME_SESSION_KEY, String(nextGame.id));
+		window.sessionStorage.setItem(RANDOM_GAME_SESSION_KEY, nextGame.id);
 	}, [visibleGames, randomGameId]);
 
 	const handleActivityFilterChange = useCallback((filter: ActivityFilter) => {

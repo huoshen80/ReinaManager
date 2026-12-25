@@ -1,5 +1,6 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { FullGameData } from "@/types";
+import type { GameId } from "@/types/identity";
 import type { GameIndex } from "@/utils/game/gameIndex";
 import {
 	getGameIndex,
@@ -104,7 +105,7 @@ export function appendGamesToCaches(
 export function removeGamesFromCaches(
 	queryClient: QueryClient,
 	keys: GameCacheKeys,
-	gameIds: number[],
+	gameIds: GameId[],
 ): void {
 	if (gameIds.length === 0) return;
 	const currentGames = queryClient.getQueryData<FullGameData[]>(keys.library());

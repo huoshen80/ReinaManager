@@ -18,6 +18,7 @@ import {
 import { gameService } from "@/services/invoke";
 import type { FullGameData } from "@/types";
 import type { PlayStatus } from "@/types/collection";
+import type { GameId } from "@/types/identity";
 
 // ============================================================================
 // Key Factory - 统一的 Query Key 前缀
@@ -25,7 +26,7 @@ import type { PlayStatus } from "@/types/collection";
 
 export const playStatusKeys = {
 	all: ["playStatus"] as const,
-	game: (gameId: number) => ["playStatus", "game", gameId] as const,
+	game: (gameId: GameId) => ["playStatus", "game", gameId] as const,
 };
 
 // ============================================================================
@@ -33,7 +34,7 @@ export const playStatusKeys = {
 // ============================================================================
 
 export interface UpdatePlayStatusParams {
-	gameId: number;
+	gameId: GameId;
 	newStatus: PlayStatus;
 	invalidateScope?: "game" | "all";
 }
@@ -55,7 +56,7 @@ async function updatePlayStatus({
  *
  * // 更新游戏状态
  * updateStatus({
- *   gameId: 123,
+ *   gameId: game.id,
  *   newStatus: PlayStatus.PLAYED
  * });
  */

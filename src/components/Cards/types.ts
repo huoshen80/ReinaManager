@@ -1,5 +1,6 @@
 import type React from "react";
 import type { GameData } from "@/types";
+import type { GameId } from "@/types/identity";
 
 export interface CardInteraction {
 	onContextMenu?: (event: React.MouseEvent) => void;
@@ -51,11 +52,11 @@ export interface SortableCardItemProps extends GameCardItemProps {
 export interface MenuPosition {
 	mouseX: number;
 	mouseY: number;
-	cardId: number;
+	cardId: GameId;
 }
 
 /** 右键菜单控制器 */
 export interface RightMenuHostHandle {
-	open: (cardId: number, mouseX: number, mouseY: number) => void;
+	open: (cardId: GameId, mouseX: number, mouseY: number) => void;
 	close: () => void;
 }

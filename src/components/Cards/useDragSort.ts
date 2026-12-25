@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useReorderCategoryGames } from "@/hooks/queries/useCollections";
 import { snackbar } from "@/providers/snackBar";
+import type { CollectionId, GameId } from "@/types/identity";
 
 /**
  * 拖拽排序 Hook - 管理拖拽相关状态和逻辑
@@ -18,18 +19,18 @@ import { snackbar } from "@/providers/snackBar";
  * 操作纯 ID 数组，不再依赖完整 GameData 对象。
  */
 export function useDragSort(options: {
-	gameIds: number[];
-	categoryId?: number;
+	gameIds: GameId[];
+	categoryId?: CollectionId;
 	enabled: boolean;
 }) {
 	const { gameIds, categoryId, enabled } = options;
 	const { t } = useTranslation();
 	const reorderCategoryGamesMutation = useReorderCategoryGames();
 
-	const [activeId, setActiveId] = useState<number | null>(null);
+	const [activeId, setActiveId] = useState<string | null>(null);
 	const [pendingOrder, setPendingOrder] = useState<{
-		sourceIds: number[];
-		ids: number[];
+		sourceIds: string[];
+		ids: string[];
 	} | null>(null);
 	// 松手后的第一帧先采用目标顺序，Query 通知到达后交还显示控制权。
 	const ids =
@@ -57,7 +58,7 @@ export function useDragSort(options: {
 	const handleDragStart = useCallback(
 		(event: DragStartEvent) => {
 			if (!enabled || savingRef.current) return;
-			setActiveId(event.active.id as number);
+			setActiveId(event.active.id as string);
 		},
 		[enabled],
 	);
@@ -80,8 +81,8 @@ export function useDragSort(options: {
 				return;
 			}
 
-			const oldIndex = ids.indexOf(active.id as number);
-			const newIndex = ids.indexOf(over.id as number);
+			const oldIndex = ids.indexOf(active.id as string);
+			const newIndex = ids.indexOf(over.id as string);
 
 			if (oldIndex !== -1 && newIndex !== -1) {
 				const newIds = arrayMove(ids, oldIndex, newIndex);

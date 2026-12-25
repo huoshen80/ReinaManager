@@ -17,7 +17,7 @@ import { BaseRightMenu } from "./BaseRightMenu";
  */
 type CollectionRightMenuTarget =
 	| { type: "group"; id: string }
-	| { type: "category"; id: number };
+	| { type: "category"; id: string };
 
 interface CollectionRightMenuProps {
 	anchorPosition: { top: number; left: number };

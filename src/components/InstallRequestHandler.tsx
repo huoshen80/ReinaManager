@@ -40,6 +40,7 @@ import {
 import { createMetadataSession } from "@/services/requestContext";
 import { useStore } from "@/store/appStore";
 import type { SourceType } from "@/types";
+import type { TaskId } from "@/types/identity";
 import { AppError, getUserErrorMessage, isHttpStatus } from "@/utils/errors";
 import { formatFileSize } from "@/utils/fileSize";
 
@@ -58,7 +59,7 @@ export function InstallRequestHandler() {
 	const { fetchTasks, invalidateTasks, prependTask, updateTaskProgress } =
 		useTaskCache();
 
-	const importingTaskIdsRef = useRef(new Set<number>());
+	const importingTaskIdsRef = useRef(new Set<TaskId>());
 	const drainingRef = useRef(false);
 	const drainAgainRef = useRef(false);
 	// 监听器生命周期不应随语言切换重建；事件回调通过 ref 读取最新翻译函数。
@@ -122,7 +123,7 @@ export function InstallRequestHandler() {
 	}, []);
 
 	const importGameMetadata = useCallback(
-		async (taskId: number) => {
+		async (taskId: TaskId) => {
 			if (importingTaskIdsRef.current.has(taskId)) return;
 			importingTaskIdsRef.current.add(taskId);
 			try {

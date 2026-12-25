@@ -1,4 +1,5 @@
 import type { InsertGameParams } from "@/types";
+import { type GameId, parseEntityId, type TaskId } from "@/types/identity";
 import { BaseService } from "./base";
 
 export type TaskStatus =
@@ -36,9 +37,9 @@ export interface InstallRequest {
 	title: string;
 }
 
-export interface GameInstallResultV1 {
-	version: 1;
-	game_id?: number | null;
+export interface GameInstallResultV2 {
+	version: 2;
+	game_id?: GameId | null;
 	install_path: string;
 	executable?: string | null;
 	created_new_game?: boolean | null;
@@ -50,7 +51,7 @@ export interface GameInstallPayloadV1 extends InstallRequest {
 }
 
 export interface Task {
-	id: number;
+	id: TaskId;
 	task_type: string;
 	title: string;
 	status: TaskStatus;
@@ -77,11 +78,49 @@ export interface GameInstallTask extends Task {
 	task_type: "game_install";
 	stage?: GameInstallStage | null;
 	payload_json: GameInstallPayloadV1;
-	result_json?: GameInstallResultV1 | null;
+	result_json?: GameInstallResultV2 | null;
 }
 
 export function isGameInstallTask(task: Task): task is GameInstallTask {
-	return task.task_type === "game_install";
+	if (task.task_type !== "game_install") return false;
+	const payload = task.payload_json;
+	// 旧任务的未知载荷仍可显示错误和删除，但不能进入自动匹配或重试流程。
+	if (
+		!payload ||
+		typeof payload !== "object" ||
+		!("v" in payload) ||
+		payload.v !== 1
+	)
+		return false;
+	const fields = payload as Record<string, unknown>;
+	if (
+		![
+			"provider",
+			"resource_id",
+			"url",
+			"file_name",
+			"archive_format",
+			"title",
+			"install_root",
+		].every((key) => typeof fields[key] === "string") ||
+		typeof fields.size !== "number"
+	)
+		return false;
+	const result = task.result_json;
+	if (result == null) return true;
+	if (
+		typeof result !== "object" ||
+		!("version" in result) ||
+		result.version !== 2
+	)
+		return false;
+	return (
+		"install_path" in result &&
+		typeof result.install_path === "string" &&
+		(!("game_id" in result) ||
+			result.game_id == null ||
+			parseEntityId(result.game_id) !== null)
+	);
 }
 
 export interface InstallRequestRejection {
@@ -90,7 +129,7 @@ export interface InstallRequestRejection {
 }
 
 export interface TaskProgressEvent {
-	task_id: number;
+	task_id: TaskId;
 	status: TaskStatus;
 	stage?: string | null;
 	progress_current: number;
@@ -101,12 +140,12 @@ export interface TaskProgressEvent {
 }
 
 export interface GameInstallMetadataRequestedEvent {
-	task_id: number;
+	task_id: TaskId;
 }
 
 export interface InstallCompletedEvent {
-	task_id: number;
-	game_id: number;
+	task_id: TaskId;
+	game_id: GameId;
 	result_path: string;
 	executable?: string | null;
 	executable_missing: boolean;
@@ -114,8 +153,8 @@ export interface InstallCompletedEvent {
 }
 
 export interface InstallFailedEvent {
-	task_id: number;
-	game_id?: number | null;
+	task_id: TaskId;
+	game_id?: GameId | null;
 	error_code: string;
 	error_message: string;
 }
@@ -146,7 +185,7 @@ class TaskService extends BaseService {
 	}
 
 	retryTask(
-		taskId: number,
+		taskId: TaskId,
 		payload?: InstallRequest,
 		archivePassword?: string,
 	): Promise<Task> {
@@ -157,24 +196,24 @@ class TaskService extends BaseService {
 		});
 	}
 
-	pauseTask(taskId: number): Promise<Task> {
+	pauseTask(taskId: TaskId): Promise<Task> {
 		return this.invoke<Task>("pause_task", { taskId });
 	}
 
-	resumeTask(taskId: number): Promise<Task> {
+	resumeTask(taskId: TaskId): Promise<Task> {
 		return this.invoke<Task>("resume_task", { taskId });
 	}
 
-	cancelTask(taskId: number): Promise<Task> {
+	cancelTask(taskId: TaskId): Promise<Task> {
 		return this.invoke<Task>("cancel_task", { taskId });
 	}
 
-	deleteTask(taskId: number): Promise<void> {
+	deleteTask(taskId: TaskId): Promise<void> {
 		return this.invoke<void>("delete_task", { taskId });
 	}
 
 	completeGameInstall(
-		taskId: number,
+		taskId: TaskId,
 		metadata: InsertGameParams,
 	): Promise<Task> {
 		return this.invoke<Task>("complete_game_install_task", {
@@ -183,7 +222,7 @@ class TaskService extends BaseService {
 		});
 	}
 
-	failGameInstallMetadata(taskId: number, errorMessage: string): Promise<Task> {
+	failGameInstallMetadata(taskId: TaskId, errorMessage: string): Promise<Task> {
 		return this.invoke<Task>("fail_game_install_metadata", {
 			taskId,
 			errorMessage,

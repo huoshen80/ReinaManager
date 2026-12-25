@@ -15,6 +15,7 @@
  * - @/types
  * - @/store/gamePlayStore
  */
+
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Update } from "@tauri-apps/plugin-updater";
@@ -41,6 +42,7 @@ import type {
 	CollectionEntitySortField,
 	PlayStatusFilter,
 } from "@/types/collection";
+import type { CollectionId, GameId } from "@/types/identity";
 import { toError } from "@/utils/errors";
 import { normalizeTagFilters } from "@/utils/game/tagFilter";
 import { getSafeLocale } from "@/utils/locale";
@@ -51,7 +53,7 @@ import {
 import { initializeGamePlayTracking } from "./gamePlayStore";
 
 export type SelectedCategory =
-	| { type: "real"; id: number }
+	| { type: "real"; id: CollectionId }
 	| { type: "developer"; key: string }
 	| null;
 
@@ -91,7 +93,7 @@ const DEFAULT_API_SOURCE: SourceType = "hikarinagi";
  */
 export interface AppState {
 	// UI 状态
-	selectedGameId: number | null;
+	selectedGameId: GameId | null;
 	addModalOpen: boolean;
 	addModalPath: string;
 	cloudCollectionImportSource: CloudCollectionSource | null;
@@ -131,7 +133,7 @@ export interface AppState {
 	) => void;
 
 	// UI 操作方法
-	setSelectedGameId: (id: number | null) => void;
+	setSelectedGameId: (id: GameId | null) => void;
 	openAddModal: (path?: string) => void;
 	openCloudCollectionImport: (source: CloudCollectionSource) => void;
 	closeAddModal: () => void;
@@ -234,9 +236,9 @@ export interface AppState {
 	) => void;
 	collectionGameSearch: string;
 	setCollectionGameSearch: (value: string) => void;
-	currentGroupId: string | null; // 当前选中的分组ID
+	currentGroupId: CollectionId | null; // 当前选中的分组ID
 	selectedCategory: SelectedCategory; // 当前选中的分类
-	setCurrentGroup: (groupId: string | null) => void; // 设置当前分组
+	setCurrentGroup: (groupId: CollectionId | null) => void; // 设置当前分组
 	setSelectedCategory: (category: SelectedCategory) => void; // 设置当前选中的分类
 	collectionEntitySort: CollectionEntitySortConfig;
 	setCollectionEntitySort: (
@@ -594,7 +596,7 @@ export const useStore = create<AppState>()(
 			},
 
 			// UI 操作方法
-			setSelectedGameId: (id: number | null) => {
+			setSelectedGameId: (id: GameId | null) => {
 				set({ selectedGameId: id });
 			},
 
@@ -650,7 +652,7 @@ export const useStore = create<AppState>()(
 			developerCategorySearch: "",
 
 			// 设置当前分组
-			setCurrentGroup: (groupId: string | null) => {
+			setCurrentGroup: (groupId: CollectionId | null) => {
 				set({
 					currentGroupId: groupId,
 					selectedCategory: null,

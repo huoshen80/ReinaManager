@@ -28,6 +28,7 @@ import type {
 	SourceType,
 	UpdateGameParams,
 } from "@/types";
+import type { GameId } from "@/types/identity";
 
 const listRelevantUpdateFields = new Set<keyof UpdateGameParams>([
 	"id_type",
@@ -103,7 +104,7 @@ function useAllGames() {
  *
  * 与 useAllGames（返回全量 FullGameData）不同：
  * 本函数通过后端 find_game_ids 命令只获取 ID 数组，
- * 前端已缓存完整数据，切换排序/筛选时 IPC 传输量从数 MB 降到数 KB。
+ * 切换排序和筛选时复用前端缓存中的完整数据。
  */
 function useGameIdList(
 	gameType: GameType,
@@ -226,7 +227,7 @@ function useDeleteGame() {
 
 	return useMutation({
 		onMutate: librarySnapshot,
-		mutationFn: (gameId: number) => gameService.deleteGame(gameId),
+		mutationFn: (gameId: GameId) => gameService.deleteGame(gameId),
 		onSuccess: (_, gameId, snapshot) => {
 			// 乐观更新：立即从缓存中移除已删除的游戏
 			if (canPatchLibrary(queryClient, snapshot))
@@ -243,7 +244,7 @@ function useDeleteGames() {
 
 	return useMutation({
 		onMutate: librarySnapshot,
-		mutationFn: (gameIds: number[]) => gameService.deleteGames(gameIds),
+		mutationFn: (gameIds: GameId[]) => gameService.deleteGames(gameIds),
 		onSuccess: (_, gameIds, snapshot) => {
 			// 乐观更新：立即从缓存中移除已删除的游戏
 			if (canPatchLibrary(queryClient, snapshot))
@@ -264,7 +265,7 @@ function useUpdateGame() {
 			gameId,
 			updates,
 		}: {
-			gameId: number;
+			gameId: GameId;
 			updates: UpdateGameParams;
 		}) => gameService.updateGame(gameId, updates),
 		onSuccess: (updatedFullGame, { updates }, snapshot) => {

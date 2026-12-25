@@ -8,6 +8,7 @@ import {
 } from "@/hooks/queries/useCollections";
 import { snackbar } from "@/providers/snackBar";
 import type { SelectedCategory } from "@/store/appStore";
+import type { CollectionId } from "@/types/identity";
 import { getUserErrorMessage } from "@/utils/errors";
 
 export type CollectionMenuPosition =
@@ -22,18 +23,18 @@ export type CollectionMenuPosition =
 			mouseX: number;
 			mouseY: number;
 			type: "category";
-			id: number;
+			id: string;
 			name: string;
 	  };
 
 export type CollectionMenuTarget =
 	| { type: "group"; id: string; name: string }
-	| { type: "category"; id: number; name: string };
+	| { type: "category"; id: string; name: string };
 
 interface UseCollectionEntityActionsOptions {
 	currentGroupId: string | null;
-	selectedRealCategoryId: number | null;
-	setCurrentGroup: (groupId: string | null) => void;
+	selectedRealCategoryId: CollectionId | null;
+	setCurrentGroup: (groupId: CollectionId | null) => void;
 	setSelectedCategory: (category: SelectedCategory) => void;
 }
 
@@ -56,7 +57,7 @@ export function useCollectionEntityActions({
 	const [renameDialogOpen, setRenameDialogOpen] = useState(false);
 	const [manageGamesDialogOpen, setManageGamesDialogOpen] = useState(false);
 
-	const handleDeleteCategory = async (categoryId: number) => {
+	const handleDeleteCategory = async (categoryId: CollectionId) => {
 		try {
 			await deleteCategoryMutation.mutateAsync({
 				categoryId,
@@ -80,7 +81,7 @@ export function useCollectionEntityActions({
 		}
 	};
 
-	const handleDeleteGroup = async (groupId: string) => {
+	const handleDeleteGroup = async (groupId: CollectionId) => {
 		try {
 			if (groupId.startsWith("default_")) {
 				snackbar.warning(
@@ -90,7 +91,7 @@ export function useCollectionEntityActions({
 				);
 				return;
 			}
-			await deleteGroupMutation.mutateAsync(Number.parseInt(groupId, 10));
+			await deleteGroupMutation.mutateAsync(groupId);
 			if (currentGroupId === groupId) {
 				setCurrentGroup(null);
 				setSelectedCategory(null);
@@ -112,7 +113,7 @@ export function useCollectionEntityActions({
 
 	const handleGroupContextMenu = (
 		event: React.MouseEvent,
-		groupId: string,
+		groupId: CollectionId,
 		groupName: string,
 	) => {
 		setMenuPosition({
@@ -127,7 +128,7 @@ export function useCollectionEntityActions({
 
 	const handleCategoryContextMenu = (
 		event: React.MouseEvent,
-		categoryId: number,
+		categoryId: CollectionId,
 		categoryName: string,
 	) => {
 		setMenuPosition({
@@ -160,8 +161,8 @@ export function useCollectionEntityActions({
 
 		try {
 			if (selectedItem.type === "group") {
-				const groupId = Number.parseInt(selectedItem.id, 10);
-				if (Number.isNaN(groupId)) return;
+				const groupId = selectedItem.id;
+				if (groupId.startsWith("default_")) return;
 				await renameGroupMutation.mutateAsync({ groupId, newName });
 			} else {
 				await renameCategoryMutation.mutateAsync({

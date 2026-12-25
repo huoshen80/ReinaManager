@@ -32,6 +32,7 @@ import {
 } from "@/hooks/queries/useCollections";
 import { useStore } from "@/store/appStore";
 import type { CollectionEntitySortField } from "@/types/collection";
+import type { CollectionId } from "@/types/identity";
 import { getDeveloperCategoryGameIds } from "@/utils/game/gameIndex";
 
 const REAL_ENTITY_SORT_FIELDS: readonly CollectionEntitySortField[] = [
@@ -60,7 +61,7 @@ function DeveloperGameActions({ categoryKey }: { categoryKey: string }) {
 	);
 }
 
-function CollectionGameActions({ categoryId }: { categoryId: number }) {
+function CollectionGameActions({ categoryId }: { categoryId: CollectionId }) {
 	const { data: gameIds = [] } = useCategoryGameIds(categoryId);
 	return (
 		<FilterSortModal
@@ -175,7 +176,7 @@ export const CollectionToolbar: React.FC = () => {
 		if (!currentGroupId || isDefaultGroup) return;
 		await createCategoryMutation.mutateAsync({
 			name,
-			groupId: Number.parseInt(currentGroupId, 10),
+			groupId: currentGroupId,
 		});
 	};
 
@@ -187,9 +188,7 @@ export const CollectionToolbar: React.FC = () => {
 
 		try {
 			setIsDeleting(true);
-			await deleteGroupMutation.mutateAsync(
-				Number.parseInt(currentGroupId, 10),
-			);
+			await deleteGroupMutation.mutateAsync(currentGroupId);
 			setCurrentGroup(null);
 			setSelectedCategory(null);
 			setDeleteGroupDialogOpen(false);

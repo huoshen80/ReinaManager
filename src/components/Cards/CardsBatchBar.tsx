@@ -13,6 +13,8 @@ import { AlertConfirmBox } from "@/components/AlertBox";
 import { CollectionPickerDialog } from "@/components/Collection";
 import { useDeleteGames } from "@/hooks/queries/useGames";
 import { snackbar } from "@/providers/snackBar";
+import type { CollectionId, GameId } from "@/types/identity";
+import { parseEntityId } from "@/types/identity";
 
 function handleBatchModeChange(
 	enabled: boolean,
@@ -27,14 +29,14 @@ function handleBatchModeChange(
 
 interface CardsBatchBarProps {
 	batchMode: boolean;
-	selectedBatchGameIds: number[];
-	gameIds: number[];
-	categoryId?: number;
+	selectedBatchGameIds: string[];
+	gameIds: GameId[];
+	categoryId?: CollectionId;
 	onBatchModeChange: (enabled: boolean) => void;
-	onSelectionChange: (gameIds: number[]) => void;
+	onSelectionChange: (gameIds: GameId[]) => void;
 	onSelectionClear: () => void;
 	onDeleteSuccess: () => void;
-	onRemoveFromCategory: (gameIds: number[]) => Promise<void>;
+	onRemoveFromCategory: (gameIds: GameId[]) => Promise<void>;
 }
 
 export const CardsBatchBar: React.FC<CardsBatchBarProps> = ({
@@ -54,7 +56,7 @@ export const CardsBatchBar: React.FC<CardsBatchBarProps> = ({
 	const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 	const [collectionDialogOpen, setCollectionDialogOpen] = useState(false);
 
-	const isCollectionCategory = typeof categoryId === "number" && categoryId > 0;
+	const isCollectionCategory = Boolean(parseEntityId(categoryId));
 
 	const gameIdSet = useMemo(() => new Set(gameIds), [gameIds]);
 	const selectedVisibleGameIds = useMemo(

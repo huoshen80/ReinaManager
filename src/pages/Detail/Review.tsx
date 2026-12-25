@@ -344,7 +344,7 @@ export const Review: React.FC<ReviewProps> = ({ selectedGame }) => {
 	const [playtimeHoursInput, setPlaytimeHoursInput] = useState("");
 	const [playtimeMinutesInput, setPlaytimeMinutesInput] = useState("");
 	const [playtimeInitializedGameId, setPlaytimeInitializedGameId] = useState<
-		number | null
+		string | null
 	>(null);
 	const [pushResults, setPushResults] = useState<UserReviewPushResult[]>([]);
 	const [pushingSources, setPushingSources] = useState<UserReviewPushSource[]>(

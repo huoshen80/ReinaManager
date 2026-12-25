@@ -41,8 +41,10 @@ import { SmartImage } from "@/components/SmartImage";
 import { useVirtualCategories } from "@/hooks/features/collections/useVirtualCollections";
 import { useGameById } from "@/hooks/features/games/useGameFacade";
 import { useGameIndex } from "@/hooks/features/games/useGameListFacade";
+import { snackbar } from "@/providers/snackBar";
 import { useStore } from "@/store/appStore";
 import { DefaultGroup } from "@/types/collection";
+import { parseEntityId } from "@/types/identity";
 import { getGameCover, getGameDisplayName } from "@/utils/game";
 import { getDeveloperNames } from "@/utils/game/gameIndex";
 import { getTagDisplayName } from "@/utils/game/tagTranslation";
@@ -93,7 +95,7 @@ function hasRating(value: number | null | undefined) {
  */
 export const Detail: React.FC = () => {
 	const location = useLocation();
-	const id = Number(location.pathname.split("/").at(-1));
+	const id = parseEntityId(location.pathname.split("/").at(-1));
 	const { t } = useTranslation();
 	const navigate = useNavigate();
 	const {
@@ -125,8 +127,12 @@ export const Detail: React.FC = () => {
 			container.scrollTop = 0;
 		}
 		setSelectedGameId(id);
+		if (!id) {
+			snackbar.warning(t("pages.Detail.notFound", "未找到游戏数据"));
+			navigate("/libraries", { replace: true });
+		}
 		setSelectedTags([]);
-	}, [id, setSelectedGameId]);
+	}, [id, setSelectedGameId, navigate, t]);
 
 	const handleTabChange = (_event: React.SyntheticEvent, newValue: number) => {
 		setTabIndex(newValue);

@@ -11,6 +11,7 @@ import { useDeferredValue, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { ManageGamesDialog } from "@/components/Collection";
+import { GameListStateView } from "@/components/GameListStateView";
 import { InputDialog } from "@/components/InputDialog";
 import { CollectionRightMenu } from "@/components/RightMenu";
 import { useScrollRestore } from "@/hooks/common/useScrollRestore";
@@ -147,7 +148,7 @@ export const Collection: React.FC = () => {
 				return t("pages.Collection.defaultGroups.developer", "开发商");
 			default: {
 				// 自定义分组，从 groups 中查找
-				const group = groups.find((g) => g.id.toString() === currentGroupId);
+				const group = groups.find((g) => g.id === currentGroupId);
 				return group?.name || "";
 			}
 		}
@@ -270,7 +271,7 @@ export const Collection: React.FC = () => {
 					matchesCollectionSearch(group.name, normalizedGroupSearch, locale),
 				)
 				.map((group) => ({
-					id: group.id.toString(),
+					id: group.id,
 					name: group.name,
 					game_count: group.game_count,
 				})),
@@ -319,12 +320,17 @@ export const Collection: React.FC = () => {
 			/>
 
 			{showLevel === "groups" ? (
-				<CollectionGroupView
-					groups={allGroups}
-					onGroupClick={handleGroupClick}
-					onDeleteGroup={handleDeleteGroup}
-					onContextMenu={handleGroupContextMenu}
-				/>
+				<GameListStateView
+					loading={groupsQuery.isLoading}
+					error={groupsQuery.isError ? groupsQuery.error : null}
+				>
+					<CollectionGroupView
+						groups={allGroups}
+						onGroupClick={handleGroupClick}
+						onDeleteGroup={handleDeleteGroup}
+						onContextMenu={handleGroupContextMenu}
+					/>
+				</GameListStateView>
 			) : null}
 
 			{showLevel === "categories" ? (
@@ -341,14 +347,19 @@ export const Collection: React.FC = () => {
 						onContextMenu={handleCategoryContextMenu}
 					/>
 				) : (
-					<CollectionCategoryView
-						mode="real"
-						categories={categories}
-						sourceCount={currentCategories.length}
-						onCategoryClick={handleCategoryClick}
-						onDeleteCategory={handleDeleteCategory}
-						onContextMenu={handleCategoryContextMenu}
-					/>
+					<GameListStateView
+						loading={categoriesQuery.isLoading}
+						error={categoriesQuery.isError ? categoriesQuery.error : null}
+					>
+						<CollectionCategoryView
+							mode="real"
+							categories={categories}
+							sourceCount={currentCategories.length}
+							onCategoryClick={handleCategoryClick}
+							onDeleteCategory={handleDeleteCategory}
+							onContextMenu={handleCategoryContextMenu}
+						/>
+					</GameListStateView>
 				)
 			) : null}
 

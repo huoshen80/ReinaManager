@@ -2,13 +2,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { gameKeys, useAllGames, useGameIdList } from "@/hooks/queries/useGames";
-
 import {
 	type CollectionGameFilterSortConfig,
 	useStore,
 } from "@/store/appStore";
 import type { GameData } from "@/types";
 import { ALL_PLAY_STATUSES, PlayStatus } from "@/types/collection";
+import type { GameId } from "@/types/identity";
 import { getGameNsfwStatus } from "@/utils/game";
 import {
 	createSearchIndex,
@@ -20,11 +20,11 @@ import {
 	matchesAllNormalizedTagFilters,
 } from "@/utils/game/tagFilter";
 
-const EMPTY_IDS: number[] = [];
+const EMPTY_IDS: GameId[] = [];
 const EMPTY_GAMES: GameData[] = [];
 
 export interface GameListScopeOptions {
-	scopeGameIds?: readonly number[];
+	scopeGameIds?: readonly GameId[];
 	applyNsfwFilter?: boolean;
 	preferencesScope?: "library" | "collection";
 }
@@ -114,7 +114,7 @@ export function useGameIndex() {
  *
  * 数据流：
  * 1. useAllGames → FullGameData[] → GameIndex（一次性派生）
- * 2. useGameIdList → number[]（排序/筛选后的 ID，IPC 仅传输几 KB）
+ * 2. useGameIdList → GameId[]（排序/筛选后的 ID）
  * 3. 从 GameIndex.displayById 读取 GameData → 前端过滤（作用域/游玩状态/NSFW）
  *
  * 不处理搜索关键词，供 SearchBox 复用基础筛选结果生成建议，

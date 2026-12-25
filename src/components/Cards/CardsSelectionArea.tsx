@@ -1,10 +1,11 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import type { GameId } from "@/types/identity";
 
 export interface CardsDragSelection {
 	enabled: boolean;
-	gameIds: number[];
-	selectedIds: number[];
-	onChange: (ids: number[]) => void;
+	gameIds: GameId[];
+	selectedIds: string[];
+	onChange: (ids: string[]) => void;
 }
 
 // 检查鼠标路径而非包围矩形，快速斜划也不会选中路径两侧的卡片。
@@ -54,13 +55,13 @@ export function CardsSelectionArea({
 		const allowedIds = new Set(selection.gameIds);
 		let gesture: {
 			pointerId: number;
-			startId: number;
+			startId: GameId;
 			x: number;
 			y: number;
 			dragging: boolean;
 			selecting: boolean;
-			ids: Set<number>;
-			visited: Set<number>;
+			ids: Set<string>;
+			visited: Set<string>;
 		} | null = null;
 		let suppressClick = false;
 		let frame = 0;
@@ -71,7 +72,7 @@ export function CardsSelectionArea({
 			if (current && surface.hasPointerCapture(current.pointerId))
 				surface.releasePointerCapture(current.pointerId);
 		};
-		const apply = (id: number) => {
+		const apply = (id: string) => {
 			if (!gesture || gesture.visited.has(id)) return false;
 			gesture.visited.add(id);
 			const changed = gesture.ids.has(id) !== gesture.selecting;
@@ -93,7 +94,7 @@ export function CardsSelectionArea({
 			for (const card of root.querySelectorAll<HTMLElement>(
 				"[data-card-game-id]",
 			)) {
-				const id = Number(card.dataset.cardGameId);
+				const id = card.dataset.cardGameId ?? "";
 				if (!allowedIds.has(id) || current.visited.has(id)) continue;
 				const rect = card.getBoundingClientRect();
 				const visible = {
@@ -140,7 +141,7 @@ export function CardsSelectionArea({
 					? event.target.closest<HTMLElement>("[data-card-game-id]")
 					: null;
 			if (!card || !root.contains(card)) return;
-			const id = Number(card.dataset.cardGameId);
+			const id = card.dataset.cardGameId ?? "";
 			if (!allowedIds.has(id)) return;
 			const ids = new Set(selectionRef.current?.selectedIds);
 			gesture = {

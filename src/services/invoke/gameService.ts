@@ -16,6 +16,7 @@ import type {
 	InsertGameParams,
 	UpdateGameParams,
 } from "@/types";
+import type { GameId } from "@/types/identity";
 import { BaseService } from "./base";
 import type { GameType, SortOption, SortOrder } from "./types";
 
@@ -50,7 +51,7 @@ class GameService extends BaseService {
 	/**
 	 * 根据 ID 查询游戏数据
 	 */
-	async getGameById(id: number): Promise<FullGameData | null> {
+	async getGameById(id: GameId): Promise<FullGameData | null> {
 		return this.invoke<FullGameData | null>("find_game_by_id", {
 			id,
 		});
@@ -74,15 +75,14 @@ class GameService extends BaseService {
 	/**
 	 * 只返回排序/筛选后的游戏 ID 列表
 	 *
-	 * 前端已缓存完整游戏数据，切换排序/筛选时只需传输 ID 数组，
-	 * IPC 传输量从数 MB 降到数 KB。
+	 * 前端已缓存完整游戏数据，切换排序/筛选时只需传输 ID 数组。
 	 */
 	async getGameIds(
 		gameType: GameType = "all",
 		sortOption: SortOption = "addtime",
 		sortOrder: SortOrder = "asc",
-	): Promise<number[]> {
-		return this.invoke<number[]>("find_game_ids", {
+	): Promise<GameId[]> {
+		return this.invoke<GameId[]>("find_game_ids", {
 			gameType,
 			sortOption,
 			sortOrder,
@@ -101,7 +101,7 @@ class GameService extends BaseService {
 	 * @param updates 更新参数
 	 */
 	async updateGame(
-		gameId: number,
+		gameId: GameId,
 		updates: UpdateGameParams,
 	): Promise<FullGameData> {
 		return this.invoke<FullGameData>("update_game", {
@@ -113,14 +113,14 @@ class GameService extends BaseService {
 	/**
 	 * 删除游戏
 	 */
-	async deleteGame(id: number): Promise<number> {
+	async deleteGame(id: GameId): Promise<number> {
 		return this.invoke<number>("delete_game", { id });
 	}
 
 	/**
 	 * 批量删除游戏
 	 */
-	async deleteGames(ids: number[]): Promise<number> {
+	async deleteGames(ids: GameId[]): Promise<number> {
 		return this.invoke<number>("delete_games_batch", { ids });
 	}
 
@@ -134,8 +134,8 @@ class GameService extends BaseService {
 	/**
 	 * 获取指定 source 的游戏绑定
 	 */
-	async getSourceBindings(source: string): Promise<Array<[number, string]>> {
-		return this.invoke<Array<[number, string]>>("get_source_bindings", {
+	async getSourceBindings(source: string): Promise<Array<[GameId, string]>> {
+		return this.invoke<Array<[GameId, string]>>("get_source_bindings", {
 			source,
 		});
 	}
@@ -144,7 +144,7 @@ class GameService extends BaseService {
 	 * 获取所有游戏的 BGM ID 列表
 	 * @returns 返回 [id, bgm_id] 的数组，只包含有 BGM ID 的游戏
 	 */
-	async getAllBgmIds(): Promise<Array<[number, string]>> {
+	async getAllBgmIds(): Promise<Array<[GameId, string]>> {
 		return this.getSourceBindings("bgm");
 	}
 
@@ -152,7 +152,7 @@ class GameService extends BaseService {
 	 * 获取所有游戏的 VNDB ID 列表
 	 * @returns 返回 [id, vndb_id] 的数组，只包含有 VNDB ID 的游戏
 	 */
-	async getAllVndbIds(): Promise<Array<[number, string]>> {
+	async getAllVndbIds(): Promise<Array<[GameId, string]>> {
 		return this.getSourceBindings("vndb");
 	}
 
@@ -165,7 +165,7 @@ class GameService extends BaseService {
 	 * @returns 返回更新后的完整游戏数据
 	 */
 	async updateBatch(
-		updates: Array<[number, UpdateGameParams]>,
+		updates: Array<[GameId, UpdateGameParams]>,
 	): Promise<FullGameData[]> {
 		return this.invoke<FullGameData[]>("update_games_batch", {
 			updates,

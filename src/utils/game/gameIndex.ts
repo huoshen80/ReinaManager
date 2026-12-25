@@ -3,18 +3,19 @@ import { getDisplayGameData } from "@/metadata/data/dataTransform";
 import { getSourceRecordMap } from "@/metadata/sourceRecord";
 import type { FullGameData, GameData, SourceType } from "@/types";
 import type { Category } from "@/types/collection";
+import type { GameId } from "@/types/identity";
 
 export type SourceAvailability = Record<SourceType, boolean>;
 
 export interface GameIndex {
 	rawList: FullGameData[];
-	rawById: Map<number, FullGameData>;
+	rawById: Map<GameId, FullGameData>;
 	displayList: GameData[];
-	displayById: Map<number, GameData>;
-	ids: number[];
-	sourceAvailabilityById: Map<number, SourceAvailability>;
+	displayById: Map<GameId, GameData>;
+	ids: GameId[];
+	sourceAvailabilityById: Map<GameId, SourceAvailability>;
 	developerCategories: Category[];
-	developerGameIdsByName: Map<string, number[]>;
+	developerGameIdsByName: Map<string, GameId[]>;
 }
 
 export const EMPTY_SOURCE_AVAILABILITY = Object.fromEntries(
@@ -34,7 +35,6 @@ export const EMPTY_GAME_INDEX: GameIndex = {
 
 const gameIndexCache = new WeakMap<FullGameData[], GameIndex>();
 export const UNKNOWN_DEVELOPER_KEY = "__unknown_developer__";
-const DEVELOPER_CATEGORY_ID_START = -101;
 
 export function setGameIndexCache(
 	fullGames: FullGameData[],
@@ -73,14 +73,14 @@ export function getDeveloperNames(
 export function getDeveloperCategoryGameIds(
 	categoryKey: string | null,
 	gameIndex: Pick<GameIndex, "developerGameIdsByName">,
-): number[] {
+): GameId[] {
 	return categoryKey
 		? (gameIndex.developerGameIdsByName.get(categoryKey) ?? [])
 		: [];
 }
 
 function buildDeveloperIndex(games: GameData[], unknownDeveloper: string) {
-	const developerGameIdsByName = new Map<string, number[]>();
+	const developerGameIdsByName = new Map<string, GameId[]>();
 
 	for (const game of games) {
 		for (const developer of getDeveloperNames(
@@ -95,8 +95,10 @@ function buildDeveloperIndex(games: GameData[], unknownDeveloper: string) {
 
 	const developerCategories = Array.from(developerGameIdsByName.entries())
 		.toSorted((a, b) => b[1].length - a[1].length)
-		.map(([name, gameIds], index) => ({
-			id: DEVELOPER_CATEGORY_ID_START - index,
+		.map(([name, gameIds]) => ({
+			type: "developer" as const,
+			id: `developer:${name}`,
+			virtualKey: name,
 			name,
 			sort_order: 0,
 			game_count: gameIds.length,
@@ -113,11 +115,11 @@ export function buildGameIndex(fullGames: FullGameData[]): GameIndex {
 		return EMPTY_GAME_INDEX;
 	}
 
-	const rawById = new Map<number, FullGameData>();
+	const rawById = new Map<GameId, FullGameData>();
 	const displayList: GameData[] = [];
-	const displayById = new Map<number, GameData>();
-	const ids: number[] = [];
-	const sourceAvailabilityById = new Map<number, SourceAvailability>();
+	const displayById = new Map<GameId, GameData>();
+	const ids: GameId[] = [];
+	const sourceAvailabilityById = new Map<GameId, SourceAvailability>();
 
 	for (const fullGame of fullGames) {
 		const displayGame = getDisplayGameData(fullGame);
@@ -145,9 +147,9 @@ export function buildGameIndex(fullGames: FullGameData[]): GameIndex {
 	};
 }
 
-function replaceById<T extends { id: number }>(
+function replaceById<T extends { id: GameId }>(
 	items: T[],
-	id: number,
+	id: GameId,
 	nextItem: T,
 ): T[] {
 	let replaced = false;
@@ -160,9 +162,9 @@ function replaceById<T extends { id: number }>(
 	return replaced ? nextItems : [...items, nextItem];
 }
 
-function removeById<T extends { id: number }>(
+function removeById<T extends { id: GameId }>(
 	items: T[],
-	ids: Set<number>,
+	ids: Set<GameId>,
 ): T[] {
 	return items.filter((item) => !ids.has(item.id));
 }
@@ -245,12 +247,12 @@ export function patchManyGameIndex(
 	const updatedRawById = new Map(
 		updatedFullGames.map((game) => [game.id, game] as const),
 	);
-	const updatedDisplayById = new Map<number, GameData>();
+	const updatedDisplayById = new Map<GameId, GameData>();
 	const rawById = new Map(index.rawById);
 	const displayById = new Map(index.displayById);
 	const sourceAvailabilityById = new Map(index.sourceAvailabilityById);
 	const newGames: FullGameData[] = [];
-	const newGameIds = new Set<number>();
+	const newGameIds = new Set<GameId>();
 	let developerChanged = false;
 
 	for (const fullGame of updatedFullGames) {
@@ -306,7 +308,7 @@ export function patchManyGameIndex(
 
 export function removeGamesFromIndex(
 	index: GameIndex,
-	gameIds: number[],
+	gameIds: GameId[],
 ): GameIndex {
 	if (index === EMPTY_GAME_INDEX || gameIds.length === 0) return index;
 
@@ -341,7 +343,7 @@ export function removeGamesFromIndex(
 
 export function removeGameFromIndex(
 	index: GameIndex,
-	gameId: number,
+	gameId: GameId,
 ): GameIndex {
 	return removeGamesFromIndex(index, [gameId]);
 }

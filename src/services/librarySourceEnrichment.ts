@@ -14,6 +14,7 @@ import type {
 	UpdateGameParams,
 } from "@/types";
 import { isSourceType } from "@/types";
+import type { GameId } from "@/types/identity";
 import { isAbortError } from "@/utils/async";
 import { getUserErrorMessage } from "@/utils/errors";
 import { getGameDisplayName } from "@/utils/game";
@@ -141,15 +142,15 @@ export function checkLibraryEnrichmentConflicts(
 	games: FullGameData[],
 ): LibraryEnrichmentItem[] {
 	const library = new Map(games.map((game) => [game.id, game]));
-	const names = new Map<number, string>(
+	const names = new Map<GameId, string>(
 		items.map((item) => [item.game.id, item.name]),
 	);
 	for (const game of games)
 		names.set(game.id, getGameDisplayName(getDisplayGameData(game)));
-	const owners = new Map<string, Set<number>>();
-	const register = (id: number, payload: FullGameData | GameMetadataDraft) => {
+	const owners = new Map<string, Set<GameId>>();
+	const register = (id: GameId, payload: FullGameData | GameMetadataDraft) => {
 		for (const key of getGameIdentityKeys(payload)) {
-			const members = owners.get(key) ?? new Set<number>();
+			const members = owners.get(key) ?? new Set<GameId>();
 			members.add(id);
 			owners.set(key, members);
 		}
@@ -225,7 +226,7 @@ export function checkLibraryEnrichmentConflicts(
 
 export async function prepareLibraryEnrichment(
 	items: LibraryEnrichmentItem[],
-	selected: ReadonlySet<number>,
+	selected: ReadonlySet<GameId>,
 	signal: AbortSignal,
 	onProgress: (
 		stage: "primary" | "expansion",
@@ -246,7 +247,7 @@ export async function prepareLibraryEnrichment(
 	});
 	let next = items.map((item) => ({ ...item }));
 	const targets = next.filter((item) => selected.has(item.game.id));
-	const failedLookups = new Set<number>();
+	const failedLookups = new Set<GameId>();
 	const hasMissingIds = (draft: GameMetadataDraft, game: FullGameData) =>
 		getLibraryEnrichmentTargets(game, enabled).some(
 			(source) =>
@@ -422,7 +423,7 @@ export async function applyLibraryEnrichment(items: LibraryEnrichmentItem[]) {
 	const games = await gameService.getAllGames();
 	const checked = checkLibraryEnrichmentConflicts(items, games);
 	const byId = new Map(games.map((game) => [game.id, game]));
-	const updates: Array<[number, UpdateGameParams]> = [];
+	const updates: Array<[GameId, UpdateGameParams]> = [];
 	for (const item of checked) {
 		const game = byId.get(item.game.id);
 		if (!game || item.conflicts.length || !item.completed) continue;

@@ -11,6 +11,7 @@ import {
 	type TaskStatus,
 	taskService,
 } from "@/services/invoke";
+import type { TaskId } from "@/types/identity";
 
 const activeTaskStatuses = new Set<TaskStatus>([
 	"pending",
@@ -243,7 +244,7 @@ export function useTaskCache() {
 		[queryClient],
 	);
 	const removeTask = useCallback(
-		(taskId: number) => {
+		(taskId: TaskId) => {
 			queryClient.setQueryData<Task[]>(taskKeys.all, (current) =>
 				current?.filter((task) => task.id !== taskId),
 			);
@@ -268,7 +269,7 @@ export function useTaskCache() {
 export type TaskAction = "pause" | "resume" | "cancel" | "retry" | "delete";
 
 type TaskActionVariables = {
-	taskId: number;
+	taskId: TaskId;
 	action: TaskAction;
 	archivePassword?: string;
 };

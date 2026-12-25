@@ -52,7 +52,7 @@ export default function LibraryEnrichmentDialog({
 	const settings = useAllSettings();
 	const apply = useApplyLibraryEnrichment();
 	const [items, setItems] = useState<LibraryEnrichmentItem[]>([]);
-	const [selected, setSelected] = useState(new Set<number>());
+	const [selected, setSelected] = useState(new Set<string>());
 	const [progress, setProgress] = useState<{
 		stage: "primary" | "expansion";
 		completed: number;

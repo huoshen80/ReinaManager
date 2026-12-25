@@ -18,7 +18,7 @@ export { fileService } from "./fileService";
 export { gameService } from "./gameService";
 export {
 	type GameInstallMetadataRequestedEvent,
-	type GameInstallResultV1,
+	type GameInstallResultV2,
 	type GameInstallStage,
 	type GameInstallTask,
 	type InstallCompletedEvent,
@@ -30,11 +30,7 @@ export {
 	type TaskStatus,
 	taskService,
 } from "./installService";
-export type {
-	RestoreBackupResult,
-	SavedataBackupDeleteResult,
-	SavedataBackupDeleteStatus,
-} from "./savedataService";
+export type { RestoreBackupResult } from "./savedataService";
 export { savedataService } from "./savedataService";
 export type {
 	ProxyConfig,

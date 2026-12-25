@@ -38,6 +38,7 @@ import {
 	openGameSaveDataFolder,
 } from "@/services/fs/savedataBackup";
 import type { GameData, SavedataRecord } from "@/types";
+import type { GameId } from "@/types/identity";
 import { getUserErrorMessage } from "@/utils/errors";
 import { formatFileSize } from "@/utils/fileSize";
 
@@ -46,12 +47,9 @@ const formatDate = (timestamp: number): string => {
 	return new Date(timestamp * 1000).toLocaleString();
 };
 
-const isRootedV2Backup = (fileName: string): boolean =>
-	fileName.startsWith("savedata_v2_") && fileName.endsWith(".7z");
-
 interface SaveDataContentProps {
 	selectedGame: GameData;
-	gameId: number;
+	gameId: GameId;
 }
 
 /**
@@ -62,7 +60,11 @@ export const SaveData: React.FC = () => {
 	return (
 		<SelectedGameGuard>
 			{(selectedGame) => (
-				<SaveDataContent selectedGame={selectedGame} gameId={selectedGame.id} />
+				<SaveDataContent
+					key={selectedGame.id}
+					selectedGame={selectedGame}
+					gameId={selectedGame.id}
+				/>
 			)}
 		</SelectedGameGuard>
 	);
@@ -78,10 +80,9 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 
 	// React Query hooks
 	const {
-		backupList,
+		backupsQuery,
 		createBackupMutation,
 		deleteBackupMutation,
-		deleteBackupRecordMutation,
 		restoreBackupMutation,
 	} = useSaveDataResources(gameId);
 
@@ -95,13 +96,6 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 	const [backupToDelete, setBackupToDelete] = useState<SavedataRecord | null>(
 		null,
 	);
-	const [recordCleanupDialogOpen, setRecordCleanupDialogOpen] = useState(false);
-	const [backupToCleanup, setBackupToCleanup] = useState<SavedataRecord | null>(
-		null,
-	);
-	const [recordCleanupStatus, setRecordCleanupStatus] = useState<
-		"missing_file" | "file_inaccessible" | null
-	>(null);
 	const [restoreDialogOpen, setRestoreDialogOpen] = useState(false);
 	const [backupToRestore, setBackupToRestore] = useState<SavedataRecord | null>(
 		null,
@@ -200,13 +194,13 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 		}
 	};
 
-	// 打开备份文件夹
+	// 打开游戏备份目录
 	const handleOpenBackupFolder = async () => {
 		try {
 			await openGameBackupFolder(gameId);
 		} catch (error) {
 			snackbar.error(
-				`${t("pages.Detail.Backup.openBackupFolderFailed", "打开备份文件夹失败")}: ${getUserErrorMessage(error, t)}`,
+				`${t("pages.Detail.Backup.openBackupFolderFailed", "打开游戏备份目录失败")}: ${getUserErrorMessage(error, t)}`,
 			);
 		}
 	};
@@ -236,21 +230,9 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 	// 删除备份
 	const handleDeleteBackup = async () => {
 		if (!backupToDelete) return;
-		const backup = backupToDelete;
 		try {
-			const result = await deleteBackupMutation.mutateAsync({
-				gameId,
-				backup,
-			});
-			if (result.status === "deleted") {
-				snackbar.success(
-					t("pages.Detail.Backup.deleteSuccess", "备份删除成功"),
-				);
-			} else {
-				setBackupToCleanup(backup);
-				setRecordCleanupStatus(result.status);
-				setRecordCleanupDialogOpen(true);
-			}
+			await deleteBackupMutation.mutateAsync(backupToDelete);
+			snackbar.success(t("pages.Detail.Backup.deleteSuccess", "备份删除成功"));
 		} catch (error) {
 			snackbar.error(
 				`${t("pages.Detail.Backup.deleteFailed", "删除失败")}: ${getUserErrorMessage(error, t)}`,
@@ -258,34 +240,6 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 		} finally {
 			setDeleteDialogOpen(false);
 			setBackupToDelete(null);
-		}
-	};
-
-	const handleCleanupBackupRecord = async () => {
-		if (!backupToCleanup) return;
-		try {
-			await deleteBackupRecordMutation.mutateAsync({
-				gameId,
-				backup: backupToCleanup,
-			});
-			snackbar.success(
-				t("pages.Detail.Backup.recordCleanupSuccess", "备份记录已清除"),
-			);
-			setRecordCleanupDialogOpen(false);
-			setBackupToCleanup(null);
-			setRecordCleanupStatus(null);
-		} catch (error) {
-			snackbar.error(
-				`${t("pages.Detail.Backup.recordCleanupFailed", "清除备份记录失败")}: ${getUserErrorMessage(error, t)}`,
-			);
-		}
-	};
-
-	const closeRecordCleanupDialog = (open: boolean) => {
-		setRecordCleanupDialogOpen(open);
-		if (!open) {
-			setBackupToCleanup(null);
-			setRecordCleanupStatus(null);
 		}
 	};
 
@@ -518,7 +472,10 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 									startIcon={<FolderOpenIcon />}
 									sx={{ flex: 1 }}
 								>
-									{t("pages.Detail.Backup.openBackupFolder", "打开备份文件夹")}
+									{t(
+										"pages.Detail.Backup.openBackupFolder",
+										"打开游戏备份目录",
+									)}
 								</Button>
 
 								<Button
@@ -543,15 +500,21 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 							{t("pages.Detail.Backup.backupHistory", "备份历史")}
 						</Typography>
 
-						{backupList.length === 0 ? (
+						{backupsQuery.isError ? (
+							<Typography role="alert" color="error">
+								{getUserErrorMessage(backupsQuery.error, t)}
+							</Typography>
+						) : backupsQuery.isPending ? (
+							<Typography>{t("common.loading", "加载中...")}</Typography>
+						) : backupsQuery.data.length === 0 ? (
 							<Typography color="textSecondary" component="div">
 								{t("pages.Detail.Backup.noBackups", "暂无备份记录")}
 							</Typography>
 						) : (
 							<List>
-								{backupList.map((backup) => (
+								{backupsQuery.data.map((backup) => (
 									<ListItem
-										key={backup.id}
+										key={backup.file}
 										divider
 										secondaryAction={
 											<>
@@ -581,8 +544,8 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 															sx={{ mr: 1 }}
 														>
 															{restoreBackupMutation.isPending &&
-															restoreBackupMutation.variables?.backup.id ===
-																backup.id ? (
+															restoreBackupMutation.variables?.backup.file ===
+																backup.file ? (
 																<CircularProgress size={24} />
 															) : (
 																<RestoreIcon />
@@ -596,13 +559,13 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 													disabled={
 														createBackupMutation.isPending ||
 														restoreBackupMutation.isPending ||
-														deleteBackupMutation.isPending ||
-														deleteBackupRecordMutation.isPending
+														deleteBackupMutation.isPending
 													}
 													color="error"
 												>
-													{deleteBackupMutation.isPending ||
-													deleteBackupRecordMutation.isPending ? (
+													{deleteBackupMutation.isPending &&
+													deleteBackupMutation.variables.file ===
+														backup.file ? (
 														<CircularProgress size={24} color="error" />
 													) : (
 														<DeleteIcon />
@@ -612,42 +575,12 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 										}
 									>
 										<ListItemText
-											primary={backup.file}
+											primary={formatDate(backup.backup_time)}
 											secondary={
 												<>
-													<Typography
-														variant="body2"
-														color="textSecondary"
-														component="span"
-													>
-														{isRootedV2Backup(backup.file)
-															? t(
-																	"pages.Detail.Backup.rootedV2Backup",
-																	"新版存档备份",
-																)
-															: t(
-																	"pages.Detail.Backup.legacyDirectoryBackup",
-																	"旧版目录备份",
-																)}
-													</Typography>
-													<br />
-													<Typography
-														variant="body2"
-														color="textSecondary"
-														component="span"
-													>
-														{t("pages.Detail.Backup.backupTime", "备份时间")}:{" "}
-														{formatDate(backup.backup_time)}
-													</Typography>
-													<br />
-													<Typography
-														variant="body2"
-														color="textSecondary"
-														component="span"
-													>
-														{t("pages.Detail.Backup.fileSize", "文件大小")}:{" "}
-														{formatFileSize(backup.file_size)}
-													</Typography>
+													{formatFileSize(backup.file_size)}
+													{backup.format_version === 1 &&
+														` · ${t("pages.Detail.Backup.legacyBackup", "旧版存档备份 (V1)")}`}
 												</>
 											}
 										/>
@@ -671,23 +604,6 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 						? `${t("pages.Detail.Backup.confirmDelete", "确定要删除备份")} "${backupToDelete.file}" ${t("pages.Detail.Backup.confirmDeleteSuffix", "吗？此操作不可撤销。")}`
 						: undefined
 				}
-			/>
-
-			<AlertConfirmBox
-				open={recordCleanupDialogOpen}
-				setOpen={closeRecordCleanupDialog}
-				onConfirm={handleCleanupBackupRecord}
-				isLoading={deleteBackupRecordMutation.isPending}
-				title={t("pages.Detail.Backup.recordCleanupTitle", "清除备份记录")}
-				message={
-					backupToCleanup
-						? recordCleanupStatus === "missing_file"
-							? `${t("pages.Detail.Backup.missingFileCleanupMessage", "备份文件不存在。是否只清除数据库记录？")} "${backupToCleanup.file}"`
-							: `${t("pages.Detail.Backup.inaccessibleFileCleanupMessage", "备份文件无法访问或删除，可能仍然存在。是否仍只清除数据库记录？")} "${backupToCleanup.file}"`
-						: undefined
-				}
-				confirmText={t("pages.Detail.Backup.clearRecord", "只清除记录")}
-				confirmColor="warning"
 			/>
 
 			{/* 恢复确认对话框 */}

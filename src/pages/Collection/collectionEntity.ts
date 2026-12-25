@@ -2,7 +2,7 @@ import type { SortOrder } from "@/services/invoke";
 import type { CollectionEntitySortField } from "@/types/collection";
 
 interface SortableCollectionEntity {
-	id: string | number;
+	id: string;
 	name: string;
 	game_count: number;
 	stableKey?: string;
@@ -16,10 +16,7 @@ function compareCollectionEntityIdentity(
 	const nameComparison = collator.compare(a.name, b.name);
 	if (nameComparison !== 0) return nameComparison;
 
-	return collator.compare(
-		a.stableKey ?? String(a.id),
-		b.stableKey ?? String(b.id),
-	);
+	return collator.compare(a.stableKey ?? a.id, b.stableKey ?? b.id);
 }
 
 export function sortCollectionEntityNames<T extends SortableCollectionEntity>(
@@ -30,10 +27,7 @@ export function sortCollectionEntityNames<T extends SortableCollectionEntity>(
 	return entities.toSorted((a, b) => {
 		const comparison = collator.compare(a.name, b.name);
 		return comparison === 0
-			? collator.compare(
-					a.stableKey ?? String(a.id),
-					b.stableKey ?? String(b.id),
-				)
+			? collator.compare(a.stableKey ?? a.id, b.stableKey ?? b.id)
 			: order === "asc"
 				? comparison
 				: -comparison;

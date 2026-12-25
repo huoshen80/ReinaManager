@@ -22,6 +22,7 @@ import { Link } from "react-router-dom";
 import { getCardsGridColumns } from "@/components/Cards/CardsGridLayout";
 import { SmartImage } from "@/components/SmartImage";
 import type { GameData, TimeTrackingMode } from "@/types";
+import type { GameId } from "@/types/identity";
 import { formatPlayTime, formatRelativeTime } from "@/utils/dateTime";
 import { getGameDisplayName } from "@/utils/game";
 import { getVisibleCover } from "./homeData";
@@ -42,7 +43,7 @@ interface FocusGamePanelProps {
 	weekPlayTime: number;
 	totalPlayTime?: number;
 	recentGames: GameData[];
-	lastPlayedMap: ReadonlyMap<number, number>;
+	lastPlayedMap: ReadonlyMap<string, number>;
 	lastPlayedLoaded: boolean;
 	lastPlayedError: boolean;
 	lastPlayedFetching: boolean;
@@ -51,7 +52,7 @@ interface FocusGamePanelProps {
 	isStopping: boolean;
 	onLaunch: (game: GameData) => void;
 	onStop: () => void;
-	onSelectRecent: (gameId: number) => void;
+	onSelectRecent: (gameId: GameId) => void;
 }
 
 export function FocusGamePanel({

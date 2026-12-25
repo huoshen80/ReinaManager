@@ -1,18 +1,18 @@
 import type { GameData, GameSession } from "@/types";
 import { PlayStatus } from "@/types/collection";
+import type { GameId } from "@/types/identity";
 import { getLocalDateString } from "@/utils/dateTime";
 import { getGameDisplayName, getVisibleGameCover } from "@/utils/game";
 
-export const RANDOM_GAME_SESSION_KEY = "reina-home-random-game";
 export const ACTIVITY_PAGE_SIZE = 12;
-export const EMPTY_LAST_PLAYED = new Map<number, number>();
+export const EMPTY_LAST_PLAYED = new Map<string, number>();
 
 export type ActivityFilter = "all" | "play" | "add";
 
 export interface ActivityItem {
 	id: string;
 	type: Exclude<ActivityFilter, "all">;
-	gameId: number;
+	gameId: GameId;
 	gameTitle: string;
 	imageUrl: string;
 	time: number;
@@ -87,8 +87,8 @@ export function buildActivities(
 
 export function getFocusGame(
 	games: GameData[],
-	lastPlayedMap: ReadonlyMap<number, number>,
-	runningGameIds: Set<number>,
+	lastPlayedMap: ReadonlyMap<string, number>,
+	runningGameIds: Set<string>,
 ): GameData | null {
 	if (games.length === 0) return null;
 	const gamesByLastPlayed = games.toSorted(
@@ -112,7 +112,7 @@ export function getFocusGame(
 
 export function getRecentGames(
 	games: GameData[],
-	lastPlayedMap: ReadonlyMap<number, number>,
+	lastPlayedMap: ReadonlyMap<string, number>,
 ): GameData[] {
 	return games
 		.filter((game) => lastPlayedMap.has(game.id))
@@ -123,7 +123,7 @@ export function getRecentGames(
 
 export function pickRandomGame(
 	games: GameData[],
-	excludedId?: number,
+	excludedId?: GameId,
 ): GameData | null {
 	const pool =
 		games.length > 1 && excludedId !== undefined

@@ -15,9 +15,11 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { createGameSavedataBackup } from "@/services/fs/savedataBackup";
 import { savedataService } from "@/services/invoke";
 import type { SavedataRecord } from "@/types";
+import type { GameId } from "@/types/identity";
 
 // ============================================================================
 // Key Factory - 统一的 Query Key 前缀
@@ -25,18 +27,13 @@ import type { SavedataRecord } from "@/types";
 
 export const saveDataKeys = {
 	all: ["saveData"] as const,
-	backups: (gameId: number) => ["saveData", "backups", gameId] as const,
-	backupCount: (gameId: number) => ["saveData", "backupCount", gameId] as const,
+	backups: (gameId: GameId) => ["saveData", "backups", gameId] as const,
+	backupCount: (gameId: GameId) => ["saveData", "backupCount", gameId] as const,
 };
 
 interface CreateBackupParams {
-	gameId: number;
+	gameId: GameId;
 	savePath: string;
-}
-
-interface DeleteBackupParams {
-	gameId: number;
-	backup: SavedataRecord;
 }
 
 interface RestoreBackupParams {
@@ -48,28 +45,43 @@ interface RestoreBackupParams {
 // Queries - 数据获取 hooks
 // ============================================================================
 
+// 用户可直接在资源管理器中变更备份，切回应用时重新扫描。
+function useRefreshOnFocus(refetch: () => Promise<unknown>) {
+	useEffect(() => {
+		const refresh = () => void refetch();
+		window.addEventListener("focus", refresh);
+		return () => window.removeEventListener("focus", refresh);
+	}, [refetch]);
+}
+
 /**
  * 获取指定游戏的备份列表
  * @param gameId 游戏 ID
  * @returns QueryResult<SavedataRecord[]>
  */
-function useSaveDataBackups(gameId: number) {
-	return useQuery({
+function useSaveDataBackups(gameId: GameId) {
+	const query = useQuery({
+		staleTime: 0,
 		queryKey: saveDataKeys.backups(gameId),
 		queryFn: async () => {
 			return savedataService.getSavedataRecords(gameId);
 		},
 		enabled: !!gameId,
 	});
+	useRefreshOnFocus(query.refetch);
+	return query;
 }
 
-export function useSaveDataBackupCount(gameId: number) {
-	return useQuery({
+export function useSaveDataBackupCount(gameId: GameId) {
+	const query = useQuery({
+		staleTime: 0,
 		queryKey: saveDataKeys.backupCount(gameId),
 		queryFn: async () => {
 			return savedataService.getSavedataCount(gameId);
 		},
 	});
+	useRefreshOnFocus(query.refetch);
+	return query;
 }
 
 // ============================================================================
@@ -115,34 +127,16 @@ function useDeleteBackup() {
 	const queryClient = useQueryClient();
 
 	return useMutation({
-		mutationFn: async ({ backup }: DeleteBackupParams) => {
-			return savedataService.deleteBackup(backup.id);
+		mutationFn: async (backup: SavedataRecord) => {
+			return savedataService.deleteBackup(backup.game_id, backup.file);
 		},
 		onSettled: (_, __, variables) => {
 			// 无论成功失败都刷新备份列表
 			queryClient.invalidateQueries({
-				queryKey: saveDataKeys.backups(variables.gameId),
+				queryKey: saveDataKeys.backups(variables.game_id),
 			});
 			queryClient.invalidateQueries({
-				queryKey: saveDataKeys.backupCount(variables.gameId),
-			});
-		},
-	});
-}
-
-function useDeleteBackupRecord() {
-	const queryClient = useQueryClient();
-
-	return useMutation({
-		mutationFn: async ({ backup }: DeleteBackupParams) => {
-			return savedataService.deleteBackupRecord(backup.id);
-		},
-		onSettled: (_, __, variables) => {
-			queryClient.invalidateQueries({
-				queryKey: saveDataKeys.backups(variables.gameId),
-			});
-			queryClient.invalidateQueries({
-				queryKey: saveDataKeys.backupCount(variables.gameId),
+				queryKey: saveDataKeys.backupCount(variables.game_id),
 			});
 		},
 	});
@@ -155,7 +149,11 @@ function useRestoreBackup() {
 	return useMutation({
 		mutationFn: async ({ backup, savePath }: RestoreBackupParams) => {
 			// 恢复备份，并将后端确定的实际恢复路径返回给页面
-			return savedataService.restoreBackup(backup.id, savePath);
+			return savedataService.restoreBackup(
+				backup.game_id,
+				backup.file,
+				savePath,
+			);
 		},
 	});
 }
@@ -164,22 +162,20 @@ function useRestoreBackup() {
  * 组合存档备份查询 + mutations
  * 用于页面层单入口消费
  */
-export function useSaveDataResources(gameId: number) {
+export function useSaveDataResources(gameId: GameId) {
 	const backupsQuery = useSaveDataBackups(gameId);
 
 	const createBackupMutation = useCreateBackup();
 	const deleteBackupMutation = useDeleteBackup();
-	const deleteBackupRecordMutation = useDeleteBackupRecord();
 	const restoreBackupMutation = useRestoreBackup();
 
 	return {
 		// queries
-		backupList: backupsQuery.data ?? [],
+		backupsQuery,
 
 		// mutations
 		createBackupMutation,
 		deleteBackupMutation,
-		deleteBackupRecordMutation,
 		restoreBackupMutation,
 	};
 }

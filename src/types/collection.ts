@@ -1,3 +1,4 @@
+import type { CollectionId } from "@/types/identity";
 /**
  * @file 分组分类相关类型定义
  */
@@ -8,7 +9,7 @@
  * 只保留前端当前实际消费的字段。
  */
 export interface CollectionGroup {
-	id: number;
+	id: CollectionId;
 	name: string;
 	sort_order: number;
 	created_at: number | null;
@@ -23,14 +24,15 @@ export interface CollectionGroupWithCount extends CollectionGroup {
 }
 
 export interface CollectionDetails extends CollectionGroup {
-	parent_id: number | null;
+	parent_id: CollectionId | null;
 }
 
 /**
  * 合集分类（二级容器，带游戏数量）。
  */
 export interface CollectionCategory {
-	id: number;
+	type?: "real";
+	id: CollectionId;
 	name: string;
 	virtualKey?: string;
 	sort_order: number;
@@ -40,7 +42,13 @@ export interface CollectionCategory {
 }
 
 export type Group = CollectionGroup;
-export type Category = CollectionCategory;
+export interface DeveloperCategory
+	extends Omit<CollectionCategory, "type" | "id"> {
+	type: "developer";
+	id: string;
+	virtualKey: string;
+}
+export type Category = CollectionCategory | DeveloperCategory;
 
 export type CollectionEntitySortField =
 	| "created_at"

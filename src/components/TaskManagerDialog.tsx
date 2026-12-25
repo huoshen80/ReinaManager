@@ -103,7 +103,12 @@ function canCancelTask(task: Task) {
 }
 
 function canRetryTask(task: Task) {
-	return isGameInstallTask(task) && retryableStatuses.has(task.status);
+	return (
+		isGameInstallTask(task) &&
+		retryableStatuses.has(task.status) &&
+		task.error_code !== "legacy_task_detached" &&
+		task.error_code !== "unsupported_legacy_task"
+	);
 }
 
 function canDeleteTask(task: Task) {
@@ -233,7 +238,7 @@ function TaskProgress({ task }: { task: Task }) {
 export function TaskManagerDialog({ open, onClose }: TaskManagerDialogProps) {
 	const { i18n, t } = useTranslation();
 	const navigate = useNavigate();
-	const [pendingTaskId, setPendingTaskId] = useState<number | null>(null);
+	const [pendingTaskId, setPendingTaskId] = useState<Task["id"] | null>(null);
 	const [passwordTask, setPasswordTask] = useState<GameInstallTask | null>(
 		null,
 	);

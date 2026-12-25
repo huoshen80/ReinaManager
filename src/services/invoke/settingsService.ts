@@ -59,7 +59,6 @@ export interface SavedataBackupRootMigrationResult {
 	message: string;
 	failures: SavedataBackupMigrationFailure[];
 	residue_path?: string | null;
-	cleaned_record_count: number;
 }
 
 class SettingsService extends BaseService {

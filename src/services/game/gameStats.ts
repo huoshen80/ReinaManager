@@ -11,18 +11,19 @@ import type {
 	GameTimeStats,
 	SessionEndCallback,
 } from "@/types";
+import type { GameId, SessionId } from "@/types/identity";
 import { getLocalDateString } from "@/utils/dateTime";
 
 // 类型定义
 export type TimeUpdateCallback = (
-	gameId: number,
+	gameId: GameId,
 	minutes: number,
 	seconds: number,
 ) => void;
 
 // 获取游戏统计信息 - 使用后端服务
 export async function getGameStatistics(
-	gameId: number,
+	gameId: GameId,
 ): Promise<GameStatistics | null> {
 	const stats = await statsService.getGameStatistics(gameId);
 
@@ -46,10 +47,10 @@ export async function getGameStatistics(
 
 // 批量获取游戏统计信息 - 使用后端批量服务
 export async function getAllGameStatistics(): Promise<
-	Map<number, GameStatistics>
+	Map<GameId, GameStatistics>
 > {
 	const statsList = await statsService.getAllGameStatistics();
-	const statsMap = new Map<number, GameStatistics>();
+	const statsMap = new Map<GameId, GameStatistics>();
 
 	for (const stats of statsList) {
 		// 解析JSON存储的每日统计数据
@@ -68,9 +69,9 @@ export async function getAllGameStatistics(): Promise<
 	return statsMap;
 }
 
-export async function getAllGameLastPlayed(): Promise<Map<number, number>> {
+export async function getAllGameLastPlayed(): Promise<Map<GameId, number>> {
 	const lastPlayedList = await statsService.getAllGameLastPlayed();
-	const lastPlayedMap = new Map<number, number>();
+	const lastPlayedMap = new Map<GameId, number>();
 
 	for (const item of lastPlayedList) {
 		if (item.last_played) {
@@ -83,7 +84,7 @@ export async function getAllGameLastPlayed(): Promise<Map<number, number>> {
 
 // 获取全局最近游玩会话记录
 export async function getRecentSessionsForGames(
-	gameIds: number[],
+	gameIds: GameId[],
 	limit = 10,
 ): Promise<GameSession[]> {
 	if (gameIds.length === 0) {
@@ -94,7 +95,7 @@ export async function getRecentSessionsForGames(
 }
 
 export async function getFormattedGameStats(
-	gameId: number,
+	gameId: GameId,
 ): Promise<GameTimeStats> {
 	// 只调用一次 getGameStatistics
 	const stats = await getGameStatistics(gameId);
@@ -154,7 +155,7 @@ export async function initGameTimeTracking(
 
 	// 游戏时间更新事件监听
 	const unlistenUpdate = listen<{
-		gameId: number;
+		gameId: GameId;
 		totalSeconds: number;
 		processId: number;
 	}>("game-time-update", async (event) => {
@@ -173,14 +174,14 @@ export async function initGameTimeTracking(
 
 	// 修改游戏会话结束事件监听器
 	const unlistenEnd = listen<{
-		gameId: number;
+		gameId: GameId;
 		totalMinutes: number;
 		totalSeconds: number;
 		startTime: number;
 		endTime: number;
 		processId: number;
 		recorded: boolean;
-		sessionId: number | null;
+		sessionId: SessionId | null;
 		durationMinutes: number;
 		recordError: string | null;
 	}>("game-session-ended", async (event) => {

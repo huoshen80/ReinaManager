@@ -12,14 +12,18 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { clearScrollPositions } from "@/hooks/common/useScrollRestore";
 import { fetchVndbCurrentUserProfile } from "@/metadata/api/vndb";
 import { remoteQueryOptions, settingsKeys } from "@/providers/queryClient";
+import { importDatabase } from "@/services/fs/dataMaintenance";
 import { settingsService } from "@/services/invoke";
 import { fetchBgmProfile } from "@/services/oauth/bgmAuthSession";
 import { fetchHikarinagiProfile } from "@/services/oauth/hikarinagiAuthSession";
 import { fetchNextmoeProfile } from "@/services/oauth/nextmoeAuthSession";
 import { getOAuthSession } from "@/services/oauth/oauthSession";
 import { getNetworkRequestContext } from "@/services/requestContext";
+import { useStore } from "@/store/appStore";
+import { RANDOM_GAME_SESSION_KEY } from "@/store/appStoreMigrations";
 import type { LogLevel, OAuthProvider, UpdateSettingsParams } from "@/types";
 import { saveDataKeys } from "./useSavedata";
 
@@ -265,6 +269,25 @@ export function useChangeSavedataBackupRoot() {
 					queryKey: saveDataKeys.all,
 				}),
 			]);
+		},
+	});
+}
+
+/** 换库只清理实体引用，不重置主题、筛选等本机偏好。 */
+export function useImportDatabase() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: importDatabase,
+		onSuccess: (result) => {
+			if (!result.success) return;
+			useStore.setState({
+				currentGroupId: null,
+				selectedCategory: null,
+				selectedGameId: null,
+			});
+			window.sessionStorage.removeItem(RANDOM_GAME_SESSION_KEY);
+			clearScrollPositions();
+			queryClient.clear();
 		},
 	});
 }

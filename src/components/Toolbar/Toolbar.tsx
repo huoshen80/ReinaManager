@@ -79,6 +79,7 @@ import { handleOpenFolder } from "@/services/fs/fileDialog";
 import { useStore } from "@/store/appStore";
 import type { GameData, SourceType } from "@/types";
 import type { PlayStatus } from "@/types/collection";
+import type { GameId } from "@/types/identity";
 import { isWindowsPlatform } from "@/utils/tauriProtocol";
 import { CollectionToolbar } from "./Collection";
 
@@ -285,7 +286,7 @@ const OpenFolder = ({ selectedGame }: { selectedGame: GameData }) => {
  * @param {number} props.id 游戏ID
  * @returns {JSX.Element}
  */
-export const DeleteModal: React.FC<{ id: number }> = ({ id }) => {
+export const DeleteModal: React.FC<{ id: string }> = ({ id }) => {
 	const { t } = useTranslation();
 	const deletion = useContext(GameDeletionContext);
 	const { selectedGame } = useGameById(id);
@@ -348,7 +349,7 @@ const MoreButton = ({ selectedGame }: { selectedGame: GameData }) => {
 		useState(false);
 	const [pendingEnable, setPendingEnable] = useState<{
 		tool: ToolKind;
-		gameId: number;
+		gameId: GameId;
 	} | null>(null);
 	const { data: settings } = useAllSettings();
 	const hasLePath = Boolean(settings?.le_path);

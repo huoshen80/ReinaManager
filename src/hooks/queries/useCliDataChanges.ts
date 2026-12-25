@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { collectionService } from "@/services/invoke/collectionService";
 import { settingsService } from "@/services/invoke/settingsService";
 import { useStore } from "@/store/appStore";
+import type { CollectionId } from "@/types/identity";
 import { collectionKeys } from "./useCollections";
 import { gameKeys } from "./useGames";
 import { statsKeys } from "./useStats";
@@ -18,19 +19,20 @@ export function useCliDataChanges() {
 		let disposed = false;
 		let unlisten: UnlistenFn | undefined;
 		let lastRevision = { games: 0, collections: 0, stats: 0 };
+		let navigationChecked = false;
 		let syncing = false;
 		let pending = false;
 
 		const synchronizeCollectionNavigation = async () => {
 			const { currentGroupId, selectedCategory } = useStore.getState();
 			if (!currentGroupId || currentGroupId.startsWith("default_")) return;
-			const readCollection = (id: number) =>
+			const readCollection = (id: CollectionId) =>
 				queryClient.fetchQuery({
 					queryKey: collectionKeys.detail(id),
 					queryFn: () => collectionService.getCollection(id),
 				});
 			const [group, category] = await Promise.all([
-				readCollection(Number(currentGroupId)),
+				readCollection(currentGroupId),
 				selectedCategory?.type === "real"
 					? readCollection(selectedCategory.id)
 					: null,
@@ -44,7 +46,7 @@ export function useCliDataChanges() {
 				)
 					return state;
 				if (category?.parent_id != null) {
-					const parentId = String(category.parent_id);
+					const parentId = category.parent_id;
 					return parentId === currentGroupId
 						? state
 						: { currentGroupId: parentId };
@@ -79,7 +81,7 @@ export function useCliDataChanges() {
 								{ sortOption: "lastplayed" },
 							]);
 					}
-					if (!queryKeys.length) continue;
+					if (!queryKeys.length && navigationChecked) continue;
 					// 先阻止写入前发出的查询覆盖新数据，再让完整聚合及其派生列表重读。
 					await Promise.all(
 						queryKeys.map((queryKey) =>
@@ -96,7 +98,11 @@ export function useCliDataChanges() {
 						),
 					);
 					if (disposed) return;
-					if (collectionsChanged) await synchronizeCollectionNavigation();
+					// 后台换库会重启进程，修订号归零时仍需核对持久化的收藏位置。
+					if (collectionsChanged || !navigationChecked) {
+						await synchronizeCollectionNavigation();
+						navigationChecked = true;
+					}
 					lastRevision = revision;
 				}
 			} catch (error) {

@@ -20,7 +20,7 @@ import { AlertConfirmBox } from "@/components/AlertBox";
 interface EntityCardProps {
 	/** 实体信息 */
 	entity: {
-		id: string | number;
+		id: string;
 		name: string;
 		count: number;
 	};
@@ -33,13 +33,9 @@ interface EntityCardProps {
 	/** 是否单行省略标题 */
 	titleNoWrap?: boolean;
 	/** 删除回调 */
-	onDelete?: (id: string | number) => void;
+	onDelete?: (id: string) => void;
 	/** 右键菜单回调 */
-	onContextMenu: (
-		e: React.MouseEvent,
-		id: string | number,
-		name: string,
-	) => void;
+	onContextMenu: (e: React.MouseEvent, id: string, name: string) => void;
 	/** 是否显示删除按钮 */
 	showDelete?: boolean;
 	/** 删除确认对话框标题 */

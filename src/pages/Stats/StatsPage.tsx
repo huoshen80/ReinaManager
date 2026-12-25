@@ -17,6 +17,7 @@ import {
 } from "@/hooks/queries/useStats";
 import { useStore } from "@/store/appStore";
 import type { GameStatistics } from "@/types";
+import type { GameId } from "@/types/identity";
 import { getChartEdgeLabelMargin, getPlayTimeAxisWidth } from "@/utils/chart";
 import {
 	formatChartDayLabel,
@@ -35,7 +36,7 @@ import {
 	type StatisticsRange,
 } from "./statsData";
 
-const EMPTY_STATISTICS = new Map<number, GameStatistics>();
+const EMPTY_STATISTICS = new Map<GameId, GameStatistics>();
 const AnnualReport = lazy(() => import("../AnnualReport/AnnualReport"));
 const STAT_SKELETON_KEYS = [
 	"playtime",

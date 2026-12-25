@@ -12,10 +12,11 @@ import {
 	useGameListPreferences,
 } from "@/hooks/features/games/useGameListFacade";
 import { useStore } from "@/store/appStore";
+import type { CollectionId, GameId } from "@/types/identity";
 import type { GameIndex } from "@/utils/game/gameIndex";
 
 interface DeveloperGamesViewProps {
-	sourceGameIds: number[];
+	sourceGameIds: GameId[];
 	scrollRestoreKey: string;
 }
 
@@ -52,8 +53,8 @@ function DeveloperGamesView({
 }
 
 interface CollectionGamesViewProps {
-	realCategoryId: number | null;
-	gameIds: number[];
+	realCategoryId: CollectionId | null;
+	gameIds: GameId[];
 	displayById: GameIndex["displayById"];
 	loading: boolean;
 	error: unknown;
@@ -96,7 +97,7 @@ function RealCategoryGamesView({
 	loading,
 	error,
 	scrollRestoreKey,
-}: CollectionGamesViewProps & { realCategoryId: number }) {
+}: CollectionGamesViewProps & { realCategoryId: CollectionId }) {
 	const { t } = useTranslation();
 	const preferences = useGameListPreferences("collection");
 	const search = useStore((s) => s.collectionGameSearch);
