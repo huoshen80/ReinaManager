@@ -411,9 +411,21 @@ async fn import_prepared_database(
         fs::remove_file(&staged).ok();
         return Err(error);
     }
+    let journal =
+        crate::backup::database_recovery::ImportJournal::begin(target).inspect_err(|_| {
+            fs::remove_file(&staged).ok();
+        })?;
     mark_database_backup_unavailable();
     // 已独占 CLI 数据库访问，调用方负责在回包后停服，避免等待当前请求自身。
     if let Err(error) = db.clone().close().await {
+        if let Err(cleanup_error) = journal.clear() {
+            return Ok(import_failure(
+                format!("关闭数据库失败: {error}；{cleanup_error}"),
+                backup_path,
+                None,
+                None,
+            ));
+        }
         fs::remove_file(&staged).ok();
         return Ok(import_failure(
             import_error("关闭数据库失败，旧数据未改动", error),
@@ -430,10 +442,18 @@ async fn import_prepared_database(
         covers,
         &covers_rollback,
         imported_covers,
-        |from, to| fs::rename(from, to),
+        |from, to| journal.rename(from, to),
     );
     match commit {
         Ok(()) => {
+            if let Err(error) = journal.complete() {
+                return Ok(import_failure(
+                    error,
+                    backup_path,
+                    Some(rollback),
+                    Some(covers_rollback),
+                ));
+            }
             // 清理函数会自行取得操作锁，且必须读取已经替换的新库。
             drop(_operation_guard);
             let mut warnings = Vec::new();
@@ -466,6 +486,14 @@ async fn import_prepared_database(
         Err(error) => {
             // 回滚失败时保留所有文件，禁止自动重启，以免启动流程创建空库。
             if error.recovery_path.is_none() {
+                if let Err(cleanup_error) = journal.clear() {
+                    return Ok(import_failure(
+                        format!("{}；{cleanup_error}", error.message),
+                        backup_path,
+                        None,
+                        None,
+                    ));
+                }
                 fs::remove_file(&staged).ok();
             }
             Ok(import_failure(

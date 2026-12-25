@@ -236,6 +236,19 @@ async fn initialize_database(
     startup_context: &str,
     silent_startup: bool,
 ) -> Result<Option<NativeDialog>, NativeDialog> {
+    // 必须先恢复替换日志，否则 SQLite 会在缺失的原库路径创建空库。
+    if let Err(error) = reina_path::get_db_path()
+        .and_then(|path| crate::backup::database_recovery::recover_interrupted_import(&path))
+    {
+        log::error!("数据库替换恢复失败: {error}");
+        return Err(NativeDialog::new(
+            "Reina 恢复失败",
+            "上次数据库替换尚未恢复，已停止启动以保护数据。",
+            MessageDialogKind::Error,
+        )
+        .details(error)
+        .button_label("退出"));
+    }
     let conn = db::establish_connection().await.map_err(|error| {
         log::error!("无法建立数据库连接: {startup_context} error={error}");
         NativeDialog::new(
