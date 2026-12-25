@@ -516,6 +516,41 @@ impl Arguments {
         inventory.push_str("\n\nFor agents: run 'reinacli guide' for topics or 'reinacli guide --all' for the full manual. Use --json for scripts.");
         let mut command = command.after_help(inventory);
         let parsed = Self::from_arg_matches_mut(&mut command.try_get_matches_from_mut(raw)?)?;
+        if let Command::Games {
+            command:
+                Games::List {
+                    limit,
+                    offset,
+                    sort,
+                    collection,
+                    ..
+                },
+        } = &parsed.command
+        {
+            if *limit == 0 && *offset != 0 {
+                return Err(command.error(
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "--limit 0 不能与非零 --offset 同时使用",
+                ));
+            }
+            if sort.as_deref() == Some("manual") && collection.is_none() {
+                return Err(command.error(
+                    clap::error::ErrorKind::MissingRequiredArgument,
+                    "--sort manual 需要指定 --collection",
+                ));
+            }
+        }
+        if let Command::Metadata {
+            command: Metadata::Compose { .. },
+            options,
+        } = &parsed.command
+            && (options.language.is_some() || options.spoiler_level.is_some())
+        {
+            return Err(command.error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "离线组合不能更改刮削偏好",
+            ));
+        }
         if let Command::Search {
             source: Some(source),
             external_id: Some(_),
@@ -601,9 +636,6 @@ impl Arguments {
                         update,
                         mixed,
                     } => {
-                        if options.language.is_some() || options.spoiler_level.is_some() {
-                            return Err("离线组合不能更改刮削偏好".into());
-                        }
                         let data = crate::compose::compose(file, pick, update, mixed)?;
                         return Ok(Action::Local(data.to_string()));
                     }
@@ -715,36 +747,31 @@ impl Arguments {
                     sort,
                     order,
                     nsfw,
-                } => {
-                    if limit == 0 && offset != 0 {
-                        return Err("输出全部游戏时不能指定非零 offset".into());
-                    }
-                    Request::GamesList {
-                        query,
-                        limit: if all { 0 } else { limit },
-                        offset,
-                        options: GameListOptions {
-                            statuses: status
-                                .iter()
-                                .map(|s| match s.as_str() {
-                                    "wish" => 1,
-                                    "played" => 2,
-                                    "playing" => 3,
-                                    "on-hold" => 4,
-                                    "dropped" => 5,
-                                    _ => unreachable!(),
-                                })
-                                .collect(),
-                            tags: tag,
-                            collection_id: collection,
-                            group_id: group,
-                            game_type,
-                            sort,
-                            order,
-                            nsfw,
-                        },
-                    }
-                }
+                } => Request::GamesList {
+                    query,
+                    limit: if all { 0 } else { limit },
+                    offset,
+                    options: GameListOptions {
+                        statuses: status
+                            .iter()
+                            .map(|s| match s.as_str() {
+                                "wish" => 1,
+                                "played" => 2,
+                                "playing" => 3,
+                                "on-hold" => 4,
+                                "dropped" => 5,
+                                _ => unreachable!(),
+                            })
+                            .collect(),
+                        tags: tag,
+                        collection_id: collection,
+                        group_id: group,
+                        game_type,
+                        sort,
+                        order,
+                        nsfw,
+                    },
+                },
                 Games::Get { id } => Request::GameGet { id },
                 Games::Create { file } => Request::GameCreate {
                     game: read_json(file)?,
@@ -1082,18 +1109,33 @@ mod tests {
             Arguments::try_parse_from(["reinacli", "games", "list", "--all", "--limit", "20"])
                 .is_err()
         );
-        assert!(
-            Arguments::try_parse_from([
-                "reinacli", "games", "list", "--limit", "0", "--offset", "1"
-            ])
-            .unwrap()
-            .into_action()
-            .is_err()
-        );
+        assert!(parse(&["games", "list", "--limit", "0", "--offset", "0"]).is_ok());
         assert!(matches!(
             request(&["reinacli", "games", "list"]),
             Request::GamesList { limit: 20, .. }
         ));
+    }
+
+    #[test]
+    fn invalid_combinations_fail_before_file_access_or_startup() {
+        assert!(parse(&["metadata", "compose", "--file", "-", "--pick", "bgm:13"]).is_ok());
+        for args in [
+            &["games", "list", "--limit", "0", "--offset", "1"][..],
+            &["games", "list", "--sort", "manual"],
+            &["games", "list", "--sort", "manual", "--group", FIRST],
+            &[
+                "metadata",
+                "compose",
+                "--file",
+                "-",
+                "--pick",
+                "bgm:13",
+                "--language",
+                "zh-CN",
+            ],
+        ] {
+            assert_eq!(parse(args).err().unwrap().exit_code(), 2);
+        }
     }
 
     #[test]
