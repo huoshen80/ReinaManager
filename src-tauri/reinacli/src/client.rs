@@ -1,7 +1,7 @@
 use reinacli::{
     Endpoint, Envelope, MAX_REQUEST_BYTES, PROTOCOL_VERSION, Request, Response, endpoint_path,
 };
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -9,7 +9,7 @@ use std::time::Duration;
 fn connect() -> Result<Option<(TcpStream, Endpoint)>, String> {
     let file = match std::fs::File::open(endpoint_path()?) {
         Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.to_string()),
     };
     let endpoint: Endpoint = serde_json::from_reader(file.take(4096))
@@ -22,7 +22,10 @@ fn connect() -> Result<Option<(TcpStream, Endpoint)>, String> {
         Duration::from_millis(500),
     ) {
         Ok(stream) => stream,
-        Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => return Ok(None),
+        // Windows 上失效的本机端口可能在返回拒绝连接之前先超时，此时尚未发送请求。
+        Err(e) if matches!(e.kind(), ErrorKind::ConnectionRefused | ErrorKind::TimedOut) => {
+            return Ok(None);
+        }
         Err(e) => return Err(e.to_string()),
     };
     Ok(Some((stream, endpoint)))
