@@ -5,20 +5,20 @@ Find the local game first. `games list` searches custom names, aliases and provi
 ```text
 reinacli games list --query "CLANNAD" --json
 reinacli games list --status wish --status playing --tag "Story" --tag "Mystery" --sort lastplayed --order desc --json
-reinacli games list --group 8 --type local --nsfw false --limit 20 --offset 0 --json
-reinacli games list --collection 9 --sort manual --all --json
-reinacli games get 123 --json
+reinacli games list --group $group --type local --nsfw false --limit 20 --offset 0 --json
+reinacli games list --collection $category --sort manual --all --json
+reinacli games get $game --json
 ```
 
 Repeated statuses match any, repeated tags must all match. Tags match whole names ignoring case and surrounding whitespace. Tags and NSFW use the current display data. Combine independent filters, but choose either a group or a category. Manual order requires a category. Other sorts include `namesort`, `userratingrank`, `bgmrank` and `vndbrank`. Sorting a query never saves the order.
 
-The default page has 20 games in ascending ID order. Keep filters and sorting fixed and pass `next_offset` as `--offset` until there is no next page. Use `--limit` from 1 to 100. For small results use `--all` or `--limit 0` without an offset.
+The default page has 20 games by ascending creation time with missing times last and UUIDs breaking ties. Keep filters and sorting fixed and pass `next_offset` as `--offset` until there is no next page. Use `--limit` from 1 to 100. For small results use `--all` or `--limit 0` without an offset.
 
 ### Create or edit
 
 `reinacli games create --file game.json --json` takes one object. Supply a nonblank custom name or source records. A minimal custom game is `{"custom_data":{"name":"Game title"}}`. See `reinacli guide import` for installed games.
 
-`reinacli games update 123 --file patch.json --json` accepts a nonempty patch. For example, mark a game played and rate it without changing the title or tags.
+`reinacli games update $game --file patch.json --json` accepts a nonempty patch. For example, mark a game played and rate it without changing the title or tags.
 
 ```json
 {"clear":2,"custom_data":{"user_rating":8.5,"user_review":"Really enjoyed it."}}
@@ -50,4 +50,4 @@ Patch individual keys inside `custom_data`. Set one key to `null` to remove that
 - `user_rating` is a number on a 0–10 scale. `nsfw` is a boolean. `cover_source` selects a provider key for the Mixed cover.
 - `tags` and `aliases` each replace the entire custom array (up to 100 strings, each up to 1,000 characters). To append a tag, merge it with existing custom tags, deduplicate and send the full array, e.g. `{"custom_data":{"tags":["Story","Mystery"]}}`. Avoid copying merged display tags into overrides.
 
-Verify changes with `games get`. Only for requested removal, `reinacli games delete 123 456` deletes library records and associated covers, leaving installation directories intact. Check IDs first and verify removal with `games list`.
+Verify changes with `games get`. Only for requested removal, `reinacli games delete $game $otherGame` deletes library records and associated covers, leaving installation directories intact. Check IDs first and verify removal with `games list`.

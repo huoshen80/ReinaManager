@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::Read;
 use std::path::PathBuf;
+use uuid::Uuid;
 
 pub(crate) const SEARCH_SOURCES: [&str; 8] = [
     "mixed",
@@ -138,8 +139,8 @@ enum Command {
     },
     #[command(about = "List save backups and their count for a game")]
     Savedata {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        game_id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        game_id: Uuid,
     },
     #[command(about = "Query and edit local games without searching online")]
     Games {
@@ -167,13 +168,13 @@ enum Stats {
     Summary,
     #[command(about = "Show playtime statistics for one game")]
     Game {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        game_id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        game_id: Uuid,
     },
     #[command(about = "List sessions for one game, newest first")]
     Sessions {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        game_id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        game_id: Uuid,
         #[command(flatten)]
         page: SessionPage,
     },
@@ -188,13 +189,13 @@ enum Stats {
         start_date: String,
         #[arg(long, value_name = "YYYY-MM-DD")]
         end_date: String,
-        #[arg(help = "Limit results to these games. Repeat for multiple IDs or omit for the entire library", long = "game-id", value_parser = clap::value_parser!(i32).range(1..))]
-        game_ids: Vec<i32>,
+        #[arg(help = "Limit results to these games. Repeat for multiple IDs or omit for the entire library", long = "game-id", value_parser = reinacli::identity::parse)]
+        game_ids: Vec<Uuid>,
     },
     #[command(about = "Record a play session for a game")]
     AddSession {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        game_id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        game_id: Uuid,
         #[arg(help = "Session start time in Unix seconds", long, value_parser = clap::value_parser!(i32).range(1..))]
         start_time: i32,
         #[arg(help = "Session duration in minutes", long, value_parser = clap::value_parser!(i32).range(1..))]
@@ -202,8 +203,8 @@ enum Stats {
     },
     #[command(about = "Delete one session and update playtime statistics")]
     DeleteSession {
-        #[arg(help = "Session ID from stats sessions or stats recent", value_parser = clap::value_parser!(i32).range(1..))]
-        session_id: i32,
+        #[arg(help = "Session ID from stats sessions or stats recent", value_parser = reinacli::identity::parse)]
+        session_id: Uuid,
     },
 }
 
@@ -237,8 +238,8 @@ enum Database {
 enum Games {
     #[command(about = "Launch a game and track playtime")]
     Launch {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
         #[arg(
             help = "Track elapsed time from launch to exit instead of active time",
             long
@@ -247,8 +248,8 @@ enum Games {
     },
     #[command(about = "Terminate a tracked game. Unsaved progress may be lost")]
     Stop {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
     },
     #[command(about = "List games tracked by this instance")]
     Running,
@@ -258,7 +259,7 @@ enum Games {
         source: String,
     },
     #[command(
-        about = "Find games by title or alias. Defaults to ascending game ID",
+        about = "Find games by title or alias. Defaults to creation time, then UUID",
         after_help = "Example\n  reinacli games list --status playing --tag Story --sort lastplayed --order desc --json"
     )]
     List {
@@ -274,10 +275,10 @@ enum Games {
         status: Vec<String>,
         #[arg(help = "Require every specified tag. Repeat to combine tags", long, action = clap::ArgAction::Append)]
         tag: Vec<String>,
-        #[arg(help = "Category ID. Supports --sort manual", long, value_parser = clap::value_parser!(i32).range(1..), conflicts_with = "group")]
-        collection: Option<i32>,
-        #[arg(help = "Root group ID. Includes games in its categories", long, value_parser = clap::value_parser!(i32).range(1..))]
-        group: Option<i32>,
+        #[arg(help = "Category ID. Supports --sort manual", long, value_parser = reinacli::identity::parse, conflicts_with = "group")]
+        collection: Option<Uuid>,
+        #[arg(help = "Root group ID. Includes games in its categories", long, value_parser = reinacli::identity::parse)]
+        group: Option<Uuid>,
         #[arg(long = "type", value_parser = ["all", "local", "online", "iscustom"])]
         game_type: Option<String>,
         #[arg(long, value_parser = ["id", "addtime", "datetime", "lastplayed", "bgmrank", "vndbrank", "userratingrank", "namesort", "manual"])]
@@ -308,33 +309,33 @@ enum Games {
     },
     #[command(about = "Delete game records and associated covers. Keep installation directories")]
     Delete {
-        #[arg(required = true, num_args = 1.., value_parser = clap::value_parser!(i32).range(1..))]
-        ids: Vec<i32>,
+        #[arg(required = true, num_args = 1.., value_parser = reinacli::identity::parse)]
+        ids: Vec<Uuid>,
     },
     #[command(about = "List the category IDs for a game")]
     Collections {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
     },
     #[command(about = "Replace all categories for a game. Omit category IDs to clear membership")]
     SetCollections {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        collection_ids: Vec<i32>,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
+        #[arg(value_parser = reinacli::identity::parse)]
+        collection_ids: Vec<Uuid>,
     },
     #[command(about = "Read full game details. Keep local paths private")]
     Get {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
     },
     #[command(
         about = "Apply a game patch or a JSON draft from metadata get",
-        after_help = "Example\n  reinacli games update 123 --file patch.json\n  {\"clear\":3,\"custom_data\":{\"user_rating\":8}}\nSee reinacli guide games and reinacli guide metadata"
+        after_help = "Example\n  reinacli games update <GAME_UUID> --file patch.json\n  {\"clear\":3,\"custom_data\":{\"user_rating\":8}}\nSee reinacli guide games and reinacli guide metadata"
     )]
     Update {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
         #[arg(help = "UTF-8 JSON object. Use - to read from stdin", long)]
         file: PathBuf,
     },
@@ -344,16 +345,16 @@ enum Games {
 enum Collections {
     #[command(about = "Show details for a group or category")]
     Get {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
     },
     #[command(
         about = "Update name, parent_id or icon using a JSON patch",
-        after_help = "Example\n  reinacli collections update 9 --file patch.json\n  {\"name\":\"Next up\",\"icon\":null}\nSee reinacli guide collections"
+        after_help = "Example\n  reinacli collections update <CATEGORY_UUID> --file patch.json\n  {\"name\":\"Next up\",\"icon\":null}\nSee reinacli guide collections"
     )]
     Update {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
         #[arg(help = "UTF-8 JSON object. Use - to read from stdin", long)]
         file: PathBuf,
     },
@@ -361,34 +362,34 @@ enum Collections {
         about = "Delete a group or category, its subcategories and membership links. Keep games"
     )]
     Delete {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
     },
     #[command(about = "Move a category to another root group")]
     Move {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
-        #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
-        parent_id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
+        #[arg(long, value_parser = reinacli::identity::parse)]
+        parent_id: Uuid,
     },
     #[command(about = "Replace all games in a category. Omit game IDs to clear it")]
     SetGames {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        game_ids: Vec<i32>,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
+        #[arg(value_parser = reinacli::identity::parse)]
+        game_ids: Vec<Uuid>,
     },
     #[command(about = "Save the order of all games in a category without changing membership")]
     Reorder {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        game_ids: Vec<i32>,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
+        #[arg(value_parser = reinacli::identity::parse)]
+        game_ids: Vec<Uuid>,
     },
     #[command(about = "List root groups or use --parent-id to list their categories")]
     List {
-        #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
-        parent_id: Option<i32>,
+        #[arg(long, value_parser = reinacli::identity::parse)]
+        parent_id: Option<Uuid>,
         #[arg(long, value_parser = ["created_at", "updated_at", "game_count"])]
         sort: Option<String>,
         #[arg(long, value_parser = ["asc", "desc"], requires = "sort")]
@@ -397,33 +398,33 @@ enum Collections {
     #[command(about = "Create a group or use --parent-id to create a category in a group")]
     Create {
         name: String,
-        #[arg(long, value_parser = clap::value_parser!(i32).range(1..))]
-        parent_id: Option<i32>,
+        #[arg(long, value_parser = reinacli::identity::parse)]
+        parent_id: Option<Uuid>,
     },
     #[command(about = "Rename a group or category")]
     Rename {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
         name: String,
     },
     #[command(about = "List game IDs in a category")]
     Games {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
     },
     #[command(about = "Add games to a category")]
     Add {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
-        #[arg(required = true, num_args = 1.., value_parser = clap::value_parser!(i32).range(1..))]
-        game_ids: Vec<i32>,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
+        #[arg(required = true, num_args = 1.., value_parser = reinacli::identity::parse)]
+        game_ids: Vec<Uuid>,
     },
     #[command(about = "Remove games from a category without deleting them")]
     Remove {
-        #[arg(value_parser = clap::value_parser!(i32).range(1..))]
-        id: i32,
-        #[arg(required = true, num_args = 1.., value_parser = clap::value_parser!(i32).range(1..))]
-        game_ids: Vec<i32>,
+        #[arg(value_parser = reinacli::identity::parse)]
+        id: Uuid,
+        #[arg(required = true, num_args = 1.., value_parser = reinacli::identity::parse)]
+        game_ids: Vec<Uuid>,
     },
 }
 
@@ -956,13 +957,37 @@ mod tests {
         );
     }
 
+    const FIRST: &str = "01900000-0000-7000-8000-000000000001";
+    const SECOND: &str = "01900000-0000-7000-8000-000000000002";
+
+    #[test]
+    fn cli_and_protocol_reject_invalid_game_ids() {
+        for bad in [
+            "42",
+            "550e8400-e29b-41d4-a716-446655440000",
+            "01900000000070008000000000000001",
+        ] {
+            assert!(parse(&["games", "get", bad]).is_err());
+            assert!(
+                serde_json::from_value::<Request>(
+                    serde_json::json!({"command":"games_delete","ids":[FIRST,bad]})
+                )
+                .is_err()
+            );
+        }
+        let request = request(&["reinacli", "games", "delete", FIRST, SECOND]);
+        let value = serde_json::to_value(request).unwrap();
+        assert_eq!(value["ids"], serde_json::json!([FIRST, SECOND]));
+        assert!(serde_json::from_value::<Request>(value).is_ok());
+    }
+
     #[test]
     fn session_writes_trigger_refresh_and_keep_seconds_and_minutes_distinct() {
         let add = request(&[
             "reinacli",
             "stats",
             "add-session",
-            "42",
+            FIRST,
             "--start-time",
             "1700000000",
             "--duration",
@@ -972,13 +997,13 @@ mod tests {
         assert!(matches!(
             add,
             Request::StatsAddSession {
-                game_id: 42,
+                game_id,
                 start_time: 1700000000,
                 duration: 25
-            }
+            } if game_id.to_string()==FIRST
         ));
         assert!(
-            request(&["reinacli", "stats", "delete-session", "11"])
+            request(&["reinacli", "stats", "delete-session", FIRST])
                 .change()
                 .is_some()
         );
@@ -987,16 +1012,18 @@ mod tests {
             "stats",
             "distribution",
             "--game-id",
-            "3",
+            FIRST,
             "--game-id",
-            "5",
+            SECOND,
             "--start-date",
             "2026-01-01",
             "--end-date",
             "2026-01-31",
         ]);
         assert!(range.change().is_none());
-        assert!(matches!(range, Request::StatsDistribution { game_ids, .. } if game_ids == [3, 5]));
+        assert!(
+            matches!(range, Request::StatsDistribution { game_ids, .. } if game_ids == [FIRST,SECOND].map(|s|Uuid::parse_str(s).unwrap()))
+        );
     }
 
     #[test]
@@ -1014,7 +1041,7 @@ mod tests {
             "--tag",
             "悬疑",
             "--collection",
-            "9",
+            FIRST,
             "--sort",
             "manual",
         ]);
@@ -1023,12 +1050,12 @@ mod tests {
         };
         assert_eq!(options.statuses, vec![3, 2]);
         assert_eq!(options.tags, vec!["剧情", "悬疑"]);
-        assert_eq!(options.collection_id, Some(9));
+        assert_eq!(options.collection_id, Some(Uuid::parse_str(FIRST).unwrap()));
         assert!(
-            matches!(request(&["reinacli", "collections", "set-games", "9"]), Request::CollectionSetGames { game_ids, .. } if game_ids.is_empty())
+            matches!(request(&["reinacli", "collections", "set-games", FIRST]), Request::CollectionSetGames { game_ids, .. } if game_ids.is_empty())
         );
         assert!(
-            matches!(request(&["reinacli", "games", "set-collections", "7"]), Request::GameSetCollections { collection_ids, .. } if collection_ids.is_empty())
+            matches!(request(&["reinacli", "games", "set-collections", FIRST]), Request::GameSetCollections { collection_ids, .. } if collection_ids.is_empty())
         );
         assert!(Arguments::try_parse_from(["reinacli", "games", "delete"]).is_err());
         assert!(
@@ -1072,14 +1099,14 @@ mod tests {
     #[test]
     fn json_is_global_and_does_not_change_the_business_request() {
         for args in [
-            vec!["reinacli", "--json", "games", "get", "7"],
-            vec!["reinacli", "games", "get", "7", "--json"],
+            vec!["reinacli", "--json", "games", "get", FIRST],
+            vec!["reinacli", "games", "get", FIRST, "--json"],
         ] {
             let arguments = Arguments::try_parse_from(args).unwrap();
             assert!(arguments.json);
             assert!(matches!(
                 arguments.into_action().unwrap(),
-                Action::Request(Request::GameGet { id: 7 })
+                Action::Request(Request::GameGet { id }) if id.to_string()==FIRST
             ));
         }
         assert!(

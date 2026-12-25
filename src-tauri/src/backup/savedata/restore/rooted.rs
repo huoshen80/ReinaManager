@@ -1,7 +1,7 @@
+use super::super::fs_safety::ensure_safe_existing_ancestors;
 use super::common::{
     RestorePlan, RestoreSavedataResult, commit_restored_payload, create_restore_temp_dir,
-    ensure_safe_existing_ancestors, ensure_safe_existing_object, extract_archive,
-    validate_extracted_tree,
+    ensure_safe_existing_object, extract_archive, validate_extracted_tree,
 };
 use super::service::remove_staging;
 use crate::backup::savedata::archive::{ArchiveSaveInfo, inspect_rooted_archive};
@@ -124,7 +124,7 @@ fn validate_payload(path: &Path, info: &ArchiveSaveInfo) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::service::restore_for_test;
+    use super::super::service::restore_sync;
     use crate::backup::savedata::archive::create_savedata_archive;
     use std::fs;
     use std::path::PathBuf;
@@ -150,7 +150,7 @@ mod tests {
             } else {
                 "game/save"
             });
-            let archive = root.join("savedata_v2_replace.7z");
+            let archive = root.join("renamed.7z");
             fs::create_dir_all(source.parent().unwrap()).unwrap();
             fs::create_dir_all(target.parent().unwrap()).unwrap();
             if directory {
@@ -164,7 +164,7 @@ mod tests {
                 fs::write(&target, b"old").unwrap();
             }
             create_savedata_archive(&source, &archive).unwrap();
-            let result = restore_for_test(&archive, &target).unwrap();
+            let result = restore_sync(&archive, &target, 2).unwrap();
             assert!(result.replaced_existing);
             let restored = if directory {
                 target.join("slot")
@@ -190,18 +190,18 @@ mod tests {
         fs::write(source.join("slot"), b"new").unwrap();
         fs::write(target.join("slot"), b"keep").unwrap();
         create_savedata_archive(&source, &archive).unwrap();
-        let result = restore_for_test(&archive, &target).unwrap();
+        let result = restore_sync(&archive, &target, 2).unwrap();
         assert_eq!(fs::read(target.join("slot")).unwrap(), b"keep");
         assert_eq!(fs::read(root.join("game/SaveData/slot")).unwrap(), b"new");
         assert!(!result.replaced_existing);
 
         fs::remove_dir_all(root.join("game/SaveData")).unwrap();
         fs::write(root.join("game/SaveData"), b"unknown").unwrap();
-        assert!(restore_for_test(&archive, &target).is_err());
+        assert!(restore_sync(&archive, &target, 2).is_err());
         fs::remove_file(root.join("game/SaveData")).unwrap();
         fs::remove_dir_all(&target).unwrap();
         fs::write(&target, b"wrong type").unwrap();
-        assert!(restore_for_test(&archive, &target).is_err());
+        assert!(restore_sync(&archive, &target, 2).is_err());
         assert_eq!(fs::read(&target).unwrap(), b"wrong type");
         fs::remove_dir_all(root).unwrap();
     }
@@ -221,7 +221,7 @@ mod tests {
         let mut bytes = fs::read(&archive).unwrap();
         bytes[32] ^= 0xff;
         fs::write(&archive, bytes).unwrap();
-        assert!(restore_for_test(&archive, &target).is_err());
+        assert!(restore_sync(&archive, &target, 2).is_err());
         assert_eq!(fs::read(&target).unwrap(), b"keep");
         fs::remove_dir_all(root).unwrap();
     }

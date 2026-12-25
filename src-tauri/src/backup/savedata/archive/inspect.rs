@@ -26,11 +26,22 @@ pub(in crate::backup::savedata) struct LegacyArchiveInfo {
 const MAX_ENTRIES: usize = 100_000;
 const MAX_SIZE: u64 = 128 * 1024 * 1024 * 1024;
 
-pub(super) fn inspect_archive_path(
+pub(in crate::backup::savedata) fn inspect_archive_path(
     path: &Path,
 ) -> Result<ArchiveSaveInfo, Box<dyn std::error::Error>> {
     let mut reader = ArchiveReader::open(path, Password::empty())?;
     inspect_rooted_archive(&mut reader)
+}
+
+pub(in crate::backup::savedata) fn validate_for_cleanup(
+    path: &Path,
+    version: i32,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match version {
+        1 => inspect_legacy_archive(&mut ArchiveReader::open(path, Password::empty())?).map(|_| ()),
+        2 => inspect_archive_path(path).map(|_| ()),
+        _ => Err("未知存档格式，禁止自动清理".into()),
+    }
 }
 
 pub(in crate::backup::savedata) fn inspect_rooted_archive<R: Read + Seek>(

@@ -28,6 +28,7 @@ pub async fn create_game_install_task(
     request: InstallRequest,
     install_root: String,
 ) -> Result<tasks::Model, String> {
+    let _database_guard = lock_task().await?;
     let request = request.validate()?;
     let configured_install_root = install_root.trim().to_string();
     let install_root = normalize_install_root_path(&configured_install_root)?;
@@ -80,6 +81,19 @@ pub async fn list_tasks(db: State<'_, DatabaseConnection>) -> Result<Vec<tasks::
         .map_err(|error| format!("读取任务失败: {error}"))
 }
 
+fn detached(task: &tasks::Model) -> bool {
+    matches!(
+        task.error_code.as_deref(),
+        Some("legacy_task_detached" | "unsupported_legacy_task")
+    )
+}
+
+async fn lock_task() -> Result<tokio::sync::MutexGuard<'static, ()>, String> {
+    let guard = crate::backup::common::acquire_database_backup_operation_lock().await;
+    crate::backup::common::ensure_database_backup_available()?;
+    Ok(guard)
+}
+
 #[tauri::command]
 pub async fn retry_task(
     app: tauri::AppHandle,
@@ -88,6 +102,7 @@ pub async fn retry_task(
     payload: Option<InstallRequest>,
     archive_password: Option<String>,
 ) -> Result<tasks::Model, String> {
+    let _database_guard = lock_task().await?;
     let mut task = find_task(db.inner(), task_id).await?;
     if task.task_type != GAME_INSTALL_TASK_TYPE {
         return Err("当前任务类型尚不支持重试".to_string());
@@ -104,6 +119,9 @@ pub async fn retry_task(
         }
     }
 
+    if detached(&task) {
+        return Err("无法确认旧任务文件归属，请重新创建安装任务".into());
+    }
     let stored_payload = parse_game_install_payload(&task).map_err(|failure| failure.message)?;
     let mut request = match payload {
         Some(request) => request,
@@ -185,6 +203,7 @@ pub async fn pause_task(
     db: State<'_, DatabaseConnection>,
     task_id: i64,
 ) -> Result<tasks::Model, String> {
+    let _database_guard = lock_task().await?;
     let task = find_task(db.inner(), task_id).await?;
     if task.status == "paused" {
         return Ok(task);
@@ -218,6 +237,7 @@ pub async fn resume_task(
     db: State<'_, DatabaseConnection>,
     task_id: i64,
 ) -> Result<tasks::Model, String> {
+    let _database_guard = lock_task().await?;
     let task = find_task(db.inner(), task_id).await?;
     if task.task_type != GAME_INSTALL_TASK_TYPE
         || task.status != "paused"
@@ -247,6 +267,7 @@ pub async fn cancel_task(
     db: State<'_, DatabaseConnection>,
     task_id: i64,
 ) -> Result<tasks::Model, String> {
+    let _database_guard = lock_task().await?;
     let task = find_task(db.inner(), task_id).await?;
     if matches!(task.status.as_str(), "completed" | "failed" | "cancelled") {
         return Ok(task);
@@ -271,6 +292,7 @@ pub async fn delete_task(
     db: State<'_, DatabaseConnection>,
     task_id: i64,
 ) -> Result<(), String> {
+    let _database_guard = lock_task().await?;
     let mut task = find_task(db.inner(), task_id).await?;
     if !matches!(task.status.as_str(), "failed" | "completed" | "cancelled") {
         return Err("只有失败、已完成或已取消的任务可以删除".to_string());
@@ -284,10 +306,20 @@ pub async fn delete_task(
         }
     }
 
-    let payload = parse_game_install_payload(&task).map_err(|failure| failure.message)?;
-    remove_task_artifacts(&payload, task_id)
+    // 导入的任务编号可能与本机旧文件重名，只允许清除任务记录。
+    if !detached(&task) {
+        let payload = parse_game_install_payload(&task).map_err(|failure| failure.message)?;
+        let installed = parse_game_install_result(&task).map_err(|failure| failure.message)?;
+        remove_task_artifacts(
+            &payload,
+            task_id,
+            installed
+                .as_ref()
+                .map(|result| Path::new(&result.install_path)),
+        )
         .await
         .map_err(|failure| failure.message)?;
+    }
     tasks::Entity::delete_by_id(task_id)
         .exec(db.inner())
         .await
@@ -302,6 +334,7 @@ pub async fn complete_game_install_task(
     task_id: i64,
     metadata: InsertGameData,
 ) -> Result<tasks::Model, String> {
+    let _database_guard = lock_task().await?;
     match import_installed_game(&app, db.inner(), task_id, metadata).await {
         Ok(task) => Ok(task),
         Err(failure) => {
@@ -329,6 +362,7 @@ pub async fn fail_game_install_metadata(
     task_id: i64,
     error_message: String,
 ) -> Result<tasks::Model, String> {
+    let _database_guard = lock_task().await?;
     let task = find_task(db.inner(), task_id).await?;
     if matches!(task.status.as_str(), "completed" | "failed" | "cancelled") {
         return Ok(task);

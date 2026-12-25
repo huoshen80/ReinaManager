@@ -1,5 +1,5 @@
 use super::super::archive::SaveEntryKind;
-use super::super::fs_safety::reject_path_redirector;
+use super::super::fs_safety::{ensure_safe_existing_ancestors, reject_path_redirector};
 use serde::Serialize;
 use sevenz_rust2::ArchiveReader;
 use std::fs;
@@ -84,27 +84,6 @@ pub(super) fn ensure_safe_existing_object(path: &Path) -> Result<SaveEntryKind, 
     } else {
         Err(format!("存档路径必须是普通文件或目录: {}", path.display()))
     }
-}
-
-pub(super) fn ensure_safe_existing_ancestors(path: &Path) -> Result<(), String> {
-    let mut current = Some(path);
-    while let Some(candidate) = current {
-        match fs::symlink_metadata(candidate) {
-            Ok(_) => {
-                if ensure_safe_existing_object(candidate)? != SaveEntryKind::Directory
-                    && candidate.parent().is_some()
-                {
-                    return Err(format!("恢复父路径不是目录: {}", candidate.display()));
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(format!("检查恢复路径失败 {}: {error}", candidate.display()));
-            }
-        }
-        current = candidate.parent();
-    }
-    Ok(())
 }
 
 fn remove_savedata_object(path: &Path) -> Result<(), std::io::Error> {

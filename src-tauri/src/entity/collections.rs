@@ -3,14 +3,34 @@
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 
+// SeaORM 2.0.4 的 TextUuid 会把 NULL 提前转成 DbErr，导致 Option<TextUuid> 读取根分组失败。
+// 字符串派生实现保留 NULL 分支，且不改变 UUID 的 TEXT 存储与 JSON 表示。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, DeriveValueType)]
+#[serde(transparent)]
+#[sea_orm(value_type = "String")]
+pub struct ParentId(pub uuid::Uuid);
+
+impl std::str::FromStr for ParentId {
+    type Err = uuid::Error;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        uuid::Uuid::parse_str(value).map(Self)
+    }
+}
+
+impl std::fmt::Display for ParentId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "collections")]
 pub struct Model {
-    #[sea_orm(primary_key)]
-    pub id: i32,
+    #[sea_orm(primary_key, auto_increment = false)]
+    pub id: TextUuid,
     #[sea_orm(column_type = "Text")]
     pub name: String,
-    pub parent_id: Option<i32>,
+    pub parent_id: Option<ParentId>,
     pub sort_order: i32,
     #[sea_orm(column_type = "Text", nullable)]
     pub icon: Option<String>,

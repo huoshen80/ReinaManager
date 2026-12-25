@@ -140,15 +140,15 @@ pub fn formatter(request: &Request) -> fn(&Value) -> String {
                 text(&data["count"]),
                 table(
                     &data["records"],
-                    "备份 ID    备份时间    字节数    文件",
-                    &["id", "backup_time", "file_size", "file"]
+                    "格式版本    备份时间    字节数    文件",
+                    &["format_version", "backup_time", "file_size", "file"]
                 )
             )
         },
         Request::GamesBindings { .. } => |data| {
-            let mut lines = vec!["游戏 ID    来源作品 ID".into()];
+            let mut lines = vec![format!("{:<38}来源作品 ID", "游戏 ID")];
             for pair in data.as_array().into_iter().flatten() {
-                lines.push(format!("{:<11}{}", text(&pair[0]), text(&pair[1])));
+                lines.push(format!("{}    {}", text(&pair[0]), text(&pair[1])));
             }
             lines.push(format!("共 {} 项", lines.len() - 1));
             lines.join("\n")
@@ -285,7 +285,7 @@ fn games(data: &Value) -> String {
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let mut lines = vec!["ID        状态  名称".to_string()];
+    let mut lines = vec![format!("{:<38}状态  名称", "ID")];
     for item in items {
         let status = match item["clear"].as_i64() {
             Some(2) => "✓",
@@ -295,7 +295,7 @@ fn games(data: &Value) -> String {
             _ => " ",
         };
         lines.push(format!(
-            "{:<10}{status}     {}",
+            "{}  {status}     {}",
             text(&item["id"]),
             text(&item["name"])
         ));
@@ -328,10 +328,10 @@ fn collections(data: &Value) -> String {
     if items.is_empty() {
         return "暂无分组或分类".into();
     }
-    let mut lines = vec!["ID        游戏数    名称".to_string()];
+    let mut lines = vec![format!("{:<38}游戏数    名称", "ID")];
     for item in items {
         lines.push(format!(
-            "{:<10}{:<10}{}",
+            "{}  {:<10}{}",
             text(&item["id"]),
             text(&item["game_count"]),
             text(&item["name"])
@@ -413,26 +413,26 @@ mod tests {
     fn import_summary_keeps_zero_based_failure_indices() {
         let format = formatter(&Request::GamesImport { games: json!([]) });
         let summary = format(&json!({
-            "total": 3, "success": 2, "failed": 1, "ids": [12, 13],
+            "total": 3, "success": 2, "failed": 1, "ids": ["01900000-0000-7000-8000-000000000012", "01900000-0000-7000-8000-000000000013"],
             "errors": [{"index": 0, "message": "缺少 ID"}]
         }));
         assert_eq!(
             summary,
-            "新增完成：共 3，成功 2，失败 1\n新增 ID：12、13\n[0] 缺少 ID"
+            "新增完成：共 3，成功 2，失败 1\n新增 ID：01900000-0000-7000-8000-000000000012、01900000-0000-7000-8000-000000000013\n[0] 缺少 ID"
         );
     }
 
     #[test]
     fn unmarked_games_have_no_status_and_all_results_have_no_paging_footer() {
         let result = games(&json!({"items": [
-            {"id":1,"name":"默认游戏","clear":1},
-            {"id":2,"name":"无状态游戏","clear":null},
-            {"id":3,"name":"已玩游戏","clear":2},
-            {"id":4,"name":"搁置游戏","clear":4},
-            {"id":5,"name":"弃坑游戏","clear":5}
+            {"id":"01900000-0000-7000-8000-000000000001","name":"默认游戏","clear":1},
+            {"id":"01900000-0000-7000-8000-000000000002","name":"无状态游戏","clear":null},
+            {"id":"01900000-0000-7000-8000-000000000003","name":"已玩游戏","clear":2},
+            {"id":"01900000-0000-7000-8000-000000000004","name":"搁置游戏","clear":4},
+            {"id":"01900000-0000-7000-8000-000000000005","name":"弃坑游戏","clear":5}
         ],"total":5,"limit":0,"offset":0,"next_offset":null}));
-        assert!(result.contains("1               默认游戏"));
-        assert!(result.contains("2               无状态游戏"));
+        assert!(result.contains("1        默认游戏"));
+        assert!(result.contains("2        无状态游戏"));
         assert!(result.contains("✓     已玩游戏"));
         assert!(result.contains("○     搁置游戏"));
         assert!(result.contains("✗     弃坑游戏"));
@@ -445,9 +445,11 @@ mod tests {
     #[test]
     fn catalog_preserves_names_status_and_pagination_without_terminal_controls() {
         let result = games(
-            &json!({"items": [{"id": 7, "name": "中文\n游戏\u{1b}[31m", "clear": 3}], "total": 2, "offset": 0, "next_offset": 1}),
+            &json!({"items": [{"id":"01900000-0000-7000-8000-000000000007", "name": "中文\n游戏\u{1b}[31m", "clear": 3}], "total": 2, "offset": 0, "next_offset": 1}),
         );
-        assert!(result.contains("7         ▶     中文\\n游戏\\u{1b}[31m"));
+        assert!(
+            result.contains("01900000-0000-7000-8000-000000000007  ▶     中文\\n游戏\\u{1b}[31m")
+        );
         assert!(!result.contains('\u{1b}'));
         assert!(result.contains("本页 1 款，共 2 款"));
         assert!(result.contains("--offset 1"));

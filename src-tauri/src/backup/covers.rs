@@ -1,3 +1,5 @@
+use sea_orm::{ConnectOptions, ConnectionTrait, Database, DbBackend, Statement};
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -28,15 +30,51 @@ pub(super) fn is_legacy_custom_cover(directory: &str, filename: &str) -> bool {
         && !filename.ends_with(".part")
 }
 
-/// 保留新旧自定义封面的相对路径，排除云缓存和未完成文件。
+/// 迁移前快照保留旧目录；升级后只备份快照中实际关联的 UUID 资产。
+pub(super) async fn snapshot_covers(path: &Path) -> Result<Option<HashSet<String>>, String> {
+    let url = url::Url::from_file_path(path).map_err(|_| "数据库快照路径无效")?;
+    let mut options = ConnectOptions::new(format!("sqlite:{}?mode=ro", url.path()));
+    options
+        .max_connections(1)
+        .min_connections(1)
+        .sqlx_logging(false);
+    let db = Database::connect(options)
+        .await
+        .map_err(|e| e.to_string())?;
+    let result = async {
+        let sql = |query: &str| Statement::from_string(DbBackend::Sqlite, query);
+        let Some(_) = db
+            .query_one_raw(sql(
+                "SELECT 1 FROM pragma_table_info('games') WHERE name='id' AND upper(type)='TEXT'",
+            ))
+            .await?
+        else {
+            return Ok(None);
+        };
+        let files = db
+            .query_all_raw(sql(
+                "SELECT id || '.' || extension AS filename FROM cover_assets WHERE kind='custom'",
+            ))
+            .await?
+            .into_iter()
+            .map(|row| row.try_get("", "filename"))
+            .collect::<Result<HashSet<String>, sea_orm::DbErr>>()?;
+        Ok::<_, sea_orm::DbErr>(Some(files))
+    }
+    .await;
+    db.close().await.map_err(|e| e.to_string())?;
+    result.map_err(|e| e.to_string())
+}
+
 pub(super) fn scan_and_copy_custom_covers(
     covers_dir: &Path,
     temp_dir: &Path,
+    mut expected: Option<&mut HashSet<String>>,
 ) -> Result<(), String> {
     for directory in fs::read_dir(covers_dir).map_err(|e| e.to_string())? {
         let directory = directory.map_err(|e| e.to_string())?;
         let name = directory.file_name().to_string_lossy().into_owned();
-        if name != "custom" && legacy_game_id(&name).is_none() {
+        if name != "custom" && (expected.is_some() || legacy_game_id(&name).is_none()) {
             continue;
         }
         let kind = directory.file_type().map_err(|e| e.to_string())?;
@@ -49,7 +87,9 @@ pub(super) fn scan_and_copy_custom_covers(
         for file in fs::read_dir(directory.path()).map_err(|e| e.to_string())? {
             let file = file.map_err(|e| e.to_string())?;
             let filename = file.file_name().to_string_lossy().into_owned();
-            let selected = if name == "custom" {
+            let selected = if let Some(files) = expected.as_deref_mut() {
+                files.remove(&filename)
+            } else if name == "custom" {
                 file.path().extension().is_some_and(|e| e != "part")
             } else {
                 is_legacy_custom_cover(&name, &filename)

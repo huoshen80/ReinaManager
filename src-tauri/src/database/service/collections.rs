@@ -7,6 +7,7 @@ use crate::database::repository::{
     games_repository::SortOrder,
 };
 use sea_orm::DatabaseConnection;
+use uuid::Uuid;
 
 fn validate_name(name: &str) -> Result<(), String> {
     if name.is_empty() {
@@ -15,7 +16,7 @@ fn validate_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) async fn require_group(db: &DatabaseConnection, id: i32) -> Result<(), String> {
+pub(crate) async fn require_group(db: &DatabaseConnection, id: Uuid) -> Result<(), String> {
     let group = get_collection_data(db, id).await?.ok_or("分组不存在")?;
     if group.parent_id.is_some() {
         return Err("目标必须是根分组".into());
@@ -23,7 +24,7 @@ pub(crate) async fn require_group(db: &DatabaseConnection, id: i32) -> Result<()
     Ok(())
 }
 
-async fn require_categories(db: &DatabaseConnection, ids: &[i32]) -> Result<(), String> {
+async fn require_categories(db: &DatabaseConnection, ids: &[Uuid]) -> Result<(), String> {
     let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
     if !ids.is_empty()
         && CollectionsRepository::count_categories(db, &ids)
@@ -50,7 +51,7 @@ fn validate_collection_sort(
 pub(crate) async fn create_collection_data(
     db: &DatabaseConnection,
     name: String,
-    parent_id: Option<i32>,
+    parent_id: Option<Uuid>,
     sort_order: i32,
     icon: Option<String>,
 ) -> Result<crate::entity::collections::Model, String> {
@@ -92,7 +93,7 @@ pub(crate) async fn get_root_collection_data(
 
 pub(crate) async fn get_collection_data(
     db: &DatabaseConnection,
-    id: i32,
+    id: Uuid,
 ) -> Result<Option<crate::entity::collections::Model>, String> {
     CollectionsRepository::find_by_id(db, id)
         .await
@@ -101,7 +102,7 @@ pub(crate) async fn get_collection_data(
 
 pub(crate) async fn update_collection_data(
     db: &DatabaseConnection,
-    id: i32,
+    id: Uuid,
     data: UpdateCollectionData,
 ) -> Result<crate::entity::collections::Model, String> {
     let data = data.cleaned();
@@ -121,7 +122,7 @@ pub(crate) async fn update_collection_data(
 
 pub(crate) async fn delete_collection_data(
     db: &DatabaseConnection,
-    id: i32,
+    id: Uuid,
 ) -> Result<u64, String> {
     CollectionsRepository::delete(db, id)
         .await
@@ -131,8 +132,8 @@ pub(crate) async fn delete_collection_data(
 
 pub(crate) async fn remove_collection_game_data(
     db: &DatabaseConnection,
-    game_ids: Vec<i32>,
-    collection_id: i32,
+    game_ids: Vec<Uuid>,
+    collection_id: Uuid,
 ) -> Result<u64, String> {
     require_categories(db, &[collection_id]).await?;
     require_games(db, &game_ids).await?;
@@ -144,8 +145,8 @@ pub(crate) async fn remove_collection_game_data(
 
 pub(crate) async fn get_collection_game_data(
     db: &DatabaseConnection,
-    collection_id: i32,
-) -> Result<Vec<i32>, String> {
+    collection_id: Uuid,
+) -> Result<Vec<Uuid>, String> {
     require_categories(db, &[collection_id]).await?;
     CollectionsRepository::get_games_in_collection(db, collection_id)
         .await
@@ -154,8 +155,8 @@ pub(crate) async fn get_collection_game_data(
 
 pub(crate) async fn get_game_collection_ids_data(
     db: &DatabaseConnection,
-    game_id: i32,
-) -> Result<Vec<i32>, String> {
+    game_id: Uuid,
+) -> Result<Vec<Uuid>, String> {
     require_games(db, &[game_id]).await?;
     CollectionsRepository::get_game_collection_ids(db, game_id)
         .await
@@ -164,8 +165,8 @@ pub(crate) async fn get_game_collection_ids_data(
 
 pub(crate) async fn add_collection_game_data(
     db: &DatabaseConnection,
-    game_ids: Vec<i32>,
-    collection_ids: Vec<i32>,
+    game_ids: Vec<Uuid>,
+    collection_ids: Vec<Uuid>,
 ) -> Result<(), String> {
     require_categories(db, &collection_ids).await?;
     require_games(db, &game_ids).await?;
@@ -176,8 +177,8 @@ pub(crate) async fn add_collection_game_data(
 
 pub(crate) async fn set_game_collections_data(
     db: &DatabaseConnection,
-    game_id: i32,
-    collection_ids: Vec<i32>,
+    game_id: Uuid,
+    collection_ids: Vec<Uuid>,
 ) -> Result<(), String> {
     require_categories(db, &collection_ids).await?;
     require_games(db, &[game_id]).await?;
@@ -188,8 +189,8 @@ pub(crate) async fn set_game_collections_data(
 
 pub(crate) async fn update_category_games_data(
     db: &DatabaseConnection,
-    game_ids: Vec<i32>,
-    collection_id: i32,
+    game_ids: Vec<Uuid>,
+    collection_id: Uuid,
 ) -> Result<(), String> {
     require_categories(db, &[collection_id]).await?;
     require_games(db, &game_ids).await?;
@@ -200,8 +201,8 @@ pub(crate) async fn update_category_games_data(
 
 pub(crate) async fn reorder_category_games_data(
     db: &DatabaseConnection,
-    ordered_game_ids: Vec<i32>,
-    collection_id: i32,
+    ordered_game_ids: Vec<Uuid>,
+    collection_id: Uuid,
 ) -> Result<(), String> {
     CollectionsRepository::reorder_category_games(db, ordered_game_ids, collection_id)
         .await
@@ -210,7 +211,7 @@ pub(crate) async fn reorder_category_games_data(
 
 pub(crate) async fn count_games_in_group_data(
     db: &DatabaseConnection,
-    group_id: i32,
+    group_id: Uuid,
 ) -> Result<u64, String> {
     require_group(db, group_id).await?;
     CollectionsRepository::count_games_in_group(db, group_id)
@@ -220,7 +221,7 @@ pub(crate) async fn count_games_in_group_data(
 
 pub(crate) async fn get_category_data(
     db: &DatabaseConnection,
-    group_id: i32,
+    group_id: Uuid,
     sort_field: Option<CollectionBackendSortField>,
     sort_order: Option<SortOrder>,
 ) -> Result<Vec<CategoryWithCount>, String> {

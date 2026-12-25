@@ -6,6 +6,7 @@
 use crate::entity::custom_data::CustomData;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+use uuid::Uuid;
 
 /// 辅助函数：支持 Option<Option<T>> 的反序列化
 /// 用于区分"未提供字段"和"显式设为 null"
@@ -180,7 +181,7 @@ impl UpsertGameSourceData {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct InsertCollectionData {
     pub name: String,
-    pub parent_id: Option<i32>,
+    pub parent_id: Option<Uuid>,
     pub sort_order: i32,
     pub icon: Option<String>,
 }
@@ -189,7 +190,7 @@ pub struct InsertCollectionData {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct UpdateCollectionData {
     pub name: Option<String>,
-    pub parent_id: Option<Option<i32>>,
+    pub parent_id: Option<Option<Uuid>>,
     pub sort_order: Option<i32>,
     pub icon: Option<Option<String>>,
 }
@@ -281,7 +282,7 @@ pub struct FullGameData {
     pub custom_cover: Option<String>,
     #[serde(default)]
     pub cloud_covers: std::collections::HashMap<String, String>,
-    pub id: i32,
+    pub id: Uuid,
     pub id_type: String,
     pub date: Option<String>,
     pub localpath: Option<String>,
@@ -335,7 +336,7 @@ pub struct BatchOperationResult {
     pub total: usize,
     pub success: usize,
     pub failed: usize,
-    pub ids: Vec<i32>,
+    pub ids: Vec<Uuid>,
     pub games: Vec<FullGameData>,
     pub errors: Vec<BatchOperationError>,
 }

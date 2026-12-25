@@ -235,17 +235,6 @@ pub fn register_game_cover_protocol<R: tauri::Runtime>(
         })
 }
 
-pub async fn delete_game_cover_dir(game_id: i32) -> Result<(), String> {
-    let path = reina_path::get_base_data_dir()?
-        .join("covers")
-        .join(format!("game_{game_id}"));
-    match tokio::fs::remove_dir_all(path).await {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,7 +249,7 @@ mod tests {
         let id = uuid::Uuid::now_v7().to_string();
         db.execute_raw(Statement::from_sql_and_values(
             DbBackend::Sqlite,
-            "INSERT INTO cover_assets(id,game_id,kind,source,original_url) VALUES(?,1,'cloud',?,?)",
+            "INSERT INTO cover_assets(id,game_id,kind,source,original_url) VALUES(?,'01900000-0000-7000-8000-000000000001','cloud',?,?)",
             [id.clone().into(), source.into(), url.into()],
         ))
         .await
@@ -364,9 +353,11 @@ mod tests {
             let change = async {
                 arrived.await.unwrap();
                 if delete_game {
-                    db.execute_unprepared("DELETE FROM games WHERE id=1")
-                        .await
-                        .unwrap();
+                    db.execute_unprepared(
+                        "DELETE FROM games WHERE id='01900000-0000-7000-8000-000000000001'",
+                    )
+                    .await
+                    .unwrap();
                 } else {
                     db.execute_unprepared("DELETE FROM cover_assets")
                         .await

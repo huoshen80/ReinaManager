@@ -11,8 +11,9 @@ use crate::database::dto::{
     UpdateGameData, UpsertGameSourceData,
 };
 use crate::entity::prelude::*;
-use crate::entity::{game_sources, game_statistics, games, savedata};
+use crate::entity::{game_sources, game_statistics, games};
 use crate::utils::fs::validate_executable_name;
+use sea_orm::prelude::TextUuid;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::*;
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 #[cfg(test)]
 use std::path::Path;
+use uuid::Uuid;
 
 /// 游戏数据排序选项
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -277,7 +279,7 @@ impl GamesRepository {
 
     async fn normalize_source_updates<C>(
         db: &C,
-        game_id: i32,
+        game_id: Uuid,
         mut updates: UpdateGameData,
     ) -> Result<UpdateGameData, DbErr>
     where
@@ -296,7 +298,7 @@ impl GamesRepository {
         }
 
         let existing = GameSources::find()
-            .filter(game_sources::Column::GameId.eq(game_id))
+            .filter(game_sources::Column::GameId.eq(TextUuid(game_id)))
             .all(db)
             .await?
             .into_iter()
@@ -352,7 +354,7 @@ impl GamesRepository {
 
     async fn normalize_update_path_state<C>(
         db: &C,
-        game_id: i32,
+        game_id: Uuid,
         mut updates: UpdateGameData,
     ) -> Result<UpdateGameData, DbErr>
     where
@@ -380,7 +382,7 @@ impl GamesRepository {
 
     async fn normalize_update_launch_state<C>(
         db: &C,
-        game_id: i32,
+        game_id: Uuid,
         mut updates: UpdateGameData,
     ) -> Result<UpdateGameData, DbErr>
     where
@@ -431,7 +433,7 @@ impl GamesRepository {
         defaults: ToolLaunchDefaults,
     ) -> games::ActiveModel {
         games::ActiveModel {
-            id: NotSet,
+            id: Set(Uuid::now_v7().into()),
             id_type: Set(game.id_type.clone()),
             date: Set(game.date.clone()),
             localpath: Set(game.localpath.clone()),
@@ -454,12 +456,12 @@ impl GamesRepository {
     }
 
     fn build_update_active_model(
-        game_id: i32,
+        game_id: Uuid,
         updates: &UpdateGameData,
         now: i32,
     ) -> games::ActiveModel {
         games::ActiveModel {
-            id: Set(game_id),
+            id: Set(game_id.into()),
             id_type: updates.id_type.clone().map_or(NotSet, Set),
             date: updates.date.clone().map_or(NotSet, Set),
             localpath: updates.localpath.clone().map_or(NotSet, Set),
@@ -480,11 +482,11 @@ impl GamesRepository {
     }
 
     fn build_source_active_model(
-        game_id: i32,
+        game_id: Uuid,
         source: &UpsertGameSourceData,
     ) -> game_sources::ActiveModel {
         game_sources::ActiveModel {
-            game_id: Set(game_id),
+            game_id: Set(game_id.into()),
             source: Set(source.source.clone()),
             external_id: Set(source.external_id.clone()),
             data: Set(source.data.clone()),
@@ -495,7 +497,7 @@ impl GamesRepository {
 
     async fn upsert_sources<C>(
         db: &C,
-        game_id: i32,
+        game_id: Uuid,
         sources: &[UpsertGameSourceData],
         refresh_covers: bool,
     ) -> Result<(), DbErr>
@@ -505,7 +507,7 @@ impl GamesRepository {
         for source in sources {
             // ID-only 只补充缺失来源：同 ID 保留完整元数据，冲突 ID 保留原身份。
             // 显式替换必须携带完整元数据，删除则使用 remove_sources。
-            let previous = GameSources::find_by_id((game_id, source.source.clone()))
+            let previous = GameSources::find_by_id((TextUuid(game_id), source.source.clone()))
                 .one(db)
                 .await?;
             if source.data.is_none() && previous.is_some() {
@@ -531,13 +533,13 @@ impl GamesRepository {
                 db.execute_raw(Statement::from_sql_and_values(
                     DbBackend::Sqlite,
                     "DELETE FROM cover_assets WHERE game_id = ? AND kind = 'cloud' AND source = ?",
-                    [game_id.into(), source.source.clone().into()],
+                    [game_id.to_string().into(), source.source.clone().into()],
                 ))
                 .await?;
                 if let Some(image) = image {
                     db.execute_raw(Statement::from_sql_and_values(DbBackend::Sqlite,
                         "INSERT INTO cover_assets(id, game_id, kind, source, original_url) VALUES (?, ?, 'cloud', ?, ?)",
-                        [uuid::Uuid::now_v7().to_string().into(), game_id.into(), source.source.clone().into(), image.into()])).await?;
+                        [uuid::Uuid::now_v7().to_string().into(), game_id.to_string().into(), source.source.clone().into(), image.into()])).await?;
                 }
             }
             GameSources::insert(Self::build_source_active_model(game_id, source))
@@ -555,7 +557,7 @@ impl GamesRepository {
         Ok(())
     }
 
-    async fn remove_sources<C>(db: &C, game_id: i32, sources: &[String]) -> Result<(), DbErr>
+    async fn remove_sources<C>(db: &C, game_id: Uuid, sources: &[String]) -> Result<(), DbErr>
     where
         C: ConnectionTrait,
     {
@@ -567,12 +569,12 @@ impl GamesRepository {
             db.execute_raw(Statement::from_sql_and_values(
                 DbBackend::Sqlite,
                 "DELETE FROM cover_assets WHERE game_id = ? AND kind = 'cloud' AND source = ?",
-                [game_id.into(), source.clone().into()],
+                [game_id.to_string().into(), source.clone().into()],
             ))
             .await?;
         }
         GameSources::delete_many()
-            .filter(game_sources::Column::GameId.eq(game_id))
+            .filter(game_sources::Column::GameId.eq(TextUuid(game_id)))
             .filter(game_sources::Column::Source.is_in(sources.iter().cloned()))
             .exec(db)
             .await?;
@@ -594,14 +596,13 @@ impl GamesRepository {
         Self::normalize_insert_launch_state(&mut game)?;
         Self::normalize_insert_date(&mut game);
 
-        let model = Self::build_insert_active_model(&game, now, defaults)
-            .insert(db)
-            .await?;
-        Self::upsert_sources(db, model.id, &game.sources, false).await?;
+        let active = Self::build_insert_active_model(&game, now, defaults);
+        let model = active.insert(db).await?;
+        Self::upsert_sources(db, model.id.0, &game.sources, false).await?;
 
-        Self::find_full_by_id(db, model.id, settings)
+        Self::find_full_by_id(db, model.id.0, settings)
             .await?
-            .ok_or_else(|| DbErr::RecordNotFound(format!("game {} not found", model.id)))
+            .ok_or_else(|| DbErr::RecordNotFound(format!("game {} not found", model.id.0)))
     }
 
     // ==================== 游戏 CRUD 操作 ====================
@@ -693,7 +694,7 @@ impl GamesRepository {
 
     pub(crate) async fn update_aggregate<C>(
         db: &C,
-        game_id: i32,
+        game_id: Uuid,
         updates: UpdateGameData,
         now: i32,
         settings: &DisplaySettings,
@@ -736,7 +737,7 @@ impl GamesRepository {
 
     pub async fn update(
         db: &DatabaseConnection,
-        game_id: i32,
+        game_id: Uuid,
         updates: UpdateGameData,
     ) -> Result<FullGameData, DbErr> {
         let transaction = db.begin().await?;
@@ -754,7 +755,7 @@ impl GamesRepository {
 
     pub async fn update_batch(
         db: &DatabaseConnection,
-        updates: Vec<(i32, UpdateGameData)>,
+        updates: Vec<(Uuid, UpdateGameData)>,
     ) -> Result<Vec<FullGameData>, DbErr> {
         if updates.is_empty() {
             return Ok(Vec::new());
@@ -778,22 +779,26 @@ impl GamesRepository {
 
     async fn find_full_by_id<C>(
         db: &C,
-        id: i32,
+        id: Uuid,
         settings: &DisplaySettings,
     ) -> Result<Option<FullGameData>, DbErr>
     where
         C: ConnectionTrait,
     {
-        let sql = format!("{} WHERE g.id = {}", Self::FULL_GAME_SELECT, id);
-        db.query_one_raw(Statement::from_string(db.get_database_backend(), sql))
-            .await?
-            .map(|row| Self::full_game_from_row(row, settings))
-            .transpose()
+        let sql = format!("{} WHERE g.id = ?", Self::FULL_GAME_SELECT);
+        db.query_one_raw(Statement::from_sql_and_values(
+            db.get_database_backend(),
+            sql,
+            [id.to_string().into()],
+        ))
+        .await?
+        .map(|row| Self::full_game_from_row(row, settings))
+        .transpose()
     }
 
     pub async fn find_by_id(
         db: &DatabaseConnection,
-        id: i32,
+        id: Uuid,
     ) -> Result<Option<FullGameData>, DbErr> {
         Self::find_full_by_id(db, id, &DisplaySettings::read()).await
     }
@@ -824,7 +829,7 @@ impl GamesRepository {
         sort_option: SortOption,
         sort_order: SortOrder,
         language: Option<String>,
-    ) -> Result<Vec<i32>, DbErr> {
+    ) -> Result<Vec<Uuid>, DbErr> {
         Self::find_ids_with_name_preferences(
             db,
             game_type,
@@ -843,7 +848,7 @@ impl GamesRepository {
         sort_order: SortOrder,
         language: Option<String>,
         preferences: NameDisplayPreferences,
-    ) -> Result<Vec<i32>, DbErr> {
+    ) -> Result<Vec<Uuid>, DbErr> {
         if matches!(sort_option, SortOption::Namesort) {
             return Self::find_name_sorted_ids(db, game_type, sort_order, language, &preferences)
                 .await;
@@ -855,7 +860,7 @@ impl GamesRepository {
 
     pub(crate) async fn find_full_games_in_order<C>(
         db: &C,
-        ids: &[i32],
+        ids: &[Uuid],
         settings: &DisplaySettings,
     ) -> Result<Vec<FullGameData>, DbErr>
     where
@@ -867,7 +872,7 @@ impl GamesRepository {
 
         let id_list = ids
             .iter()
-            .map(ToString::to_string)
+            .map(|id| format!("'{id}'"))
             .collect::<Vec<_>>()
             .join(",");
         let sql = format!("{} WHERE g.id IN ({})", Self::FULL_GAME_SELECT, id_list);
@@ -910,7 +915,7 @@ impl GamesRepository {
             custom_cover: row.try_get("", "custom_cover")?,
             cloud_covers: serde_json::from_str(&row.try_get::<String>("", "cloud_covers")?)
                 .map_err(|e| DbErr::Custom(e.to_string()))?,
-            id: row.try_get("", "id")?,
+            id: row.try_get::<TextUuid>("", "id")?.0,
             id_type,
             date: row.try_get("", "date")?,
             localpath: row.try_get("", "localpath")?,
@@ -930,16 +935,16 @@ impl GamesRepository {
         })
     }
 
-    pub async fn delete(db: &DatabaseConnection, id: i32) -> Result<DeleteResult, DbErr> {
+    pub async fn delete(db: &DatabaseConnection, id: Uuid) -> Result<DeleteResult, DbErr> {
         Games::delete_by_id(id).exec(db).await
     }
 
     pub async fn delete_many(
         db: &DatabaseConnection,
-        ids: Vec<i32>,
+        ids: Vec<Uuid>,
     ) -> Result<DeleteResult, DbErr> {
         Games::delete_many()
-            .filter(games::Column::Id.is_in(ids))
+            .filter(games::Column::Id.is_in(ids.into_iter().map(TextUuid)))
             .exec(db)
             .await
     }
@@ -950,19 +955,19 @@ impl GamesRepository {
 
     pub(crate) async fn existing_ids(
         db: &DatabaseConnection,
-        ids: &[i32],
-    ) -> Result<HashSet<i32>, DbErr> {
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, DbErr> {
         let mut found = HashSet::new();
         // 全量替换分类成员可能涉及整个游戏库，分批查询避免超出 SQL 参数数量限制。
         for chunk in ids.chunks(900) {
             let rows = Games::find()
                 .select_only()
                 .column(games::Column::Id)
-                .filter(games::Column::Id.is_in(chunk.iter().copied()))
-                .into_tuple::<i32>()
+                .filter(games::Column::Id.is_in(chunk.iter().copied().map(TextUuid)))
+                .into_tuple::<TextUuid>()
                 .all(db)
                 .await?;
-            found.extend(rows);
+            found.extend(rows.into_iter().map(|id| id.0));
         }
         Ok(found)
     }
@@ -970,16 +975,17 @@ impl GamesRepository {
     pub async fn get_source_bindings(
         db: &DatabaseConnection,
         source: &str,
-    ) -> Result<Vec<(i32, String)>, DbErr> {
+    ) -> Result<Vec<(Uuid, String)>, DbErr> {
         GameSources::find()
             .select_only()
             .column(game_sources::Column::GameId)
             .column(game_sources::Column::ExternalId)
             .filter(game_sources::Column::Source.eq(source))
             .filter(game_sources::Column::ExternalId.is_not_null())
-            .into_tuple::<(i32, String)>()
+            .into_tuple::<(TextUuid, String)>()
             .all(db)
             .await
+            .map(|rows| rows.into_iter().map(|(id, value)| (id.0, value)).collect())
     }
 
     /// 获取所有非空游戏目录，用于扫描去重
@@ -1035,7 +1041,6 @@ impl GamesRepository {
             SortOrder::Asc => query.order_by_asc(games::Column::Date),
             SortOrder::Desc => query.order_by_desc(games::Column::Date),
         }
-        .order_by_asc(games::Column::Id)
     }
 
     /// 最近游玩排序：无游玩记录始终置末尾，升序按最久优先，降序按最近优先。
@@ -1048,7 +1053,6 @@ impl GamesRepository {
             SortOrder::Asc => query.order_by_asc(game_statistics::Column::LastPlayed),
             SortOrder::Desc => query.order_by_desc(game_statistics::Column::LastPlayed),
         }
-        .order_by_asc(games::Column::Id)
     }
 
     /// 应用层排序：按可选数值键排序，None 值统一置末尾
@@ -1067,16 +1071,13 @@ impl GamesRepository {
         game_type: GameType,
         sort_option: SortOption,
         sort_order: SortOrder,
-    ) -> Result<Vec<i32>, DbErr> {
+    ) -> Result<Vec<Uuid>, DbErr> {
         let query = Self::build_base_query(game_type)
             .select_only()
             .column(games::Column::Id);
 
         let query = match sort_option {
-            SortOption::Addtime => match sort_order {
-                SortOrder::Asc => query.order_by_asc(games::Column::Id),
-                SortOrder::Desc => query.order_by_desc(games::Column::Id),
-            },
+            SortOption::Addtime => query,
             SortOption::Datetime => Self::apply_date_order(query, sort_order),
             SortOption::LastPlayed => Self::apply_last_played_order(query, sort_order),
             SortOption::BGMRank => {
@@ -1090,7 +1091,6 @@ impl GamesRepository {
                 };
                 let query = Self::apply_optional_expression_order(query, score, score_order);
                 Self::apply_optional_expression_order(query, rank, rank_order)
-                    .order_by_asc(games::Column::Id)
             }
             SortOption::VNDBRank => {
                 let score = "SELECT NULLIF(score, 0) FROM game_sources \
@@ -1100,7 +1100,6 @@ impl GamesRepository {
                     SortOrder::Desc => Order::Asc,
                 };
                 Self::apply_optional_expression_order(query, score, direction)
-                    .order_by_asc(games::Column::Id)
             }
             SortOption::UserRatingRank => {
                 let direction = match sort_order {
@@ -1113,12 +1112,35 @@ impl GamesRepository {
                         Order::Asc,
                     )
                     .order_by(games::Column::UserRating, direction)
-                    .order_by_asc(games::Column::Id)
             }
             SortOption::Namesort => unreachable!(),
         };
 
-        query.into_tuple::<i32>().all(db).await
+        // 时间精度为秒；同秒记录用 UUID 稳定排序，缺失时间始终放在最后。
+        let query = query.order_by(
+            Expr::col((games::Entity, games::Column::CreatedAt)).is_null(),
+            Order::Asc,
+        );
+        let query = if matches!(
+            (sort_option, sort_order),
+            (SortOption::Addtime, SortOrder::Desc)
+        ) {
+            query
+                .order_by_desc(games::Column::CreatedAt)
+                .order_by_desc(games::Column::Id)
+        } else {
+            query
+                .order_by_asc(games::Column::CreatedAt)
+                .order_by_asc(games::Column::Id)
+        };
+
+        Ok(query
+            .into_tuple::<TextUuid>()
+            .all(db)
+            .await?
+            .into_iter()
+            .map(|id| id.0)
+            .collect())
     }
 
     /// 从游戏记录中提取用于排序的显示名称
@@ -1133,7 +1155,7 @@ impl GamesRepository {
         sort_order: SortOrder,
         language: Option<String>,
         preferences: &NameDisplayPreferences,
-    ) -> Result<Vec<i32>, DbErr> {
+    ) -> Result<Vec<Uuid>, DbErr> {
         let where_clause = match game_type {
             GameType::All => "",
             GameType::Local => "WHERE g.localpath IS NOT NULL",
@@ -1144,6 +1166,7 @@ impl GamesRepository {
             r#"
             SELECT
                 g.id,
+                g.created_at,
                 g.id_type,
                 json_extract(g.custom_data, '$.name') AS custom_name,
                 s.source,
@@ -1162,12 +1185,13 @@ impl GamesRepository {
         let mut entries: Vec<NameSortEntry> = Vec::new();
 
         for row in rows {
-            let game_id = row.try_get::<i32>("", "id")?;
+            let game_id = row.try_get::<TextUuid>("", "id")?.0;
             let entry = match entries.last_mut() {
                 Some(entry) if entry.id == game_id => entry,
                 _ => {
                     entries.push(NameSortEntry {
                         id: game_id,
+                        created_at: row.try_get("", "created_at")?,
                         id_type: row.try_get("", "id_type")?,
                         custom_name: row.try_get("", "custom_name")?,
                         sources: BTreeMap::new(),
@@ -1200,7 +1224,10 @@ impl GamesRepository {
                     &priority,
                     preferences.prefer_original_name,
                 );
-                (entry.id, key)
+                (
+                    (entry.created_at.is_none(), entry.created_at, entry.id),
+                    key,
+                )
             })
             .collect();
         entries.sort_by(
@@ -1216,7 +1243,7 @@ impl GamesRepository {
             },
         );
 
-        Ok(entries.into_iter().map(|(id, _)| id).collect())
+        Ok(entries.into_iter().map(|((_, _, id), _)| id).collect())
     }
 
     fn name_sort_key(
@@ -1251,7 +1278,7 @@ impl GamesRepository {
     pub(crate) async fn ids_by_status(
         db: &DatabaseConnection,
         statuses: &[i32],
-    ) -> Result<HashSet<i32>, DbErr> {
+    ) -> Result<HashSet<Uuid>, DbErr> {
         let mut condition =
             Condition::any().add(games::Column::Clear.is_in(statuses.iter().copied()));
         if statuses.contains(&Self::DEFAULT_PLAY_STATUS) {
@@ -1261,10 +1288,10 @@ impl GamesRepository {
             .select_only()
             .column(games::Column::Id)
             .filter(condition)
-            .into_tuple::<i32>()
+            .into_tuple::<TextUuid>()
             .all(db)
             .await
-            .map(|ids| ids.into_iter().collect())
+            .map(|ids| ids.into_iter().map(|id| id.0).collect())
     }
 
     fn to_sort_key(value: &str, use_cn: bool) -> String {
@@ -1282,62 +1309,11 @@ impl GamesRepository {
         }
         result
     }
-
-    // ==================== 存档备份相关操作 ====================
-
-    pub async fn save_savedata_record(
-        db: &DatabaseConnection,
-        game_id: i32,
-        file_name: &str,
-        backup_time: i64,
-        file_size: i64,
-    ) -> Result<i32, DbErr> {
-        let savedata_record = savedata::ActiveModel {
-            id: NotSet,
-            game_id: Set(game_id),
-            file: Set(file_name.to_string()),
-            backup_time: Set(backup_time),
-            file_size: Set(file_size),
-        };
-        let result = savedata_record.insert(db).await?;
-        Ok(result.id)
-    }
-
-    pub async fn get_savedata_count(db: &DatabaseConnection, game_id: i32) -> Result<u64, DbErr> {
-        Savedata::find()
-            .filter(savedata::Column::GameId.eq(game_id))
-            .count(db)
-            .await
-    }
-
-    pub async fn get_savedata_records(
-        db: &DatabaseConnection,
-        game_id: i32,
-    ) -> Result<Vec<savedata::Model>, DbErr> {
-        Savedata::find()
-            .filter(savedata::Column::GameId.eq(game_id))
-            .order_by_desc(savedata::Column::BackupTime)
-            .all(db)
-            .await
-    }
-
-    pub async fn get_savedata_record_by_id(
-        db: &DatabaseConnection,
-        backup_id: i32,
-    ) -> Result<Option<savedata::Model>, DbErr> {
-        Savedata::find_by_id(backup_id).one(db).await
-    }
-
-    pub async fn delete_savedata_record(
-        db: &DatabaseConnection,
-        backup_id: i32,
-    ) -> Result<DeleteResult, DbErr> {
-        Savedata::delete_by_id(backup_id).exec(db).await
-    }
 }
 
 struct NameSortEntry {
-    id: i32,
+    id: Uuid,
+    created_at: Option<i32>,
     id_type: String,
     custom_name: Option<String>,
     // 与完整聚合的 ORDER BY source 一致，历史类型按首个有效来源回退。
@@ -1351,94 +1327,52 @@ pub(crate) mod tests {
     use sea_orm::Database;
     use serde_json::json;
 
+    #[tokio::test]
+    async fn creation_time_sort_handles_ties_and_missing_timestamps() {
+        let db = setup_database().await;
+        let ids = [1, 2, 3, 4]
+            .map(|n| Uuid::parse_str(&format!("01900000-0000-7000-8000-{n:012}")).unwrap());
+        let [unknown, late, first, second] = ids;
+        db.execute_unprepared(&format!("INSERT INTO games(id,id_type,created_at) VALUES
+            ('{unknown}','custom',NULL),('{late}','custom',20),('{second}','custom',0),('{first}','custom',0)")).await.unwrap();
+        for (sort, direction, expected) in [
+            (
+                SortOption::Addtime,
+                SortOrder::Asc,
+                [first, second, late, unknown],
+            ),
+            (
+                SortOption::Addtime,
+                SortOrder::Desc,
+                [late, second, first, unknown],
+            ),
+            (
+                SortOption::Namesort,
+                SortOrder::Desc,
+                [first, second, late, unknown],
+            ),
+            (
+                SortOption::LastPlayed,
+                SortOrder::Desc,
+                [first, second, late, unknown],
+            ),
+        ] {
+            assert_eq!(
+                GamesRepository::find_ids(&db, GameType::All, sort, direction, None)
+                    .await
+                    .unwrap(),
+                expected,
+                "{sort:?} {direction:?}"
+            );
+        }
+    }
+
     pub(crate) async fn setup_database() -> DatabaseConnection {
-        let database = Database::connect("sqlite::memory:").await.unwrap();
-        database
-            .execute_unprepared(
-                r#"
-                PRAGMA foreign_keys = ON;
-                CREATE TABLE games (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    id_type TEXT NOT NULL,
-                    date TEXT,
-                    localpath TEXT,
-                    executable TEXT,
-                    launch_type TEXT NOT NULL DEFAULT 'local'
-                        CHECK (launch_type IN ('local', 'steam')),
-                    steam_launch_id TEXT
-                        CHECK (
-                            (launch_type = 'local' AND steam_launch_id IS NULL)
-                            OR (launch_type = 'steam' AND steam_launch_id IS NOT NULL)
-                        ),
-                    savepath TEXT,
-                    autosave INTEGER DEFAULT 0,
-                    maxbackups INTEGER DEFAULT 20,
-                    clear INTEGER,
-                    le_launch INTEGER DEFAULT 0,
-                    magpie INTEGER DEFAULT 0,
-                    custom_data TEXT,
-                    user_rating REAL GENERATED ALWAYS AS (
-                        CAST(json_extract(custom_data, '$.user_rating') AS REAL)
-                    ) VIRTUAL,
-                    created_at INTEGER,
-                    updated_at INTEGER
-                );
-                CREATE TABLE game_sources (
-                    game_id INTEGER NOT NULL,
-                    source TEXT NOT NULL,
-                    external_id TEXT,
-                    data TEXT,
-                    score REAL GENERATED ALWAYS AS (
-                        CAST(json_extract(data, '$.score') AS REAL)
-                    ) VIRTUAL,
-                    rank INTEGER GENERATED ALWAYS AS (
-                        CAST(json_extract(data, '$.rank') AS INTEGER)
-                    ) VIRTUAL,
-                    PRIMARY KEY (game_id, source),
-                    FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE,
-                    CHECK (external_id IS NOT NULL OR data IS NOT NULL),
-                    CHECK (data IS NULL OR json_valid(data))
-                );
-                CREATE TABLE game_statistics (
-                    game_id INTEGER PRIMARY KEY,
-                    total_time INTEGER NOT NULL DEFAULT 0,
-                    session_count INTEGER NOT NULL DEFAULT 0,
-                    last_played INTEGER,
-                    daily_stats TEXT,
-                    FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
-                );
-                CREATE TABLE savedata (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    game_id INTEGER NOT NULL,
-                    file TEXT NOT NULL,
-                    backup_time INTEGER NOT NULL,
-                    file_size INTEGER NOT NULL,
-                    FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE
-                );
-                CREATE TABLE user (
-                    id INTEGER PRIMARY KEY,
-                    bgm_auth TEXT,
-                    hikarinagi_auth TEXT,
-                    nextmoe_auth TEXT,
-                    vndb_token TEXT,
-                    save_root_path TEXT,
-                    db_backup_path TEXT,
-                    install_root_path TEXT,
-                    le_path TEXT,
-                    magpie_path TEXT,
-                    default_le_launch BOOLEAN NOT NULL DEFAULT 0,
-                    default_magpie BOOLEAN NOT NULL DEFAULT 0
-                );
-                INSERT INTO user(id) VALUES (1);
-                "#,
-            )
-            .await
-            .unwrap();
         use migration::MigratorTrait;
-        migration::Migrator::migrations()
-            .last()
-            .unwrap()
-            .up(&migration::SchemaManager::new(&database))
+        let database = Database::connect("sqlite::memory:").await.unwrap();
+        migration::Migrator::up(&database, None).await.unwrap();
+        database
+            .execute_unprepared("INSERT OR IGNORE INTO user(id) VALUES (1)")
             .await
             .unwrap();
         database
@@ -1886,7 +1820,7 @@ pub(crate) mod tests {
             assert_eq!(updated.date.as_deref(), Some("2024-01-02"));
             assert_eq!(updated.sources[0].external_id.as_deref(), Some("v1"));
             assert_eq!(updated.sources[0].data, Some(original.clone()));
-            let persisted = GameSources::find_by_id((inserted.id, "vndb".to_string()))
+            let persisted = GameSources::find_by_id((TextUuid(inserted.id), "vndb".to_string()))
                 .one(&database)
                 .await
                 .unwrap()
@@ -2048,7 +1982,7 @@ pub(crate) mod tests {
         assert_eq!(updated.date.as_deref(), Some("2025-01-01"));
         assert_eq!(updated.sources[0].external_id.as_deref(), Some("v2"));
         assert_eq!(updated.sources[0].data, Some(replacement));
-        let persisted = GameSources::find_by_id((inserted.id, "vndb".to_string()))
+        let persisted = GameSources::find_by_id((TextUuid(inserted.id), "vndb".to_string()))
             .one(&database)
             .await
             .unwrap()
@@ -2442,7 +2376,7 @@ pub(crate) mod tests {
 
         for (game_id, last_played) in [(oldest.id, 100), (newest.id, 200)] {
             game_statistics::ActiveModel {
-                game_id: Set(game_id),
+                game_id: Set(game_id.into()),
                 total_time: Set(Some(0)),
                 session_count: Set(Some(1)),
                 last_played: Set(Some(last_played)),

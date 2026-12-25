@@ -36,27 +36,37 @@ pub(super) async fn execute_with_app(
         Request::AppQuit => Err("退出请求需要由主程序处理".into()),
         Request::GamesRunning => encode(monitor::running_games()),
         Request::GameLaunch { id, elapsed } => {
-            positive_id(id)?;
             let app = app.ok_or("主程序未就绪")?;
             let mode = if elapsed {
                 monitor::TimeTrackingMode::Elapsed
             } else {
                 monitor::TimeTrackingMode::Playtime
             };
-            match launch::launch_game(app.clone(), app.state(), id as u32, None, mode).await? {
+            match launch::launch_game(
+                app.clone(),
+                app.state(),
+                reinacli::identity::EntityId(id),
+                None,
+                mode,
+            )
+            .await?
+            {
                 launch::LaunchResult::Failed { message, .. } => Err(message),
                 result => encode(result),
             }
         }
         Request::GameStop { id } => {
-            positive_id(id)?;
-            if !monitor::is_running(id as u32) {
+            if !monitor::is_running(id) {
                 return Err("该游戏未在运行中".into());
             }
             #[cfg(target_os = "windows")]
-            let result = launch::stop_game(id as u32).await?;
+            let result = launch::stop_game(reinacli::identity::EntityId(id)).await?;
             #[cfg(target_os = "linux")]
-            let result = launch::stop_game(app.ok_or("主程序未就绪")?.state(), id as u32).await?;
+            let result = launch::stop_game(
+                app.ok_or("主程序未就绪")?.state(),
+                reinacli::identity::EntityId(id),
+            )
+            .await?;
             encode(result)
         }
         Request::DatabaseBackup => encode(crate::backup::database::backup_library(db).await?),
@@ -171,7 +181,7 @@ pub(super) async fn execute_with_app(
         } => {
             use service::game_query::{GameFilters, GameSort, list_games};
             let sort = match options.sort.as_deref().unwrap_or("id") {
-                "id" => GameSort::Id,
+                "id" => GameSort::AddedAt,
                 "manual" => GameSort::Manual,
                 key => GameSort::By(
                     serde_json::from_value(json!(key)).map_err(|_| "无效的游戏排序字段")?,
@@ -239,11 +249,9 @@ pub(super) async fn execute_with_app(
             Ok(json!({"game_id": id}))
         }
         Request::GameGet { id } => {
-            positive_id(id)?;
             encode(service::get_game_data(db, id).await?.ok_or("游戏不存在")?)
         }
         Request::GameUpdate { id, updates } => {
-            positive_id(id)?;
             let (updates, custom_patch) = parse_updates(updates)?;
             encode(service::update_game_fields(db, id, updates, custom_patch).await?)
         }
@@ -325,11 +333,8 @@ pub(super) async fn execute_with_app(
                 parent_id: updates
                     .get("parent_id")
                     .map(|v| {
-                        v.as_i64()
-                            .and_then(|i| i32::try_from(i).ok())
-                            .filter(|i| *i > 0)
+                        reinacli::identity::parse(v.as_str().ok_or("parent_id 必须是 UUIDv7")?)
                             .map(Some)
-                            .ok_or("parent_id 必须为正整数")
                     })
                     .transpose()?,
                 // 分组和分类暂未开放手动排序，CLI 与前端一样不更新此字段。
@@ -362,13 +367,6 @@ fn encode(value: impl serde::Serialize) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|error| format!("序列化执行结果失败: {error}"))
 }
 
-fn positive_id(id: i32) -> Result<(), String> {
-    if id <= 0 {
-        return Err("ID 必须是正整数".into());
-    }
-    Ok(())
-}
-
 fn validate_collection_name(name: &str) -> Result<(), String> {
     if name.chars().count() > 200 {
         return Err("合集名称不能超过 200 字符".into());
@@ -376,7 +374,7 @@ fn validate_collection_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_batch_size(game_ids: &[i32], allow_empty: bool) -> Result<(), String> {
+fn validate_batch_size(game_ids: &[uuid::Uuid], allow_empty: bool) -> Result<(), String> {
     let maximum = if allow_empty { 10000 } else { 100 };
     if (!allow_empty && game_ids.is_empty()) || game_ids.len() > maximum {
         return Err(format!("游戏 ID 列表数量无效，最多允许 {maximum} 项"));
@@ -624,5 +622,5 @@ pub(super) async fn restore(
     {
         return Err("仅支持 .7z 或 .db 备份".into());
     }
-    crate::backup::database::restore_library(&path, false, db).await
+    crate::backup::database::restore_library(&path, false, db, app).await
 }

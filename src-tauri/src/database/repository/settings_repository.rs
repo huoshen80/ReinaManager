@@ -169,35 +169,6 @@ impl SettingsRepository {
         Ok(())
     }
 
-    /// 清理指定的失效存档备份记录并更新存档备份根目录。
-    pub async fn update_save_root_path_and_delete_savedata_records(
-        db: &DatabaseConnection,
-        path: Option<String>,
-        record_ids: &[i32],
-    ) -> Result<(), DbErr> {
-        let path = path.and_then(|path| {
-            let path = path.trim().to_string();
-            (!path.is_empty()).then_some(path)
-        });
-
-        Self::ensure_user_exists(db).await?;
-        let transaction = db.begin().await?;
-        let user = User::find_by_id(1)
-            .one(&transaction)
-            .await?
-            .ok_or(DbErr::RecordNotFound("User record not found".to_string()))?;
-        let mut active: user::ActiveModel = user.into();
-        active.save_root_path = Set(path);
-        active.update(&transaction).await?;
-        for record_id in record_ids {
-            Savedata::delete_by_id(*record_id)
-                .exec(&transaction)
-                .await?;
-        }
-        transaction.commit().await?;
-        Ok(())
-    }
-
     fn oauth_column(source: OAuthProvider) -> user::Column {
         match source {
             OAuthProvider::Bgm => user::Column::BgmAuth,

@@ -1,5 +1,5 @@
 use super::types::{
-    ACTIVE_TASK_STATUSES, GAME_INSTALL_TASK_TYPE, GameInstallResultV1, GameInstallTaskPayloadV1,
+    ACTIVE_TASK_STATUSES, GAME_INSTALL_TASK_TYPE, GameInstallResultV2, GameInstallTaskPayloadV1,
     TaskControl, TaskFailure, TaskProgressEvent,
 };
 use crate::entity::tasks;
@@ -141,12 +141,17 @@ pub(crate) async fn claim_game_import(
 pub(crate) async fn remove_task_artifacts(
     payload: &GameInstallTaskPayloadV1,
     task_id: i64,
+    installed_path: Option<&Path>,
 ) -> Result<(), TaskFailure> {
     let download_path = payload.download_path(task_id)?;
     remove_download_artifacts(&download_path).await?;
 
     let staging = payload.staging_directory(task_id)?;
     for directory in [&staging, &archive_wrapper_directory(&staging)] {
+        // 历史任务的已安装目录可能还在解压目录中，此时它已不再是可删除的缓存。
+        if installed_path.is_some_and(|path| path.starts_with(directory)) {
+            continue;
+        }
         if directory.exists() {
             tokio::fs::remove_dir_all(directory)
                 .await
@@ -180,8 +185,12 @@ pub(crate) async fn remove_download_artifacts(download_path: &Path) -> Result<()
     })
 }
 
-pub(crate) async fn cleanup_task_artifacts(payload: &GameInstallTaskPayloadV1, task_id: i64) {
-    if let Err(error) = remove_task_artifacts(payload, task_id).await {
+pub(crate) async fn cleanup_task_artifacts(
+    payload: &GameInstallTaskPayloadV1,
+    task_id: i64,
+    installed_path: &Path,
+) {
+    if let Err(error) = remove_task_artifacts(payload, task_id, Some(installed_path)).await {
         log::warn!(
             "清理安装任务文件失败 task_id={task_id} code={}: {}",
             error.code,
@@ -213,7 +222,7 @@ pub(crate) async fn update_task_progress(
 pub(crate) async fn save_game_install_result(
     db: &DatabaseConnection,
     task_id: i64,
-    result: &GameInstallResultV1,
+    result: &GameInstallResultV2,
 ) -> Result<(), TaskFailure> {
     let value = serde_json::to_value(result)
         .map_err(|error| TaskFailure::new("task_result_failed", error.to_string()))?;
@@ -233,7 +242,7 @@ pub(crate) async fn save_game_install_result(
 pub(crate) async fn complete_task_in_transaction<C>(
     db: &C,
     task: &tasks::Model,
-    result: &GameInstallResultV1,
+    result: &GameInstallResultV2,
 ) -> Result<tasks::Model, DbErr>
 where
     C: ConnectionTrait,

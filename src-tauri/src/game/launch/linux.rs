@@ -34,7 +34,7 @@ const GATE_RELEASE_BYTE: u8 = 1;
 pub(super) async fn launch_game_inner<R: Runtime>(
     app_handle: AppHandle<R>,
     db: State<'_, DatabaseConnection>,
-    game_id: u32,
+    game_id: uuid::Uuid,
     args: Option<Vec<String>>,
     time_tracking_mode: TimeTrackingMode,
 ) -> Result<LaunchResult, String> {
@@ -171,7 +171,7 @@ pub(super) async fn launch_game_inner<R: Runtime>(
 /// # Returns
 /// 子进程 PID，同时作为监控目标 `MonitorTarget::SystemdUnit` 的起点
 async fn spawn_in_scope(
-    game_id: u32,
+    game_id: uuid::Uuid,
     unit_name: &str,
     exec_path: &str,
     exec_args: &[String],
@@ -281,7 +281,7 @@ async fn read_reported_pid(mut report_parent: UnixStream) -> Result<u32, String>
 }
 
 /// 通过 D-Bus 创建 transient scope，并把游戏进程挂进去
-async fn create_scope(game_id: u32, unit_name: &str, process_id: u32) -> Result<(), String> {
+async fn create_scope(game_id: uuid::Uuid, unit_name: &str, process_id: u32) -> Result<(), String> {
     let manager = get_manager_proxy()
         .await
         .map_err(|error| format!("连接到 systemd 失败，无法启动游戏 {game_id}: {error}"))?;
@@ -363,8 +363,9 @@ async fn next_job_removed(stream: &mut JobRemovedStream) -> Option<JobRemoved> {
 #[command]
 pub async fn stop_game(
     db: State<'_, DatabaseConnection>,
-    game_id: u32,
+    game_id: crate::entity::identity::EntityId,
 ) -> Result<StopResult, String> {
+    let game_id = game_id.0;
     let game = load_game(db.inner(), game_id).await?;
 
     if game.launch_type == "steam" {

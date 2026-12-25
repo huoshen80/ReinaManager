@@ -1,6 +1,6 @@
 ## Library backups and recovery
 
-`reinacli database backup --json` creates a 7z archive of the database and custom covers and returns its path. Report it to the user. Game saves are separate. `reinacli savedata 123 --json` only lists save backup counts and records.
+`reinacli database backup --json` creates a 7z archive of the database and custom covers and returns its path. Report it to the user. Game saves are separate. `reinacli savedata $game --json` only lists save backup counts and records.
 
 1. Restore only when the user requested replacing this library with a specific file. Confirm the environment and file. A 7z backup replaces both database and custom covers. A db file replaces only the database.
 2. Check `reinacli app status --json`. Restore needs an idle headless host. A hidden GUI still counts. If authorized, close it with `reinacli app quit` and recheck status. If closed, the restore command can start the host itself. Wait for running games and installations to finish.

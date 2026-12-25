@@ -27,10 +27,10 @@ Windows 安装版与便携版的 `reinacli.exe` 位于主程序同级。可以�
 .\reinacli.exe ping
 .\reinacli.exe games list --query "游戏名" --limit 20
 .\reinacli.exe games list --json
-.\reinacli.exe games get 123
+.\reinacli.exe games get 01900000-0000-7000-8000-000000000001
 ```
 
-默认输出适合终端阅读的列表、分层详情或操作摘要。全局参数 `--json` 可放在子命令前后，输出完整 JSON 结果，适合 Agent 和脚本。游戏、分组和分类均使用查询结果中的真实 ID，不使用名称或列表序号作为 ID。游戏列表默认按 ID 升序分页，`--offset` 用于继续读取。以下示例省略路径和 Windows 的 `.exe` 后缀。
+默认输出适合终端阅读的列表、分层详情或操作摘要。全局参数 `--json` 可放在子命令前后，输出完整 JSON 结果，适合 Agent 和脚本。本地游戏、分组、分类和会话 ID 均为带连字符的 UUIDv7 字符串。示例中的 `$game`、`$otherGame`、`$group`、`$otherGroup`、`$category`、`$otherCategory`、`$session` 需换成查询返回的 ID。旧脚本需要重新查询 ID 并与主程序一起升级 CLI。游戏列表默认按秒级创建时间升序分页，缺失时间排在最后，同秒按 UUID 排序。兼容参数 `--sort id` 也按添加时间排序，`--offset` 用于继续读取。以下示例省略路径和 Windows 的 `.exe` 后缀。
 
 游戏列表默认每页 20 条，分页时 `--limit` 最多为 100。使用 `games list --all` 或 `games list --limit 0` 输出全部匹配游戏，可与 `--query`、`--json` 组合；全部输出时不能指定非零 offset，`--all` 不与显式分页参数混用。
 
@@ -44,8 +44,8 @@ Windows 安装版与便携版的 `reinacli.exe` 位于主程序同级。可以�
 
 ```text
 reinacli games list --status playing --status played --tag "剧情" --tag "悬疑"
-reinacli games list --collection 9 --sort manual
-reinacli games list --group 8 --type local --sort lastplayed --order desc
+reinacli games list --collection $category --sort manual
+reinacli games list --group $group --type local --sort lastplayed --order desc
 reinacli games list --nsfw false --all --json
 ```
 
@@ -60,7 +60,7 @@ reinacli search "CLANNAD" --source vndb --limit 5
 reinacli search "CLANNAD" --json
 reinacli search --source vndb --id v4 --json
 reinacli metadata get --source vndb --id v4 --json > draft.json
-reinacli games update 123 --file draft.json
+reinacli games update $game --file draft.json
 reinacli search "CLANNAD" --sources bgm,vndb --spoiler-level 0 --json
 reinacli metadata get --source dlsite --id RJ123456 --language ja-JP
 reinacli metadata get --pick bgm:13 --pick vndb:v4 --json > details.json
@@ -102,16 +102,16 @@ CLI 不自动追查关联。详情只返回 Mixed 已启用的关联来源，未
 ## 运行游戏和备份游戏库
 
 ```text
-reinacli games launch 123
+reinacli games launch $game
 reinacli games running --json
-reinacli games stop 123
+reinacli games stop $game
 reinacli database backup --json
 reinacli database restore "D:\Backups\reina.7z" --confirm
 ```
 
 启动使用库内配置，默认按活跃时间计时，指定 `--elapsed` 则按启动至退出的时间结算。运行列表只包含本实例监控的游戏，返回本地 ID、开始时间戳、累计活跃秒数和计时模式。停止会终止游戏进程，未保存进度可能丢失。会话结算后才从列表移除。纯后台运行时不会执行前端的游戏退出存档自动备份。
 
-手动备份返回数据库与自定义封面的 7z 包路径，不包含游戏存档。还原前退出 GUI，确保没有运行中的游戏和安装任务。还原必须显式传入 `--confirm`，保护备份失败时中止。7z 替换数据库和自定义封面，db 仅替换数据库。成功后后台退出，下次命令重新唤醒。
+手动备份返回数据库与自定义封面的 7z 包路径，不包含游戏存档。还原前退出 GUI，确保没有运行中的游戏和安装任务。还原必须显式传入 `--confirm`，保护备份失败时中止。7z 替换数据库和自定义封面，db 仅替换数据库。成功后后台退出，下次命令重新唤醒。导入的安装任务不会自动继续，历史存档需配套的备份目录。
 
 若返回 `manual_recovery_required`，自动回滚未完成。后台保留恢复提示，仅接受 `app status` 和 `app quit`。先记录旧数据库、旧自定义封面和保护备份的位置，再用 `app quit` 退出并手动恢复。提示只保留到退出为止。恢复完成前不要启动主程序、重新导入或执行会唤醒后台的命令。
 
@@ -132,7 +132,7 @@ reinacli database restore "D:\Backups\reina.7z" --confirm
 ```text
 reinacli games create --file game.json
 reinacli games import --file games.json
-reinacli games delete 123 456
+reinacli games delete $game $otherGame
 ```
 
 新增文件为游戏对象，批量新增文件为对象数组。最小自定义游戏可写为 `{"custom_data":{"name":"游戏名"}}`，默认新增为想玩。`sources` 和 `upsert_sources` 的每条记录都必须提供非空 `external_id`，不支持仅解除 ID 绑定。使用 `remove_sources` 移除整个来源。来源数据必须为对象或空值，共享展示字段检查类型，私有字段继续保留。`delete` 删除库内记录、关联资料和封面，不删除游戏安装目录。
@@ -151,7 +151,7 @@ reinacli games delete 123 456
 ```
 
 ```text
-reinacli games update 123 --file changes.json
+reinacli games update $game --file changes.json
 ```
 
 `custom_data` 按字段更新，未提供的字段保留。将其中某个字段设为 `null` 会移除该字段的自定义覆盖。数组字段按整组替换。未知字段和空修改会被拒绝，其他允许字段见 `reinacli guide games`。写入成功后，主程序通知界面刷新相关缓存。
@@ -165,21 +165,21 @@ reinacli games update 123 --file changes.json
 ```text
 reinacli collections list
 reinacli collections create "我的收藏"
-reinacli collections list --parent-id 8
-reinacli collections list --parent-id 8 --sort game_count --order desc
-reinacli collections create "待玩" --parent-id 8
-reinacli collections rename 9 "近期想玩"
-reinacli collections games 9
-reinacli collections add 9 123 456
-reinacli collections remove 9 123
-reinacli collections get 9
-reinacli collections update 9 --file collection.json
-reinacli collections move 9 --parent-id 12
-reinacli collections set-games 9 123 456
-reinacli collections reorder 9 456 123
-reinacli games collections 123
-reinacli games set-collections 123 9 10
-reinacli collections delete 9
+reinacli collections list --parent-id $group
+reinacli collections list --parent-id $group --sort game_count --order desc
+reinacli collections create "待玩" --parent-id $group
+reinacli collections rename $category "近期想玩"
+reinacli collections games $category
+reinacli collections add $category $game $otherGame
+reinacli collections remove $category $game
+reinacli collections get $category
+reinacli collections update $category --file collection.json
+reinacli collections move $category --parent-id $otherGroup
+reinacli collections set-games $category $game $otherGame
+reinacli collections reorder $category $otherGame $game
+reinacli games collections $game
+reinacli games set-collections $game $category $otherCategory
+reinacli collections delete $category
 ```
 
 `remove` 只移除分类成员，不删除游戏。分类列表不包含前端派生的开发商分类。`collections delete` 会级联删除下属分类和成员关联，游戏记录继续保留。
@@ -194,12 +194,12 @@ reinacli collections delete 9
 
 ```text
 reinacli stats summary
-reinacli stats game 123
-reinacli stats sessions 123 --limit 20 --offset 0
+reinacli stats game $game
+reinacli stats sessions $game --limit 20 --offset 0
 reinacli stats recent
-reinacli stats distribution --start-date 2026-01-01 --end-date 2026-01-31 --game-id 123
-reinacli stats add-session 123 --start-time 1735732800 --duration 42
-reinacli stats delete-session 456
+reinacli stats distribution --start-date 2026-01-01 --end-date 2026-01-31 --game-id $game
+reinacli stats add-session $game --start-time 1735732800 --duration 42
+reinacli stats delete-session $session
 ```
 
 时长用分钟，开始时间用 Unix 秒。最近会话和单游戏会话支持分页。分布按会话开始时的本地小时和星期汇总，星期从周日开始，包含起止两日。可重复传入 `--game-id`，省略时统计全库。删除需要会话 ID，补录和删除会在事务中更新统计。
@@ -211,7 +211,7 @@ reinacli games bindings vndb
 reinacli scan "D:\Games" --max-depth 3
 reinacli scan . --scan-mode first_level_directory --scan-executables
 reinacli steam --exclude-existing
-reinacli savedata 123
+reinacli savedata $game
 ```
 
 来源绑定返回本地游戏 ID 与来源作品 ID。目录扫描默认按可执行文件发现未入库游戏，相对路径按终端的当前目录解析。Steam 扫描可排除已入库游戏。存档命令只列出备份记录和数量。扫描不会自动导入或启动游戏。

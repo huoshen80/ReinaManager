@@ -1,5 +1,6 @@
 use crate::database::service;
 use std::collections::HashSet;
+use uuid::Uuid;
 
 use crate::database::dto::FullGameData;
 use crate::database::preferences::DisplaySettings;
@@ -13,7 +14,7 @@ use serde::Serialize;
 #[derive(Default)]
 pub(crate) enum GameSort {
     #[default]
-    Id,
+    AddedAt,
     Manual,
     By(SortOption),
 }
@@ -22,8 +23,8 @@ pub(crate) enum GameSort {
 pub(crate) struct GameFilters {
     pub statuses: Vec<i32>,
     pub tags: Vec<String>,
-    pub collection_id: Option<i32>,
-    pub group_id: Option<i32>,
+    pub collection_id: Option<Uuid>,
+    pub group_id: Option<Uuid>,
     pub game_type: Option<GameType>,
     pub sort: GameSort,
     pub order: Option<SortOrder>,
@@ -32,7 +33,7 @@ pub(crate) struct GameFilters {
 
 #[derive(Serialize)]
 pub(crate) struct GameSummary {
-    pub id: i32,
+    pub id: Uuid,
     pub name: Option<String>,
     pub clear: Option<i32>,
 }
@@ -105,7 +106,7 @@ pub(crate) async fn list_games(
     let order = options.order.unwrap_or(SortOrder::Asc);
     let sort_option = match options.sort {
         GameSort::By(sort) => sort,
-        GameSort::Id | GameSort::Manual => SortOption::Addtime,
+        GameSort::AddedAt | GameSort::Manual => SortOption::Addtime,
     };
     if matches!(options.sort, GameSort::Manual) && options.collection_id.is_none() {
         return Err("手动排序需要指定 collection 分类".into());

@@ -5,7 +5,7 @@ use super::{
     },
     types::{
         GAME_INSTALL_TASK_TYPE, GameInstallCompletedEvent, GameInstallFailedEvent,
-        GameInstallMetadataRequestedEvent, GameInstallResultV1, GameInstallTaskPayloadV1,
+        GameInstallMetadataRequestedEvent, GameInstallResultV2, GameInstallTaskPayloadV1,
         TaskControl, TaskFailure,
     },
 };
@@ -33,7 +33,7 @@ pub(crate) async fn prepare_game_import(
     db: &DatabaseConnection,
     task: &tasks::Model,
     request: &InstallRequest,
-    mut result: GameInstallResultV1,
+    mut result: GameInstallResultV2,
     control: &watch::Receiver<TaskControl>,
 ) -> Result<(), TaskFailure> {
     check_task_control(control)?;
@@ -64,7 +64,7 @@ pub(crate) async fn prepare_game_import(
     .map_err(|message| TaskFailure::new("scan_failed", message))?;
     let executable = (candidates.len() == 1).then(|| candidates[0].as_str());
     result =
-        GameInstallResultV1::partial(&install_path, result.configured_install_path, executable);
+        GameInstallResultV2::partial(&install_path, result.configured_install_path, executable);
     save_game_install_result(db, task.id, &result).await?;
 
     check_task_control(control)?;
@@ -128,7 +128,7 @@ pub(crate) async fn import_installed_game(
         Some("bytes"),
     );
 
-    let _cover_guard = crate::backup::common::acquire_database_backup_operation_lock().await;
+    // command 已持有数据库备份锁，重复获取会让安装停在导入阶段。
     let cover_root = reina_path::get_base_data_dir()
         .map_err(|e| TaskFailure::new("game_import_failed", e))?
         .join("covers");
@@ -202,7 +202,7 @@ pub(crate) async fn import_installed_game(
         .cleaned();
         previous_covers = crate::game::cover::assets::game_asset_paths_at(
             &transaction,
-            source.game_id as u32,
+            source.game_id.0,
             &cover_root,
             Some("cloud"),
         )
@@ -210,7 +210,7 @@ pub(crate) async fn import_installed_game(
         .map_err(|e| TaskFailure::new("game_import_failed", e))?;
         let game = GamesRepository::update_aggregate(
             &transaction,
-            source.game_id,
+            source.game_id.0,
             updates,
             now,
             &display_settings,
@@ -236,8 +236,8 @@ pub(crate) async fn import_installed_game(
         (game.id, true, None)
     };
 
-    let completed_result = GameInstallResultV1 {
-        version: 1,
+    let completed_result = GameInstallResultV2 {
+        version: 2,
         game_id: Some(game_id),
         install_path: partial.install_path.clone(),
         configured_install_path: Some(configured_install_path),
@@ -253,14 +253,8 @@ pub(crate) async fn import_installed_game(
         .await
         .map_err(|error| TaskFailure::new("game_import_failed", error.to_string()))?;
 
-    crate::game::cover::assets::clean_replaced_files_at(
-        db,
-        game_id as u32,
-        previous_covers,
-        &cover_root,
-    )
-    .await;
-    drop(_cover_guard);
+    crate::game::cover::assets::clean_replaced_files_at(db, game_id, previous_covers, &cover_root)
+        .await;
     let _ = app.emit(
         "game-install-completed",
         GameInstallCompletedEvent {
@@ -299,7 +293,7 @@ pub(crate) fn parse_game_install_payload(
     }
 }
 
-fn validated_configured_install_path(result: &GameInstallResultV1) -> (String, bool) {
+fn validated_configured_install_path(result: &GameInstallResultV2) -> (String, bool) {
     let actual_path = PathBuf::from(&result.install_path);
     let Some(configured_path) = result.configured_install_path.as_deref() else {
         return (result.install_path.clone(), false);
@@ -343,13 +337,13 @@ fn same_install_path(left: &Path, right: &Path) -> bool {
 
 pub(crate) fn parse_game_install_result(
     task: &tasks::Model,
-) -> Result<Option<GameInstallResultV1>, TaskFailure> {
+) -> Result<Option<GameInstallResultV2>, TaskFailure> {
     let Some(value) = task.result_json.clone() else {
         return Ok(None);
     };
-    let result: GameInstallResultV1 = serde_json::from_value(value)
+    let result: GameInstallResultV2 = serde_json::from_value(value)
         .map_err(|error| TaskFailure::new("invalid_task_result", error.to_string()))?;
-    if result.version != 1 {
+    if result.version != 2 {
         return Err(TaskFailure::new(
             "unsupported_result_version",
             format!("不支持的游戏安装结果版本: {}", result.version),
@@ -360,7 +354,7 @@ pub(crate) fn parse_game_install_result(
 
 pub(crate) fn resolve_installed_executable_name(
     install_path: &Path,
-    result: &GameInstallResultV1,
+    result: &GameInstallResultV2,
 ) -> Result<Option<String>, TaskFailure> {
     let Some(executable) = result.executable.as_deref() else {
         return Ok(None);
@@ -427,13 +421,13 @@ pub(crate) fn emit_game_install_failed(
 
 #[cfg(test)]
 mod tests {
-    use super::{GameInstallResultV1, resolve_installed_executable_name};
+    use super::{GameInstallResultV2, resolve_installed_executable_name};
     use std::path::Path;
 
     #[test]
     fn rejects_nested_executable_path() {
-        let result = GameInstallResultV1 {
-            version: 1,
+        let result = GameInstallResultV2 {
+            version: 2,
             game_id: None,
             install_path: "C:\\Games\\Reina".to_string(),
             configured_install_path: None,

@@ -137,7 +137,7 @@ async fn filters_combine_before_pagination_and_preserve_source_custom_semantics(
     )
     .await
     .unwrap();
-    db.execute_unprepared(&format!("UPDATE games SET clear = NULL WHERE id = {}; UPDATE games SET clear = 3 WHERE id = {}; UPDATE games SET clear = 2 WHERE id = {}", first.id, second.id, third.id)).await.unwrap();
+    db.execute_unprepared(&format!("UPDATE games SET clear = NULL WHERE id = '{}'; UPDATE games SET clear = 3 WHERE id = '{}'; UPDATE games SET clear = 2 WHERE id = '{}'", first.id, second.id, third.id)).await.unwrap();
     let filtered = list_games(
         &db,
         None,
@@ -191,6 +191,66 @@ async fn filters_combine_before_pagination_and_preserve_source_custom_semantics(
 }
 
 #[tokio::test]
+async fn migrated_library_reads_collections_sessions_and_appends_in_order() {
+    use migration::{Migrator, MigratorTrait};
+    let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
+    Migrator::up(&db, Some(23)).await.unwrap();
+    db.execute_unprepared("
+        INSERT INTO games(id,id_type,created_at) VALUES(51,'custom',10),(8,'custom',20);
+        INSERT INTO collections(id,name,parent_id) VALUES(1,'收藏',NULL),(3,'收藏夹',1);
+        INSERT INTO game_collection_link(game_id,collection_id,sort_order) VALUES(51,3,0),(8,3,1);
+        INSERT INTO game_sessions(game_id,start_time,end_time,duration,date) VALUES(51,100,160,1,'1970-01-01');
+        INSERT INTO game_statistics(game_id,total_time,session_count,last_played) VALUES(51,1,1,160);
+        INSERT INTO savedata(game_id,file,backup_time,file_size) VALUES(51,'savedata_51_1.7z',180,50);
+    ").await.unwrap();
+    Migrator::up(&db, None).await.unwrap();
+    let groups = service::get_root_collection_data(&db, None, None)
+        .await
+        .unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].game_count, 2);
+    let categories = service::get_category_data(&db, groups[0].id, None, None)
+        .await
+        .unwrap();
+    assert_eq!(categories[0].name, "收藏夹");
+    let members = service::get_collection_game_data(&db, categories[0].id)
+        .await
+        .unwrap();
+    let sessions = service::get_game_sessions_data(&db, members[0], 5, 0)
+        .await
+        .unwrap();
+    assert_eq!(sessions[0].duration, 1);
+    assert_eq!(
+        service::get_all_game_last_played_data(&db).await.unwrap()[0]
+            .game_id
+            .0,
+        members[0]
+    );
+    assert!(
+        !migration::SchemaManager::new(&db)
+            .has_table("savedata")
+            .await
+            .unwrap()
+    );
+    let added = service::insert_games_data(
+        &db,
+        vec![
+            insert_data("custom", None, vec![]),
+            insert_data("custom", None, vec![]),
+        ],
+    )
+    .await
+    .unwrap();
+    let library = list_games(&db, None, 0, 0, GameFilters::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        library.items.iter().map(|g| g.id).collect::<Vec<_>>(),
+        [members[0], members[1], added.ids[0], added.ids[1]]
+    );
+}
+
+#[tokio::test]
 async fn collection_scopes_and_manual_sort_do_not_change_members() {
     let db = setup_database().await;
     let first = GamesRepository::insert(&db, insert_data("custom", None, vec![]))
@@ -202,19 +262,35 @@ async fn collection_scopes_and_manual_sort_do_not_change_members() {
     let third = GamesRepository::insert(&db, insert_data("custom", None, vec![]))
         .await
         .unwrap();
-    db.execute_unprepared(&format!(r#"
-        CREATE TABLE collections (id INTEGER PRIMARY KEY, name TEXT NOT NULL, parent_id INTEGER, sort_order INTEGER NOT NULL, icon TEXT, created_at INTEGER, updated_at INTEGER);
-        CREATE TABLE game_collection_link (id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL, collection_id INTEGER NOT NULL, sort_order INTEGER NOT NULL, created_at INTEGER);
-        INSERT INTO collections VALUES (1,'group',NULL,0,NULL,NULL,NULL),(2,'category',1,0,NULL,NULL,NULL),(3,'other',1,1,NULL,NULL,NULL);
-        INSERT INTO game_collection_link VALUES (1,{},2,10,NULL),(2,{},2,0,NULL),(3,{},3,0,NULL);
-    "#, first.id, second.id, third.id)).await.unwrap();
+    let group_id = service::create_collection_data(&db, "group".into(), None, 0, None)
+        .await
+        .unwrap()
+        .id
+        .0;
+    let category_id =
+        service::create_collection_data(&db, "category".into(), Some(group_id), 0, None)
+            .await
+            .unwrap()
+            .id
+            .0;
+    let other = service::create_collection_data(&db, "other".into(), Some(group_id), 1, None)
+        .await
+        .unwrap()
+        .id
+        .0;
+    service::update_category_games_data(&db, vec![second.id, first.id], category_id)
+        .await
+        .unwrap();
+    service::add_collection_game_data(&db, vec![third.id], vec![other])
+        .await
+        .unwrap();
     let category = list_games(
         &db,
         None,
         0,
         0,
         GameFilters {
-            collection_id: Some(2),
+            collection_id: Some(category_id),
             sort: GameSort::Manual,
             ..Default::default()
         },
@@ -230,27 +306,24 @@ async fn collection_scopes_and_manual_sort_do_not_change_members() {
         0,
         0,
         GameFilters {
-            group_id: Some(1),
+            group_id: Some(group_id),
             ..Default::default()
         },
     )
     .await
     .unwrap();
     assert_eq!(group.total, 3);
-    db.execute_unprepared(&format!(
-        "INSERT INTO game_collection_link VALUES (4,{},3,1,NULL)",
-        first.id
-    ))
-    .await
-    .unwrap();
+    service::add_collection_game_data(&db, vec![first.id], vec![other])
+        .await
+        .unwrap();
     assert_eq!(
-        CollectionsRepository::count_games_in_group(&db, 1)
+        CollectionsRepository::count_games_in_group(&db, group_id)
             .await
             .unwrap(),
         3
     );
     assert_eq!(
-        CollectionsRepository::group_game_ids(&db, 1)
+        CollectionsRepository::group_game_ids(&db, group_id)
             .await
             .unwrap()
             .len(),
@@ -258,22 +331,24 @@ async fn collection_scopes_and_manual_sort_do_not_change_members() {
     );
     for options in [
         GameFilters {
-            collection_id: Some(1),
+            collection_id: Some(group_id),
             ..Default::default()
         },
         GameFilters {
-            group_id: Some(2),
+            group_id: Some(category_id),
             ..Default::default()
         },
         GameFilters {
-            collection_id: Some(99),
+            collection_id: Some(Uuid::now_v7()),
             ..Default::default()
         },
     ] {
         assert!(list_games(&db, None, 20, 0, options).await.is_err());
     }
     assert_eq!(
-        service::get_collection_game_data(&db, 2).await.unwrap(),
+        service::get_collection_game_data(&db, category_id)
+            .await
+            .unwrap(),
         vec![second.id, first.id]
     );
 }

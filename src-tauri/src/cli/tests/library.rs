@@ -6,8 +6,9 @@ use crate::database::repository::games_repository::{
 };
 use crate::entity::custom_data::CustomData;
 use reinacli::Request;
-use sea_orm::{ConnectionTrait, DatabaseConnection};
+use sea_orm::ConnectionTrait;
 use serde_json::json;
+use uuid::Uuid;
 
 #[tokio::test]
 async fn profile_patch_preserves_unprovided_personal_fields_and_sources() {
@@ -222,7 +223,7 @@ async fn catalog_search_is_unicode_aware_stable_and_excludes_private_details() {
     )
     .await
     .unwrap();
-    assert_eq!(next["items"][0]["id"], second.id);
+    assert_eq!(next["items"][0]["id"], json!(second.id));
     assert!(next["next_offset"].is_null());
     let aliases = execute(
         &db,
@@ -249,7 +250,7 @@ async fn catalog_search_is_unicode_aware_stable_and_excludes_private_details() {
     .await
     .unwrap();
     assert_eq!(all["items"].as_array().unwrap().len(), 2);
-    assert_eq!(all["items"][1]["id"], second.id);
+    assert_eq!(all["items"][1]["id"], json!(second.id));
     assert!(all["next_offset"].is_null());
     assert!(
         execute(
@@ -266,29 +267,9 @@ async fn catalog_search_is_unicode_aware_stable_and_excludes_private_details() {
     );
 }
 
-async fn collection_fixture(db: &DatabaseConnection) {
-    db.execute_unprepared(
-        r#"
-        CREATE TABLE collections (
-            id INTEGER PRIMARY KEY, name TEXT NOT NULL,
-            parent_id INTEGER REFERENCES collections(id), sort_order INTEGER NOT NULL DEFAULT 0,
-            icon TEXT, created_at INTEGER, updated_at INTEGER
-        );
-        CREATE TABLE game_collection_link (
-            id INTEGER PRIMARY KEY, game_id INTEGER NOT NULL REFERENCES games(id),
-            collection_id INTEGER NOT NULL REFERENCES collections(id), sort_order INTEGER NOT NULL,
-            created_at INTEGER, UNIQUE(game_id, collection_id)
-        );
-    "#,
-    )
-    .await
-    .unwrap();
-}
-
 #[tokio::test]
 async fn collection_operations_validate_groups_and_preserve_other_memberships() {
     let db = setup_database().await;
-    collection_fixture(&db).await;
     let game = GamesRepository::insert(&db, insert_data("custom", None, vec![]))
         .await
         .unwrap();
@@ -301,7 +282,7 @@ async fn collection_operations_validate_groups_and_preserve_other_memberships() 
     )
     .await
     .unwrap();
-    let group_id = group["id"].as_i64().unwrap() as i32;
+    let group_id = group["id"].as_str().unwrap().parse::<Uuid>().unwrap();
     assert_eq!(group["name"], "分组");
     let mut categories = Vec::new();
     for name in ["分类一", "分类二"] {
@@ -314,7 +295,7 @@ async fn collection_operations_validate_groups_and_preserve_other_memberships() 
         )
         .await
         .unwrap();
-        categories.push(category["id"].as_i64().unwrap() as i32);
+        categories.push(category["id"].as_str().unwrap().parse::<Uuid>().unwrap());
     }
     assert!(
         execute(
@@ -343,7 +324,7 @@ async fn collection_operations_validate_groups_and_preserve_other_memberships() 
             &db,
             Request::CollectionAdd {
                 id: categories[0],
-                game_ids: vec![game.id, 999]
+                game_ids: vec![game.id, Uuid::now_v7()]
             }
         )
         .await
@@ -410,13 +391,17 @@ async fn collection_operations_validate_groups_and_preserve_other_memberships() 
 async fn session_mutations_update_summary_without_expanding_empty_gui_scope() {
     let db = crate::database::repository::game_stats_repository::tests::test_database().await;
     let add = Request::StatsAddSession {
-        game_id: 1,
+        game_id: crate::database::repository::game_stats_repository::tests::id(1),
         start_time: 1_735_732_800,
         duration: 42,
     };
     assert_eq!(add.change(), Some(reinacli::Change::Statistics));
     let added = execute(&db, add).await.unwrap();
-    let session_id = added["session_id"].as_i64().unwrap() as i32;
+    let session_id = added["session_id"]
+        .as_str()
+        .unwrap()
+        .parse::<Uuid>()
+        .unwrap();
     assert_eq!(
         execute(&db, Request::StatsSummary).await.unwrap()["total_playtime"],
         42
@@ -430,7 +415,7 @@ async fn session_mutations_update_summary_without_expanding_empty_gui_scope() {
     )
     .await
     .unwrap();
-    assert_eq!(recent[0]["session_id"], session_id);
+    assert_eq!(recent[0]["session_id"], json!(session_id));
     assert!(
         crate::database::service::get_recent_sessions_for_all_data(&db, Some(vec![]), 1, 0)
             .await
@@ -458,7 +443,10 @@ async fn session_mutations_update_summary_without_expanding_empty_gui_scope() {
     );
     let delete = Request::StatsDeleteSession { session_id };
     assert_eq!(delete.change(), Some(reinacli::Change::Statistics));
-    assert_eq!(execute(&db, delete).await.unwrap()["game_id"], 1);
+    assert_eq!(
+        execute(&db, delete).await.unwrap()["game_id"],
+        json!(crate::database::repository::game_stats_repository::tests::id(1))
+    );
     assert_eq!(
         execute(&db, Request::StatsSummary).await.unwrap()["total_playtime"],
         0

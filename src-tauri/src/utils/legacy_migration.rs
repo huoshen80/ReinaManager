@@ -1,13 +1,14 @@
+use crate::backup::savedata;
+use crate::database::repository::settings_repository::DbSettingsExt;
 use crate::game::cover::assets::asset_path;
 use crate::game::cover::custom::{custom_cover_extension, save_custom_cover};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use std::fs;
 use std::path::Path;
-use std::time::SystemTime;
 
 use reina_path::{get_base_data_dir, get_base_data_dir_for_mode};
 
-use crate::utils::fs::move_file;
+use crate::utils::fs::files_equal;
 
 #[derive(Debug, Default)]
 pub struct StartupMigrationResult {
@@ -23,12 +24,16 @@ pub struct StartupMigrationResult {
 pub async fn run_startup_migrations(
     db: &DatabaseConnection,
 ) -> Result<StartupMigrationResult, String> {
+    // 只有本机启动可接管旧存档，失败仅写日志，不影响独立的封面迁移。
+    if let Err(error) = m20261201_000003_migrate_savedata(db).await {
+        log::warn!("旧存档迁移未完成: {error}");
+    }
     let legacy_covers = get_base_data_dir_for_mode(true)?.join("covers");
     let current_covers = get_base_data_dir()?.join("covers");
-    run_startup_migrations_at(db, &legacy_covers, &current_covers).await
+    migrate_covers_at(db, &legacy_covers, &current_covers).await
 }
 
-pub(crate) async fn run_startup_migrations_at(
+pub(crate) async fn migrate_covers_at(
     db: &DatabaseConnection,
     legacy_covers: &Path,
     current_covers: &Path,
@@ -119,7 +124,8 @@ fn merge_covers_dir(
         let from_path = entry.path();
         let to_path = to_dir.join(entry.file_name());
 
-        if from_path.is_dir() {
+        let file_type = entry.file_type().map_err(|e| e.to_string())?;
+        if file_type.is_dir() {
             fs::create_dir_all(&to_path)
                 .map_err(|e| format!("创建目标目录失败 {}: {}", to_path.display(), e))?;
             merge_covers_dir(&from_path, &to_path, result)?;
@@ -127,46 +133,42 @@ fn merge_covers_dir(
             continue;
         }
 
-        if !from_path.is_file() {
+        if !file_type.is_file() {
             continue;
         }
 
-        if !to_path.exists() {
-            move_file(&from_path, &to_path)?;
-            result.migrated_files += 1;
-            continue;
+        // 旧目录与现目录可能属于不同备份，时间戳不能证明归属。
+        let duplicate = to_path.try_exists().map_err(|e| e.to_string())?;
+        if !duplicate {
+            let mut source = fs::File::open(&from_path).map_err(|e| e.to_string())?;
+            let mut target = fs::File::create_new(&to_path).map_err(|e| e.to_string())?;
+            if let Err(error) =
+                std::io::copy(&mut source, &mut target).and_then(|_| target.sync_all())
+            {
+                drop(target);
+                let _ = fs::remove_file(&to_path);
+                return Err(format!("复制旧封面失败: {error}"));
+            }
         }
-
-        if !to_path.is_file() {
+        if !fs::symlink_metadata(&to_path)
+            .map_err(|e| e.to_string())?
+            .is_file()
+            || !files_equal(&from_path, &to_path).map_err(|e| e.to_string())?
+        {
             return Err(format!(
-                "目标 covers 路径已存在且不是文件: {}",
+                "新旧封面冲突，保留双方文件: {} / {}",
+                from_path.display(),
                 to_path.display()
             ));
         }
-
-        let from_modified = file_modified_time(&from_path)?;
-        let to_modified = file_modified_time(&to_path)?;
-
-        if from_modified > to_modified {
-            fs::remove_file(&to_path)
-                .map_err(|e| format!("删除旧目标文件失败 {}: {}", to_path.display(), e))?;
-            move_file(&from_path, &to_path)?;
-            result.migrated_files += 1;
-            result.replaced_files += 1;
-        } else {
-            fs::remove_file(&from_path)
-                .map_err(|e| format!("删除 legacy 重复文件失败 {}: {}", from_path.display(), e))?;
+        fs::remove_file(&from_path).map_err(|e| format!("清理已校验的旧封面失败: {e}"))?;
+        if duplicate {
             result.removed_legacy_files += 1;
+        } else {
+            result.migrated_files += 1;
         }
     }
-
     Ok(())
-}
-
-fn file_modified_time(path: &Path) -> Result<SystemTime, String> {
-    fs::metadata(path)
-        .and_then(|metadata| metadata.modified())
-        .map_err(|e| format!("读取文件修改时间失败 {}: {}", path.display(), e))
 }
 
 fn remove_dir_if_empty(path: &Path) -> Result<(), String> {
@@ -292,9 +294,9 @@ async fn migrate_cover_file(
                 }
                 Err(e) => return Err(format!("检查封面失败 {}: {e}", target.display())),
             }
-        } else {
-            log::info!("清理无关联的旧自定义封面: {}", path.display());
         }
+        // 即使已更换封面，旧库回退仍可能需要原图。
+        return Ok(());
     } else if !file_name.starts_with(&format!("cloud_cover_{id}.")) {
         return Ok(());
     }
@@ -305,6 +307,80 @@ async fn migrate_cover_file(
         Err(e) => log::warn!("封面已处理，清理旧文件失败 {}: {e}", path.display()),
     }
     Ok(())
+}
+
+pub(crate) async fn m20261201_000003_migrate_savedata(
+    db: &DatabaseConnection,
+) -> Result<(), String> {
+    let path = migration::savedata_migration_path(db)
+        .await
+        .map_err(|e| e.to_string())?;
+    let metadata = match fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    savedata::reject_path_redirector(&metadata, &path)?;
+    if !metadata.is_file() {
+        return Err("存档迁移清单不是普通文件".into());
+    }
+    let plan: migration::SavedataMigration =
+        serde_json::from_slice(&fs::read(&path).map_err(|e| e.to_string())?)
+            .map_err(|e| format!("读取存档迁移清单失败: {e}"))?;
+    let settings = db.get_settings().await?;
+    // 清单可能来自回滚的事务或换库前的游戏库，不能依靠旧整数 ID 操作当前目录。
+    let games = db
+        .query_all_raw(Statement::from_string(
+            DbBackend::Sqlite,
+            "SELECT id FROM games",
+        ))
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|r| r.try_get::<String>("", "id"))
+        .collect::<Result<std::collections::HashSet<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    if plan.save_root_path != settings.save_root_path
+        || !plan.files.iter().any(|f| games.contains(&f.game_id))
+    {
+        log::warn!("旧存档迁移清单与当前库或备份目录不符，未操作存档");
+        return fs::remove_file(path).map_err(|e| e.to_string());
+    }
+    let root =
+        savedata::maintenance::resolve_configured_backup_root(settings.save_root_path_value())?;
+    tokio::task::spawn_blocking(move || {
+        let count = plan.files.len();
+        let mut migrated = 0;
+        for item in plan.files {
+            let Ok(game_id) = crate::entity::identity::parse(&item.game_id) else {
+                log::warn!("旧存档的游戏标识无效，跳过 game_{}", item.old_id);
+                continue;
+            };
+            if !games.contains(&item.game_id) {
+                log::warn!("旧存档对应的游戏已不存在，跳过 game_{}", item.old_id);
+                continue;
+            }
+            match savedata::migrate_legacy_archive(
+                &root,
+                game_id,
+                item.old_id,
+                &item.file,
+                item.size,
+            ) {
+                Ok(()) => migrated += 1,
+                Err(e) => log::warn!(
+                    "旧存档未迁移 game_{}/{} -> {game_id}: {e}",
+                    item.old_id,
+                    item.file
+                ),
+            }
+        }
+        log::info!("旧存档迁移结束 已迁移={migrated} 总数={count}");
+        // 清单只用于中断恢复，完整遍历后不再重试单个失败文件。
+        fs::remove_file(&path).map_err(|e| format!("清理存档迁移清单失败 {}: {e}", path.display()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -339,31 +415,31 @@ mod tests {
         let valid = root.join("game_2/cover_2_png_123");
         fs::write(&broken, b"invalid image").unwrap();
         fs::write(&valid, png()).unwrap();
-        let result = run_startup_migrations_at(&db, &root, &root).await.unwrap();
+        let result = migrate_covers_at(&db, &root, &root).await.unwrap();
         assert_eq!(result.failed_files, 1);
         assert_eq!(result.scan_failures, 0);
         assert_eq!(result.migrated_files, 1);
         assert!(broken.exists());
-        assert!(!valid.exists());
+        assert!(valid.is_file());
         assert_eq!(
             fs::read(asset_path(&root, "custom", &second_id, "png").unwrap()).unwrap(),
             png()
         );
         fs::write(&broken, png()).unwrap();
         assert_eq!(
-            run_startup_migrations_at(&db, &root, &root)
+            migrate_covers_at(&db, &root, &root)
                 .await
                 .unwrap()
                 .failed_files,
             0
         );
-        assert!(!broken.exists());
+        assert!(broken.is_file());
         fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(windows)]
     #[tokio::test]
-    async fn old_file_deletion_failure_does_not_report_unavailable_cover() {
+    async fn locked_original_is_retained_after_repeated_startups() {
         use std::os::windows::fs::OpenOptionsExt;
         let db = legacy_database().await;
         let root = temporary_root();
@@ -376,15 +452,15 @@ mod tests {
             .share_mode(1)
             .open(&old)
             .unwrap();
-        let result = run_startup_migrations_at(&db, &root, &root).await.unwrap();
+        let result = migrate_covers_at(&db, &root, &root).await.unwrap();
         assert_eq!(result.failed_files, 0);
         assert_eq!(result.scan_failures, 0);
         assert_eq!(result.migrated_files, 1);
         assert!(old.exists());
         assert!(custom_path(&db, &root).await.exists());
         drop(guard);
-        run_startup_migrations_at(&db, &root, &root).await.unwrap();
-        assert!(!old.exists());
+        migrate_covers_at(&db, &root, &root).await.unwrap();
+        assert!(old.is_file());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -406,7 +482,7 @@ mod tests {
         let compressed_target = original_target.with_extension("webp");
         db.execute_unprepared("CREATE TRIGGER reject_format BEFORE UPDATE ON cover_assets BEGIN SELECT RAISE(ABORT, 'test failure'); END").await.unwrap();
         assert_eq!(
-            run_startup_migrations_at(&db, &root, &root)
+            migrate_covers_at(&db, &root, &root)
                 .await
                 .unwrap()
                 .failed_files,
@@ -422,11 +498,11 @@ mod tests {
         db.execute_unprepared("DROP TRIGGER reject_format")
             .await
             .unwrap();
-        run_startup_migrations_at(&db, &root, &root).await.unwrap();
+        migrate_covers_at(&db, &root, &root).await.unwrap();
         assert_eq!(custom_path(&db, &root).await, compressed_target);
         assert_eq!(fs::read(&compressed_target).unwrap(), compressed);
-        assert!(!old.exists());
-        run_startup_migrations_at(&db, &root, &root).await.unwrap();
+        assert!(old.is_file());
+        migrate_covers_at(&db, &root, &root).await.unwrap();
         assert_eq!(fs::read(compressed_target).unwrap(), compressed);
         fs::remove_dir_all(root).unwrap();
     }
@@ -435,7 +511,7 @@ mod tests {
         let row = db
             .query_one_raw(Statement::from_string(
                 DbBackend::Sqlite,
-                "SELECT id, extension FROM cover_assets WHERE game_id=1 AND kind='custom'",
+                "SELECT id, extension FROM cover_assets WHERE game_id='01900000-0000-7000-8000-000000000001' AND kind='custom'",
             ))
             .await
             .unwrap()
@@ -457,7 +533,7 @@ mod tests {
         let data = db
             .query_one_raw(Statement::from_string(
                 DbBackend::Sqlite,
-                "SELECT custom_data FROM games WHERE id=1",
+                "SELECT custom_data FROM games WHERE id='01900000-0000-7000-8000-000000000001'",
             ))
             .await
             .unwrap()
@@ -468,7 +544,7 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&data).unwrap(),
             serde_json::json!({"name":"保留"})
         );
-        run_startup_migrations_at(&db, &root, &root).await.unwrap();
+        migrate_covers_at(&db, &root, &root).await.unwrap();
         clean_unused_covers_at(&db, &root, true).await.unwrap();
         assert_eq!(custom_path(&db, &root).await, target);
         assert!(!target.exists());
@@ -481,27 +557,46 @@ mod tests {
                 bytes.extend_from_slice(b"older backup");
             }
             fs::write(&old, bytes).unwrap();
-            run_startup_migrations_at(&db, &root, &root).await.unwrap();
+            migrate_covers_at(&db, &root, &root).await.unwrap();
             assert_eq!(fs::read(&target).unwrap(), png());
-            assert!(!old.parent().unwrap().exists());
+            assert!(old.is_file());
         }
         let (id, extension) = write_asset(&root, "custom", &png()).await.unwrap();
         let transaction = db.begin().await.unwrap();
-        set_custom(&transaction, 1, Some((&id, &extension)))
-            .await
-            .unwrap();
+        set_custom(
+            &transaction,
+            uuid::Uuid::parse_str("01900000-0000-7000-8000-000000000001").unwrap(),
+            Some((&id, &extension)),
+        )
+        .await
+        .unwrap();
         transaction.commit().await.unwrap();
         fs::create_dir_all(old.parent().unwrap()).unwrap();
         fs::write(&old, png()).unwrap();
-        run_startup_migrations_at(&db, &root, &root).await.unwrap();
+        migrate_covers_at(&db, &root, &root).await.unwrap();
         clean_unused_covers_at(&db, &root, true).await.unwrap();
-        assert!(!old.exists());
+        assert!(old.is_file());
         assert!(!target.exists());
         assert_eq!(
             custom_path(&db, &root).await,
             asset_path(&root, "custom", &id, &extension).unwrap()
         );
         assert!(custom_path(&db, &root).await.is_file());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_directory_conflict_keeps_both_versions() {
+        let root = temporary_root();
+        let legacy = root.join("legacy");
+        let current = root.join("current");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::create_dir_all(&current).unwrap();
+        fs::write(current.join("cover.png"), b"current").unwrap();
+        fs::write(legacy.join("cover.png"), b"legacy").unwrap();
+        assert!(m20260326_000001_migrate_legacy_covers(&legacy, &current).is_err());
+        assert_eq!(fs::read(current.join("cover.png")).unwrap(), b"current");
+        assert_eq!(fs::read(legacy.join("cover.png")).unwrap(), b"legacy");
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -516,27 +611,21 @@ mod tests {
         fs::write(legacy.join("game_1/cover_1_png_123"), png()).unwrap();
         fs::write(current.join("game_1"), b"blocked directory").unwrap();
         fs::write(current.join("game_2/cloud_cover_2.png"), png()).unwrap();
-        assert!(
-            run_startup_migrations_at(&db, &legacy, &current)
-                .await
-                .is_err()
-        );
+        assert!(migrate_covers_at(&db, &legacy, &current).await.is_err());
         assert!(legacy.join("game_1/cover_1_png_123").is_file());
         assert!(current.join("game_2/cloud_cover_2.png").is_file());
         assert!(!current.join("custom").exists());
         fs::remove_file(current.join("game_1")).unwrap();
-        run_startup_migrations_at(&db, &legacy, &current)
-            .await
-            .unwrap();
+        migrate_covers_at(&db, &legacy, &current).await.unwrap();
         assert!(!legacy.exists());
-        assert!(!current.join("game_1").exists());
+        assert!(current.join("game_1/cover_1_png_123").is_file());
         assert!(!current.join("game_2").exists());
         assert_eq!(fs::read(custom_path(&db, &current).await).unwrap(), png());
         fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]
-    async fn failed_copy_keeps_source_and_cleanup_only_removes_recognized_old_files() {
+    async fn failed_copy_keeps_source_and_cleanup_only_removes_cloud_cache() {
         // 旧后缀和实际内容不一致，也要使用同一 UUID 正确恢复。
         let db = database_with_custom_data(Some(r#"{"image":"jpeg_123"}"#)).await;
         let root = temporary_root();
@@ -544,7 +633,7 @@ mod tests {
         fs::create_dir_all(old.parent().unwrap()).unwrap();
         fs::write(&old, b"invalid image").unwrap();
         assert_eq!(
-            run_startup_migrations_at(&db, &root, &root)
+            migrate_covers_at(&db, &root, &root)
                 .await
                 .unwrap()
                 .failed_files,
@@ -556,7 +645,7 @@ mod tests {
         fs::create_dir_all(&partial).unwrap();
         fs::write(&old, png()).unwrap();
         assert_eq!(
-            run_startup_migrations_at(&db, &root, &root)
+            migrate_covers_at(&db, &root, &root)
                 .await
                 .unwrap()
                 .failed_files,
@@ -566,7 +655,7 @@ mod tests {
         fs::remove_dir(&partial).unwrap();
         db.execute_unprepared("CREATE TRIGGER reject_format BEFORE UPDATE ON cover_assets BEGIN SELECT RAISE(ABORT, 'test failure'); END").await.unwrap();
         assert_eq!(
-            run_startup_migrations_at(&db, &root, &root)
+            migrate_covers_at(&db, &root, &root)
                 .await
                 .unwrap()
                 .failed_files,
@@ -592,13 +681,14 @@ mod tests {
         ] {
             fs::write(root.join(file), b"leftover").unwrap();
         }
-        run_startup_migrations_at(&db, &root, &root).await.unwrap();
+        migrate_covers_at(&db, &root, &root).await.unwrap();
         let actual_target = target.with_extension("png");
         assert_eq!(custom_path(&db, &root).await, actual_target);
         assert_eq!(fs::read(actual_target).unwrap(), png());
-        for directory in ["game_1", "game_2", "game_3"] {
-            assert!(!root.join(directory).exists());
-        }
+        assert!(old.is_file());
+        assert!(root.join("game_2/cover_2_png_123").is_file());
+        assert!(!root.join("game_2/cloud_cover_2.jpg").exists());
+        assert!(!root.join("game_3").exists());
         for file in [
             "game_4/notes.txt",
             "game_4/cover_40_png_123",

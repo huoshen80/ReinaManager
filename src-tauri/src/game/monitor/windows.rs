@@ -151,20 +151,20 @@ impl Drop for HookGuard {
 // ============================================================================
 
 /// 全局会话存储（使用 parking_lot::RwLock 保护 HashMap）
-static ACTIVE_SESSIONS: OnceLock<RwLock<std::collections::HashMap<u32, ActiveSession>>> =
+static ACTIVE_SESSIONS: OnceLock<RwLock<std::collections::HashMap<uuid::Uuid, ActiveSession>>> =
     OnceLock::new();
 
 /// 获取全局会话存储的引用
-fn get_sessions() -> &'static RwLock<std::collections::HashMap<u32, ActiveSession>> {
+fn get_sessions() -> &'static RwLock<std::collections::HashMap<uuid::Uuid, ActiveSession>> {
     ACTIVE_SESSIONS.get_or_init(|| RwLock::new(std::collections::HashMap::new()))
 }
 /// 注册新的监控会话
-fn register_session(game_id: u32, session: ActiveSession) {
+fn register_session(game_id: uuid::Uuid, session: ActiveSession) {
     get_sessions().write().insert(game_id, session);
 }
 
 /// 移除监控会话
-fn unregister_session(game_id: u32) {
+fn unregister_session(game_id: uuid::Uuid) {
     get_sessions().write().remove(&game_id);
 }
 
@@ -179,7 +179,7 @@ fn unregister_session(game_id: u32) {
 ///
 /// # Returns
 /// 成功返回终止的进程数量，失败返回错误信息
-pub async fn stop_game_session(game_id: u32) -> Result<u32, String> {
+pub async fn stop_game_session(game_id: uuid::Uuid) -> Result<u32, String> {
     // CLI 可能在监控任务首次调度前请求停止，不能将尚未注册的会话误报为已停止。
     if super::is_running(game_id) && !get_sessions().read().contains_key(&game_id) {
         return Err("游戏监控正在初始化，请稍后再试".into());
@@ -227,7 +227,7 @@ pub async fn stop_game_session(game_id: u32) -> Result<u32, String> {
 ///
 /// 最多等待 10 秒注册会话；会话出现后继续等待游戏启动超时时间。
 /// 会话停止或在观察到之后消失时提前返回。
-pub async fn wait_for_game_foreground(game_id: u32) -> bool {
+pub async fn wait_for_game_foreground(game_id: uuid::Uuid) -> bool {
     let registration_started_at = Instant::now();
     let mut foreground_wait_started_at = None;
     let mut has_seen_session = false;
@@ -281,7 +281,7 @@ pub async fn wait_for_game_foreground(game_id: u32) -> bool {
 }
 
 /// 判断游戏当前是否仍可安全接收 Magpie 放大快捷键。
-pub fn is_game_foreground(game_id: u32) -> bool {
+pub fn is_game_foreground(game_id: uuid::Uuid) -> bool {
     let Some(monitor_state) = get_sessions()
         .read()
         .get(&game_id)
@@ -316,7 +316,7 @@ pub async fn monitor_game<R: Runtime>(
     app_handle: AppHandle<R>,
     db: DatabaseConnection,
     time_tracking_mode: TimeTrackingMode,
-    game_id: u32,
+    game_id: uuid::Uuid,
     process_id: u32,
     detection_dir: String,
 ) {
@@ -369,7 +369,7 @@ async fn run_game_monitor<R: Runtime>(
     app_handle: AppHandle<R>,
     db: DatabaseConnection,
     time_tracking_mode: TimeTrackingMode,
-    game_id: u32,
+    game_id: uuid::Uuid,
     initial_pid: u32,
     detection_dir: String,
 ) -> Result<(), String> {
@@ -1027,13 +1027,6 @@ fn get_timestamp() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicU32;
-
-    static NEXT_TEST_GAME_ID: AtomicU32 = AtomicU32::new(u32::MAX);
-
-    fn next_test_game_id() -> u32 {
-        NEXT_TEST_GAME_ID.fetch_sub(1, std::sync::atomic::Ordering::Relaxed)
-    }
 
     #[test]
     fn same_pid_recovers_after_foreground_becomes_unavailable() {
@@ -1105,7 +1098,7 @@ mod tests {
 
     #[tokio::test]
     async fn stopping_missing_session_is_successful() {
-        let game_id = next_test_game_id();
+        let game_id = uuid::Uuid::now_v7();
         unregister_session(game_id);
 
         assert_eq!(stop_game_session(game_id).await, Ok(0));
@@ -1113,7 +1106,7 @@ mod tests {
 
     #[tokio::test]
     async fn stopping_empty_session_sets_stop_signal() {
-        let game_id = next_test_game_id();
+        let game_id = uuid::Uuid::now_v7();
         let stop_signal = Arc::new(AtomicBool::new(false));
         register_session(
             game_id,
@@ -1133,7 +1126,7 @@ mod tests {
 
     #[tokio::test]
     async fn magpie_requires_live_foreground_session() {
-        let game_id = next_test_game_id();
+        let game_id = uuid::Uuid::now_v7();
         let stop_signal = Arc::new(AtomicBool::new(false));
         let mut state = MonitorState::new(std::process::id());
         state.has_started = true;

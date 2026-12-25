@@ -46,16 +46,18 @@ where
         None
     };
 
-    Migrator::up(connection, None).await.map_err(|error| {
-        if let Some(path) = backup_path {
-            DbErr::Custom(format!(
-                "数据库迁移失败，迁移前备份保留在 {}: {error}",
-                path.display()
-            ))
-        } else {
-            error
-        }
-    })
+    crate::DatabaseMigrator::<true>::up(connection, None)
+        .await
+        .map_err(|error| {
+            if let Some(path) = backup_path {
+                DbErr::Custom(format!(
+                    "数据库迁移失败，迁移前备份保留在 {}: {error}",
+                    path.display()
+                ))
+            } else {
+                error
+            }
+        })
 }
 
 pub(crate) async fn has_existing_schema<C>(connection: &C) -> Result<bool, DbErr>
@@ -125,6 +127,26 @@ mod tests {
             self.connection.close().await.unwrap();
             fs::remove_dir_all(self.directory).unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn failed_savedata_export_preserves_old_ids_and_backup_records() {
+        let test = TestDatabase::new("savedata_export_failure").await;
+        let db = &test.connection;
+        Migrator::up(db, Some(23)).await.unwrap();
+        db.execute_unprepared("INSERT INTO games(id,id_type) VALUES (63,'custom');
+            INSERT INTO savedata(game_id,file,backup_time,file_size) VALUES(63,'savedata_63_20251219_054139.7z',1,42);").await.unwrap();
+        let path = crate::savedata_migration_path(db).await.unwrap();
+        fs::create_dir(&path).unwrap();
+        let error = migrate_database(db, "0.36.1").await.unwrap_err();
+        assert!(error.to_string().contains("保存存档迁移清单失败"));
+        assert!(db.query_one_raw(Statement::from_string(DbBackend::Sqlite,
+            "SELECT 1 FROM savedata s JOIN games g ON s.game_id=g.id WHERE g.id=63 AND s.file_size=42")).await.unwrap().is_some());
+        fs::remove_dir(&path).unwrap();
+        migrate_database(db, "0.36.1").await.unwrap();
+        assert!(path.is_file());
+        assert!(!SchemaManager::new(db).has_table("savedata").await.unwrap());
+        test.cleanup().await;
     }
 
     #[tokio::test]

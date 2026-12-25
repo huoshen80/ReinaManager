@@ -1,10 +1,11 @@
+use crate::backup::savedata::SavedataRecord;
 use crate::database::dto::{BatchOperationResult, FullGameData, InsertGameData, UpdateGameData};
 use crate::database::repository::games_repository::GamesRepository;
 use crate::database::repository::games_repository::{GameType, SortOption, SortOrder};
-use crate::entity::savedata;
-use crate::game::cover::{assets, delete_game_cover_dir};
+use crate::game::cover::assets;
 use sea_orm::DatabaseConnection;
 use sea_orm::TransactionTrait;
+use uuid::Uuid;
 
 fn validate_profile(
     switches: [Option<i32>; 3],
@@ -99,7 +100,7 @@ pub(crate) async fn insert_games_data(
 
 pub(crate) async fn get_game_data(
     db: &DatabaseConnection,
-    id: i32,
+    id: Uuid,
 ) -> Result<Option<FullGameData>, String> {
     GamesRepository::find_by_id(db, id)
         .await
@@ -122,7 +123,7 @@ pub(crate) async fn find_game_ids_data(
     game_type: GameType,
     sort_option: SortOption,
     sort_order: SortOrder,
-) -> Result<Vec<i32>, String> {
+) -> Result<Vec<Uuid>, String> {
     let (language, names) = if matches!(sort_option, SortOption::Namesort) {
         let settings = crate::database::preferences::DisplaySettings::read();
         (Some(settings.language.clone()), settings.names())
@@ -143,7 +144,7 @@ pub(crate) async fn find_game_ids_data(
 
 pub(crate) async fn update_game_data(
     db: &DatabaseConnection,
-    game_id: i32,
+    game_id: Uuid,
     updates: UpdateGameData,
 ) -> Result<FullGameData, String> {
     let _backup_guard = crate::backup::common::acquire_database_backup_operation_lock().await;
@@ -153,7 +154,7 @@ pub(crate) async fn update_game_data(
 /// 字段补丁必须在共用锁内读取和保存，避免覆盖同时发生的资料编辑。
 pub(crate) async fn update_game_fields(
     db: &DatabaseConnection,
-    game_id: i32,
+    game_id: Uuid,
     mut updates: UpdateGameData,
     custom_patch: Option<serde_json::Map<String, serde_json::Value>>,
 ) -> Result<FullGameData, String> {
@@ -177,7 +178,7 @@ pub(crate) async fn update_game_fields(
 
 async fn persist_game_update(
     db: &DatabaseConnection,
-    game_id: i32,
+    game_id: Uuid,
     mut updates: UpdateGameData,
 ) -> Result<FullGameData, String> {
     validate_update(&updates)?;
@@ -186,14 +187,14 @@ async fn persist_game_update(
         save_game_with_custom_cover(db, &root, game_id, updates, path.as_deref()).await
     } else {
         let previous = if updates.upsert_sources.is_some() || updates.remove_sources.is_some() {
-            assets::game_asset_paths(db, game_id as u32, Some("cloud")).await?
+            assets::game_asset_paths(db, game_id, Some("cloud")).await?
         } else {
             Vec::new()
         };
         let game = GamesRepository::update(db, game_id, updates)
             .await
             .map_err(|e| format!("更新游戏数据失败: {e}"))?;
-        assets::clean_replaced_files(db, game_id as u32, previous).await;
+        assets::clean_replaced_files(db, game_id, previous).await;
         Ok(game)
     }
 }
@@ -201,12 +202,12 @@ async fn persist_game_update(
 async fn save_game_with_custom_cover(
     db: &DatabaseConnection,
     root: &std::path::Path,
-    game_id: i32,
+    game_id: Uuid,
     updates: UpdateGameData,
     image_path: Option<&str>,
 ) -> Result<FullGameData, String> {
     use crate::game::cover::{assets, custom::save_custom_cover};
-    let previous = assets::game_asset_paths_at(db, game_id as u32, root, None).await?;
+    let previous = assets::game_asset_paths_at(db, game_id, root, None).await?;
     let new_asset = if let Some(path) = image_path {
         let id = uuid::Uuid::now_v7().to_string();
         let extension = save_custom_cover(root, &id, std::path::Path::new(path)).await?;
@@ -218,7 +219,7 @@ async fn save_game_with_custom_cover(
         let transaction = db.begin().await.map_err(|e| e.to_string())?;
         assets::set_custom(
             &transaction,
-            game_id as u32,
+            game_id,
             new_asset
                 .as_ref()
                 .map(|(id, ext)| (id.as_str(), ext.as_str())),
@@ -245,13 +246,13 @@ async fn save_game_with_custom_cover(
     } else {
         Vec::new()
     };
-    assets::clean_replaced_files_at(db, game_id as u32, obsolete, root).await;
+    assets::clean_replaced_files_at(db, game_id, obsolete, root).await;
     result
 }
 
-pub(crate) async fn delete_game_data(db: &DatabaseConnection, id: i32) -> Result<u64, String> {
+pub(crate) async fn delete_game_data(db: &DatabaseConnection, id: Uuid) -> Result<u64, String> {
     let _backup_guard = crate::backup::common::acquire_database_backup_operation_lock().await;
-    let previous = crate::game::cover::assets::game_asset_paths(db, id as u32, None).await?;
+    let previous = crate::game::cover::assets::game_asset_paths(db, id, None).await?;
     let rows_affected = GamesRepository::delete(db, id)
         .await
         .map(|result| result.rows_affected)
@@ -265,17 +266,11 @@ pub(crate) async fn delete_game_data(db: &DatabaseConnection, id: i32) -> Result
         );
     }
 
-    if rows_affected > 0
-        && let Err(err) = delete_game_cover_dir(id).await
-    {
-        log::warn!("删除游戏封面目录失败 game_id={}: {}", id, err);
-    }
-
-    crate::game::cover::assets::clean_replaced_files(db, id as u32, previous).await;
+    crate::game::cover::assets::clean_replaced_files(db, id, previous).await;
     Ok(rows_affected)
 }
 
-pub(crate) async fn require_games(db: &DatabaseConnection, ids: &[i32]) -> Result<(), String> {
+pub(crate) async fn require_games(db: &DatabaseConnection, ids: &[Uuid]) -> Result<(), String> {
     let found = GamesRepository::existing_ids(db, ids)
         .await
         .map_err(|error| format!("查询游戏 ID 失败: {error}"))?;
@@ -287,33 +282,23 @@ pub(crate) async fn require_games(db: &DatabaseConnection, ids: &[i32]) -> Resul
 
 pub(crate) async fn delete_games_data(
     db: &DatabaseConnection,
-    ids: Vec<i32>,
+    ids: Vec<Uuid>,
 ) -> Result<u64, String> {
     let _backup_guard = crate::backup::common::acquire_database_backup_operation_lock().await;
     let mut previous_files = Vec::new();
     for id in &ids {
         previous_files.push((
             *id,
-            crate::game::cover::assets::game_asset_paths(db, *id as u32, None).await?,
+            crate::game::cover::assets::game_asset_paths(db, *id, None).await?,
         ));
     }
-    let rows_affected = GamesRepository::delete_many(db, ids.clone())
+    let requested_count = ids.len();
+    let rows_affected = GamesRepository::delete_many(db, ids)
         .await
         .map(|result| result.rows_affected)
         .map_err(|e| format!("批量删除游戏失败: {}", e))?;
-    let requested_count = ids.len();
     for (id, files) in previous_files {
-        crate::game::cover::assets::clean_replaced_files(db, id as u32, files).await;
-    }
-
-    for game_id in ids {
-        if let Err(err) = delete_game_cover_dir(game_id).await {
-            log::warn!(
-                "批量删除时清理游戏封面目录失败 game_id={}: {}",
-                game_id,
-                err
-            );
-        }
+        crate::game::cover::assets::clean_replaced_files(db, id, files).await;
     }
 
     log::info!(
@@ -334,7 +319,7 @@ pub(crate) async fn count_games_data(db: &DatabaseConnection) -> Result<u64, Str
 pub(crate) async fn get_source_bindings_data(
     db: &DatabaseConnection,
     source: String,
-) -> Result<Vec<(i32, String)>, String> {
+) -> Result<Vec<(Uuid, String)>, String> {
     GamesRepository::get_source_bindings(db, &source)
         .await
         .map_err(|e| format!("获取 source ID 列表失败: {}", e))
@@ -342,44 +327,37 @@ pub(crate) async fn get_source_bindings_data(
 
 pub(crate) async fn update_games_batch_data(
     db: &DatabaseConnection,
-    updates: Vec<(i32, UpdateGameData)>,
+    updates: Vec<(Uuid, UpdateGameData)>,
 ) -> Result<Vec<FullGameData>, String> {
     let _backup_guard = crate::backup::common::acquire_database_backup_operation_lock().await;
     let mut previous = Vec::new();
     for (id, update) in &updates {
         validate_update(update)?;
         if update.upsert_sources.is_some() || update.remove_sources.is_some() {
-            previous.push((
-                *id,
-                assets::game_asset_paths(db, *id as u32, Some("cloud")).await?,
-            ));
+            previous.push((*id, assets::game_asset_paths(db, *id, Some("cloud")).await?));
         }
     }
     let games = GamesRepository::update_batch(db, updates)
         .await
         .map_err(|e| format!("批量更新数据失败: {e}"))?;
     for (id, paths) in previous {
-        assets::clean_replaced_files(db, id as u32, paths).await;
+        assets::clean_replaced_files(db, id, paths).await;
     }
     Ok(games)
 }
 
 pub(crate) async fn get_savedata_count_data(
     db: &DatabaseConnection,
-    game_id: i32,
+    game_id: Uuid,
 ) -> Result<u64, String> {
-    GamesRepository::get_savedata_count(db, game_id)
-        .await
-        .map_err(|e| format!("获取备份数量失败: {}", e))
+    Ok(get_savedata_records_data(db, game_id).await?.len() as u64)
 }
 
 pub(crate) async fn get_savedata_records_data(
     db: &DatabaseConnection,
-    game_id: i32,
-) -> Result<Vec<savedata::Model>, String> {
-    GamesRepository::get_savedata_records(db, game_id)
-        .await
-        .map_err(|e| format!("获取备份记录失败: {}", e))
+    game_id: Uuid,
+) -> Result<Vec<SavedataRecord>, String> {
+    crate::backup::savedata::list_backups(db, game_id).await
 }
 #[cfg(test)]
 mod cover_tests {

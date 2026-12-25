@@ -147,7 +147,7 @@ fn resolve_tool_path(path: Option<&str>, tool_kind: ToolPathKind) -> Result<Stri
 pub(super) async fn launch_game_inner<R: Runtime>(
     app_handle: AppHandle<R>,
     db: State<'_, DatabaseConnection>,
-    game_id: u32,
+    game_id: uuid::Uuid,
     args: Option<Vec<String>>,
     time_tracking_mode: TimeTrackingMode,
 ) -> Result<LaunchResult, String> {
@@ -405,13 +405,14 @@ pub(super) async fn launch_game_inner<R: Runtime>(
 ///
 /// # Arguments
 ///
-/// * `game_id` - 游戏ID (bgm_id 或 vndb_id)
+/// * `game_id` - 本地游戏 UUID
 ///
 /// # Returns
 ///
 /// 停止结果，包含成功标志、消息和终止的进程数量
 #[command]
-pub async fn stop_game(game_id: u32) -> Result<StopResult, String> {
+pub async fn stop_game(game_id: crate::entity::identity::EntityId) -> Result<StopResult, String> {
+    let game_id = game_id.0;
     match stop_game_session(game_id).await {
         Ok(terminated_count) => Ok(StopResult::success(
             format!(
@@ -425,7 +426,7 @@ pub async fn stop_game(game_id: u32) -> Result<StopResult, String> {
 }
 
 /// 为游戏启动Magpie放大
-async fn start_magpie_for_game(game_id: u32, magpie_path: &str) -> Result<(), String> {
+async fn start_magpie_for_game(game_id: uuid::Uuid, magpie_path: &str) -> Result<(), String> {
     let was_running = magpie::ensure_running(magpie_path)?;
     debug!(
         "Magpie 状态 game_id={} was_running={}",

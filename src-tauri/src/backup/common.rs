@@ -22,6 +22,8 @@ pub struct BackupResult {
     pub success: bool,
     pub path: Option<String>,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 pub async fn acquire_database_backup_operation_lock() -> MutexGuard<'static, ()> {

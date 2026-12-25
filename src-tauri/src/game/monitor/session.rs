@@ -18,14 +18,14 @@ pub enum TimeTrackingMode {
 
 #[derive(Clone, Serialize)]
 pub struct RunningGame {
-    game_id: u32,
+    game_id: uuid::Uuid,
     start_time: i64,
     total_seconds: u64,
     time_tracking_mode: TimeTrackingMode,
 }
 
 // None 仅占用启动名额，启动成功才向 GUI 和 CLI 公布会话。
-static RUNNING: LazyLock<Mutex<BTreeMap<u32, Option<RunningGame>>>> =
+static RUNNING: LazyLock<Mutex<BTreeMap<uuid::Uuid, Option<RunningGame>>>> =
     LazyLock::new(Default::default);
 
 #[tauri::command]
@@ -33,7 +33,7 @@ pub fn running_games() -> Vec<RunningGame> {
     RUNNING.lock().values().flatten().cloned().collect()
 }
 
-pub(crate) fn record_activity(game_id: u32, seconds: u64) {
+pub(crate) fn record_activity(game_id: uuid::Uuid, seconds: u64) {
     if let Some(Some(game)) = RUNNING.lock().get_mut(&game_id) {
         game.total_seconds = seconds;
     }
@@ -41,7 +41,7 @@ pub(crate) fn record_activity(game_id: u32, seconds: u64) {
 
 pub(crate) async fn track_launch<R: Runtime>(
     app: &AppHandle<R>,
-    game_id: u32,
+    game_id: uuid::Uuid,
     mode: TimeTrackingMode,
     launch: impl Future<Output = Result<crate::game::launch::LaunchResult, String>>,
 ) -> Result<crate::game::launch::LaunchResult, String> {
@@ -71,7 +71,7 @@ pub(crate) async fn track_launch<R: Runtime>(
     result
 }
 
-pub(crate) fn is_running(game_id: u32) -> bool {
+pub(crate) fn is_running(game_id: uuid::Uuid) -> bool {
     matches!(RUNNING.lock().get(&game_id), Some(Some(_)))
 }
 
@@ -91,7 +91,7 @@ fn round_seconds_to_minutes(seconds: u64) -> u64 {
 
 pub(crate) struct MonitoredSession {
     pub time_tracking_mode: TimeTrackingMode,
-    pub game_id: u32,
+    pub game_id: uuid::Uuid,
     pub process_id: u32,
     pub start_time: u64,
     pub end_time: u64,
@@ -149,14 +149,14 @@ pub(crate) async fn finalize_monitored_session<R: Runtime>(
         Ok(Some(session_duration)) => {
             duration_minutes = session_duration.duration_minutes;
             let session_data = (
-                i32::try_from(session.game_id),
+                session.game_id,
                 i32::try_from(session.start_time),
                 i32::try_from(session.end_time),
                 i32::try_from(session_duration.duration_minutes),
             );
 
             match session_data {
-                (Ok(game_id), Ok(start_time), Ok(end_time), Ok(stored_duration_minutes)) => {
+                (game_id, Ok(start_time), Ok(end_time), Ok(stored_duration_minutes)) => {
                     match GameStatsRepository::record_session_with_statistics(
                         db,
                         game_id,

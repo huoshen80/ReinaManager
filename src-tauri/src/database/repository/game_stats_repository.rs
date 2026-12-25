@@ -1,9 +1,11 @@
 use crate::entity::prelude::*;
 use crate::entity::{game_sessions, game_statistics};
 use chrono::{Datelike, Local, LocalResult, NaiveDate, NaiveTime, TimeZone, Timelike};
+use sea_orm::prelude::TextUuid;
 use sea_orm::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 /// 每日统计数据结构
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,7 +30,7 @@ struct SessionStatisticsContribution {
 
 #[derive(Debug, Clone, Serialize, FromQueryResult)]
 pub struct GameLastPlayed {
-    pub game_id: i32,
+    pub game_id: TextUuid,
     pub last_played: Option<i32>,
 }
 
@@ -137,7 +139,7 @@ fn aggregate_session_summary<Tz: TimeZone>(
     let mut first = None;
     let mut longest = None;
     let mut latest = None;
-    let order = |s: &game_sessions::Model| (s.start_time, s.session_id);
+    let order = |s: &game_sessions::Model| (s.start_time, s.session_id.0);
     let length = |s: &game_sessions::Model| (s.duration, Reverse(order(s)));
     for session in sessions.iter().filter(|s| s.duration > 0) {
         count += 1;
@@ -455,7 +457,7 @@ impl GameStatsRepository {
 
     async fn insert_session<C>(
         db: &C,
-        game_id: i32,
+        game_id: Uuid,
         start_time: i32,
         end_time: i32,
         duration: i32,
@@ -465,8 +467,8 @@ impl GameStatsRepository {
         C: ConnectionTrait,
     {
         game_sessions::ActiveModel {
-            session_id: NotSet,
-            game_id: Set(game_id),
+            session_id: Set(Uuid::now_v7().into()),
+            game_id: Set(game_id.into()),
             start_time: Set(start_time),
             end_time: Set(end_time),
             duration: Set(duration),
@@ -479,7 +481,7 @@ impl GameStatsRepository {
     /// 在同一事务内写入会话并增量更新统计
     pub async fn record_session_with_statistics(
         db: &DatabaseConnection,
-        game_id: i32,
+        game_id: Uuid,
         start_time: i32,
         end_time: i32,
         duration: i32,
@@ -509,13 +511,11 @@ impl GameStatsRepository {
     /// 根据开始时间和分钟数创建手动会话
     pub async fn create_manual_session(
         db: &DatabaseConnection,
-        game_id: i32,
+        game_id: Uuid,
         start_time: i32,
         duration: i32,
     ) -> Result<game_sessions::Model, DbErr> {
-        if game_id <= 0 {
-            return Err(custom_error("游戏 ID 必须大于零"));
-        }
+        crate::entity::identity::validate(game_id).map_err(DbErr::Custom)?;
 
         let current_time = i32::try_from(chrono::Utc::now().timestamp())
             .map_err(|_| custom_error("当前时间超出数据库整数范围"))?;
@@ -525,10 +525,8 @@ impl GameStatsRepository {
     }
 
     /// 从事实会话重建指定游戏的统计投影
-    pub async fn rebuild_statistics(db: &DatabaseConnection, game_id: i32) -> Result<(), DbErr> {
-        if game_id <= 0 {
-            return Err(custom_error("游戏 ID 必须大于零"));
-        }
+    pub async fn rebuild_statistics(db: &DatabaseConnection, game_id: Uuid) -> Result<(), DbErr> {
+        crate::entity::identity::validate(game_id).map_err(DbErr::Custom)?;
 
         let transaction = db.begin().await?;
         let projection = Self::calculate_projection(&transaction, game_id).await?;
@@ -539,12 +537,12 @@ impl GameStatsRepository {
     /// 获取游戏会话历史
     pub async fn get_sessions(
         db: &DatabaseConnection,
-        game_id: i32,
+        game_id: Uuid,
         limit: u64,
         offset: u64,
     ) -> Result<Vec<game_sessions::Model>, DbErr> {
         GameSessions::find()
-            .filter(game_sessions::Column::GameId.eq(game_id))
+            .filter(game_sessions::Column::GameId.eq(TextUuid(game_id)))
             .order_by_desc(game_sessions::Column::StartTime)
             .order_by_desc(game_sessions::Column::SessionId)
             .limit(limit)
@@ -556,7 +554,7 @@ impl GameStatsRepository {
     /// 获取指定游戏范围内的全局最近会话
     pub async fn get_recent_sessions_for_all(
         db: &DatabaseConnection,
-        game_ids: Option<Vec<i32>>,
+        game_ids: Option<Vec<Uuid>>,
         limit: u64,
         offset: u64,
     ) -> Result<Vec<game_sessions::Model>, DbErr> {
@@ -566,7 +564,8 @@ impl GameStatsRepository {
             if ids.is_empty() {
                 return Ok(Default::default());
             }
-            query = query.filter(game_sessions::Column::GameId.is_in(ids));
+            query =
+                query.filter(game_sessions::Column::GameId.is_in(ids.into_iter().map(TextUuid)));
         }
         let sessions = query
             .order_by_desc(game_sessions::Column::StartTime)
@@ -582,14 +581,14 @@ impl GameStatsRepository {
     /// 在同一事务内删除会话并增量更新统计
     pub async fn delete_session_with_statistics(
         db: &DatabaseConnection,
-        session_id: i32,
-    ) -> Result<i32, DbErr> {
+        session_id: Uuid,
+    ) -> Result<Uuid, DbErr> {
         let transaction = db.begin().await?;
         let session = GameSessions::find_by_id(session_id)
             .one(&transaction)
             .await?
             .ok_or_else(|| DbErr::RecordNotFound(format!("会话不存在: {session_id}")))?;
-        let statistics = GameStatistics::find_by_id(session.game_id)
+        let statistics = GameStatistics::find_by_id(session.game_id.0)
             .one(&transaction)
             .await?;
 
@@ -600,7 +599,7 @@ impl GameStatsRepository {
         let projection = match statistics.map(projection_from_model).transpose() {
             Ok(Some(mut projection)) => {
                 let remaining_last_played = if projection.last_played == Some(session.end_time) {
-                    Self::get_latest_session_end(&transaction, session.game_id).await?
+                    Self::get_latest_session_end(&transaction, session.game_id.0).await?
                 } else {
                     projection.last_played
                 };
@@ -610,20 +609,22 @@ impl GameStatsRepository {
                 {
                     projection
                 } else {
-                    Self::calculate_projection(&transaction, session.game_id).await?
+                    Self::calculate_projection(&transaction, session.game_id.0).await?
                 }
             }
-            Ok(None) | Err(_) => Self::calculate_projection(&transaction, session.game_id).await?,
+            Ok(None) | Err(_) => {
+                Self::calculate_projection(&transaction, session.game_id.0).await?
+            }
         };
 
-        Self::upsert_projection(&transaction, session.game_id, projection).await?;
+        Self::upsert_projection(&transaction, session.game_id.0, projection).await?;
         transaction.commit().await?;
-        Ok(session.game_id)
+        Ok(session.game_id.0)
     }
 
     // ==================== 游戏统计操作 ====================
 
-    async fn get_projection<C>(db: &C, game_id: i32) -> Result<Option<StatisticsProjection>, DbErr>
+    async fn get_projection<C>(db: &C, game_id: Uuid) -> Result<Option<StatisticsProjection>, DbErr>
     where
         C: ConnectionTrait,
     {
@@ -634,24 +635,24 @@ impl GameStatsRepository {
             .transpose()
     }
 
-    async fn calculate_projection<C>(db: &C, game_id: i32) -> Result<StatisticsProjection, DbErr>
+    async fn calculate_projection<C>(db: &C, game_id: Uuid) -> Result<StatisticsProjection, DbErr>
     where
         C: ConnectionTrait,
     {
         let sessions = GameSessions::find()
-            .filter(game_sessions::Column::GameId.eq(game_id))
+            .filter(game_sessions::Column::GameId.eq(TextUuid(game_id)))
             .all(db)
             .await?;
 
         calculate_statistics(&sessions, &Local)
     }
 
-    async fn get_latest_session_end<C>(db: &C, game_id: i32) -> Result<Option<i32>, DbErr>
+    async fn get_latest_session_end<C>(db: &C, game_id: Uuid) -> Result<Option<i32>, DbErr>
     where
         C: ConnectionTrait,
     {
         Ok(GameSessions::find()
-            .filter(game_sessions::Column::GameId.eq(game_id))
+            .filter(game_sessions::Column::GameId.eq(TextUuid(game_id)))
             .order_by_desc(game_sessions::Column::EndTime)
             .one(db)
             .await?
@@ -660,14 +661,14 @@ impl GameStatsRepository {
 
     async fn upsert_projection(
         db: &DatabaseTransaction,
-        game_id: i32,
+        game_id: Uuid,
         projection: StatisticsProjection,
     ) -> Result<(), DbErr> {
         let daily_stats = serde_json::to_string(&projection.daily_stats)
             .map_err(|error| custom_error(format!("序列化每日统计失败: {error}")))?;
 
         let statistics = game_statistics::ActiveModel {
-            game_id: Set(game_id),
+            game_id: Set(game_id.into()),
             total_time: Set(Some(projection.total_time)),
             session_count: Set(Some(projection.session_count)),
             last_played: Set(projection.last_played),
@@ -686,7 +687,7 @@ impl GameStatsRepository {
     /// 获取游戏统计信息
     pub async fn get_statistics(
         db: &DatabaseConnection,
-        game_id: i32,
+        game_id: Uuid,
     ) -> Result<Option<game_statistics::Model>, DbErr> {
         GameStatistics::find_by_id(game_id).one(db).await
     }
@@ -719,12 +720,12 @@ impl GameStatsRepository {
 
     async fn sessions_in_range(
         db: &DatabaseConnection,
-        game_ids: Option<Vec<i32>>,
+        game_ids: Option<Vec<Uuid>>,
         start_date: &str,
         end_date: &str,
     ) -> Result<Vec<game_sessions::Model>, DbErr> {
-        if game_ids.iter().flatten().any(|game_id| *game_id <= 0) {
-            return Err(custom_error("游戏 ID 必须大于零"));
+        for &id in game_ids.iter().flatten() {
+            crate::entity::identity::validate(id).map_err(DbErr::Custom)?;
         }
         let (start_timestamp, end_timestamp) = date_range_timestamps(&Local, start_date, end_date)?;
         // None 表示全库，界面显式传入空列表时仍然只查询空范围。
@@ -733,7 +734,8 @@ impl GameStatsRepository {
             if ids.is_empty() {
                 return Ok(Default::default());
             }
-            query = query.filter(game_sessions::Column::GameId.is_in(ids));
+            query =
+                query.filter(game_sessions::Column::GameId.is_in(ids.into_iter().map(TextUuid)));
         }
         query
             .filter(game_sessions::Column::StartTime.gte(start_timestamp))
@@ -744,7 +746,7 @@ impl GameStatsRepository {
 
     pub async fn get_statistics_distribution(
         db: &DatabaseConnection,
-        game_ids: Option<Vec<i32>>,
+        game_ids: Option<Vec<Uuid>>,
         start_date: &str,
         end_date: &str,
     ) -> Result<StatisticsDistribution, DbErr> {
@@ -754,7 +756,7 @@ impl GameStatsRepository {
 
     pub async fn get_session_summary(
         db: &DatabaseConnection,
-        game_ids: Vec<i32>,
+        game_ids: Vec<Uuid>,
         start_date: &str,
         end_date: &str,
     ) -> Result<SessionSummary, DbErr> {
@@ -768,6 +770,10 @@ pub(crate) mod tests {
     use super::*;
     use chrono::{FixedOffset, TimeZone};
     use sea_orm::{Database, Statement};
+
+    pub(crate) fn id(n: u64) -> Uuid {
+        Uuid::parse_str(&format!("01900000-0000-7000-8000-{n:012x}")).unwrap()
+    }
 
     fn timezone() -> FixedOffset {
         FixedOffset::east_opt(8 * 60 * 60).expect("固定时区应有效")
@@ -784,14 +790,14 @@ pub(crate) mod tests {
     }
 
     fn session(
-        session_id: i32,
+        session_id: u64,
         start_time: i32,
         end_time: i32,
         duration: i32,
     ) -> game_sessions::Model {
         game_sessions::Model {
-            session_id,
-            game_id: 1,
+            session_id: id(session_id).into(),
+            game_id: id(1).into(),
             start_time,
             end_time,
             duration,
@@ -808,7 +814,7 @@ pub(crate) mod tests {
             .expect("应启用外键");
         db.execute_unprepared(
             r#"CREATE TABLE games (
-                id INTEGER PRIMARY KEY,
+                id TEXT PRIMARY KEY NOT NULL,
                 id_type TEXT NOT NULL
             )"#,
         )
@@ -816,8 +822,8 @@ pub(crate) mod tests {
         .expect("应创建 games 表");
         db.execute_unprepared(
             r#"CREATE TABLE game_sessions (
-                session_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                game_id INTEGER NOT NULL,
+                session_id TEXT PRIMARY KEY NOT NULL,
+                game_id TEXT NOT NULL,
                 start_time INTEGER NOT NULL,
                 end_time INTEGER NOT NULL,
                 duration INTEGER NOT NULL,
@@ -829,7 +835,7 @@ pub(crate) mod tests {
         .expect("应创建 game_sessions 表");
         db.execute_unprepared(
             r#"CREATE TABLE game_statistics (
-                game_id INTEGER PRIMARY KEY,
+                game_id TEXT PRIMARY KEY NOT NULL,
                 total_time INTEGER,
                 session_count INTEGER,
                 last_played INTEGER,
@@ -841,7 +847,7 @@ pub(crate) mod tests {
         .expect("应创建 game_statistics 表");
         db.execute_raw(Statement::from_string(
             DatabaseBackend::Sqlite,
-            "INSERT INTO games (id, id_type) VALUES (1, 'custom')",
+            "INSERT INTO games (id, id_type) VALUES ('01900000-0000-7000-8000-000000000001', 'custom')",
         ))
         .await
         .expect("应插入测试游戏");
@@ -1029,18 +1035,18 @@ pub(crate) mod tests {
         let day = "2026-01-02";
         let (start, end) = date_range_timestamps(&Local, day, day).unwrap();
         for at in [start - 60, start, end] {
-            GameStatsRepository::record_session_with_statistics(&db, 1, at, at + 60, 1)
+            GameStatsRepository::record_session_with_statistics(&db, id(1), at, at + 60, 1)
                 .await
                 .unwrap();
         }
-        for ids in [vec![], vec![2]] {
+        for ids in [vec![], vec![id(2)]] {
             let summary = GameStatsRepository::get_session_summary(&db, ids, day, day)
                 .await
                 .unwrap();
             assert_eq!(summary.session_count, 0);
             assert!(summary.first.is_none());
         }
-        let summary = GameStatsRepository::get_session_summary(&db, vec![1], day, day)
+        let summary = GameStatsRepository::get_session_summary(&db, vec![id(1)], day, day)
             .await
             .unwrap();
         assert_eq!(summary.session_count, 1);
@@ -1053,7 +1059,7 @@ pub(crate) mod tests {
         for _ in 0..2 {
             GameStatsRepository::record_session_with_statistics(
                 &db,
-                1,
+                id(1),
                 timestamp(1, 10),
                 timestamp(1, 11),
                 60,
@@ -1061,13 +1067,13 @@ pub(crate) mod tests {
             .await
             .unwrap();
         }
-        let first = GameStatsRepository::get_sessions(&db, 1, 1, 0)
+        let first = GameStatsRepository::get_sessions(&db, id(1), 1, 0)
             .await
             .unwrap();
         let second = GameStatsRepository::get_recent_sessions_for_all(&db, None, 1, 1)
             .await
             .unwrap();
-        assert!(first[0].session_id > second[0].session_id);
+        assert!(first[0].session_id.0 > second[0].session_id.0);
     }
 
     #[tokio::test]
@@ -1076,11 +1082,16 @@ pub(crate) mod tests {
         let start_time = timestamp(1, 10);
         let end_time = timestamp(1, 12);
 
-        let inserted =
-            GameStatsRepository::record_session_with_statistics(&db, 1, start_time, end_time, 90)
-                .await
-                .expect("会话和统计应同时写入");
-        let statistics = GameStatistics::find_by_id(1)
+        let inserted = GameStatsRepository::record_session_with_statistics(
+            &db,
+            id(1),
+            start_time,
+            end_time,
+            90,
+        )
+        .await
+        .expect("会话和统计应同时写入");
+        let statistics = GameStatistics::find_by_id(id(1))
             .one(&db)
             .await
             .expect("统计查询应成功")
@@ -1090,10 +1101,10 @@ pub(crate) mod tests {
         assert_eq!(statistics.session_count, Some(1));
         assert_eq!(statistics.last_played, Some(end_time));
 
-        GameStatsRepository::delete_session_with_statistics(&db, inserted.session_id)
+        GameStatsRepository::delete_session_with_statistics(&db, inserted.session_id.0)
             .await
             .expect("会话和统计应同时更新");
-        let statistics = GameStatistics::find_by_id(1)
+        let statistics = GameStatistics::find_by_id(id(1))
             .one(&db)
             .await
             .expect("统计查询应成功")
@@ -1120,7 +1131,7 @@ pub(crate) mod tests {
 
         let result = GameStatsRepository::record_session_with_statistics(
             &db,
-            1,
+            id(1),
             timestamp(1, 10),
             timestamp(1, 12),
             90,
@@ -1141,9 +1152,15 @@ pub(crate) mod tests {
     async fn rebuild_statistics_repairs_existing_projection() {
         let db = test_database().await;
         let end_time = timestamp(1, 12);
-        GameStatsRepository::record_session_with_statistics(&db, 1, timestamp(1, 10), end_time, 90)
-            .await
-            .expect("会话写入应成功");
+        GameStatsRepository::record_session_with_statistics(
+            &db,
+            id(1),
+            timestamp(1, 10),
+            end_time,
+            90,
+        )
+        .await
+        .expect("会话写入应成功");
         db.execute_raw(Statement::from_string(
             DatabaseBackend::Sqlite,
             "UPDATE game_statistics SET total_time = 1, session_count = 99",
@@ -1151,10 +1168,10 @@ pub(crate) mod tests {
         .await
         .expect("应写入错误投影");
 
-        GameStatsRepository::rebuild_statistics(&db, 1)
+        GameStatsRepository::rebuild_statistics(&db, id(1))
             .await
             .expect("单游戏统计应重建成功");
-        let statistics = GameStatistics::find_by_id(1)
+        let statistics = GameStatistics::find_by_id(id(1))
             .one(&db)
             .await
             .expect("统计查询应成功")

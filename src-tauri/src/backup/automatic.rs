@@ -82,6 +82,9 @@ pub async fn create_auto_backup(
     )
     .await?;
 
+    if let Some(warning) = &backup.warning {
+        warnings.push(warning.clone());
+    }
     if let Err(error) = cleanup_auto_backup_batches(&backup_dir, request.max_auto_backups) {
         log::warn!("自动备份批次 {batch_id} 已创建，但清理旧批次失败: {error}");
         warnings.push(format!("清理旧自动备份失败: {error}"));

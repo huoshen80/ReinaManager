@@ -1,7 +1,7 @@
+use super::super::fs_safety::ensure_safe_existing_ancestors;
 use super::common::{
     RestorePlan, RestoreSavedataResult, commit_restored_payload, create_restore_temp_dir,
-    ensure_safe_existing_ancestors, ensure_safe_existing_object, extract_archive,
-    validate_extracted_tree,
+    ensure_safe_existing_object, extract_archive, validate_extracted_tree,
 };
 use super::service::remove_staging;
 use crate::backup::savedata::archive::{SaveEntryKind, inspect_legacy_archive};
@@ -70,7 +70,7 @@ pub(super) fn restore<R: Read + Seek>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::service::restore_for_test;
+    use super::super::service::restore_sync;
     use crate::backup::archive::create_7z_archive;
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
     use std::fs;
@@ -95,7 +95,7 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, content).unwrap();
         }
-        let archive = root.join("savedata_legacy.7z");
+        let archive = root.join("savedata_v2_misleading.7z");
         create_7z_archive(&source, &archive).unwrap();
         archive
     }
@@ -118,7 +118,7 @@ mod tests {
             fs::create_dir_all(&root).unwrap();
             let archive = archive(&root, &files);
             let target = root.join("game/SaveData");
-            let result = restore_for_test(&archive, &target).unwrap();
+            let result = restore_sync(&archive, &target, 1).unwrap();
             assert!(target.is_dir());
             assert!(!result.replaced_existing);
             assert_eq!(fs::read_dir(&target).unwrap().count(), top_level_count);
@@ -134,7 +134,7 @@ mod tests {
         let target = root.join("game/save.dat");
         fs::create_dir_all(target.parent().unwrap()).unwrap();
         fs::write(&target, b"current").unwrap();
-        assert!(restore_for_test(&archive, &target).is_err());
+        assert!(restore_sync(&archive, &target, 1).is_err());
         assert_eq!(fs::read(target).unwrap(), b"current");
         fs::remove_dir_all(root).unwrap();
     }
@@ -143,7 +143,7 @@ mod tests {
     fn unsafe_archive_does_not_touch_existing_target() {
         let root = root("unsafe");
         fs::create_dir_all(&root).unwrap();
-        let archive = root.join("savedata_legacy.7z");
+        let archive = root.join("savedata_v2_misleading.7z");
         let mut writer = ArchiveWriter::create(&archive).unwrap();
         writer
             .push_archive_entry(ArchiveEntry::new_file("../escape"), Some(&b"x"[..]))
@@ -152,7 +152,7 @@ mod tests {
         let target = root.join("game/SaveData");
         fs::create_dir_all(&target).unwrap();
         fs::write(target.join("current"), b"keep").unwrap();
-        assert!(restore_for_test(&archive, &target).is_err());
+        assert!(restore_sync(&archive, &target, 1).is_err());
         assert_eq!(fs::read(target.join("current")).unwrap(), b"keep");
         assert!(!root.join("escape").exists());
         fs::remove_dir_all(root).unwrap();

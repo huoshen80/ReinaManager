@@ -6,7 +6,7 @@ use super::{
         set_task_cancelled, set_task_paused, set_task_stage,
     },
     types::{
-        GAME_INSTALL_TASK_TYPE, GameInstallResultV1, TaskControl, TaskFailure, TaskRuntimeState,
+        GAME_INSTALL_TASK_TYPE, GameInstallResultV2, TaskControl, TaskFailure, TaskRuntimeState,
     },
     workflow::{
         emit_game_install_failed, game_directory_name, parse_game_install_payload,
@@ -155,8 +155,9 @@ async fn run_game_install_task(
         && Path::new(&result.install_path).is_dir()
     {
         save_game_install_result(db, task.id, &result).await?;
+        let installed_path = std::path::PathBuf::from(&result.install_path);
         prepare_game_import(app, db, &task, request, result, control).await?;
-        cleanup_task_artifacts(&payload, task.id).await;
+        cleanup_task_artifacts(&payload, task.id, &installed_path).await;
         return Ok(());
     }
 
@@ -265,10 +266,10 @@ async fn run_game_install_task(
     .map_err(|error| TaskFailure::new("organize_task_failed", error.to_string()))?
     .map_err(|message| TaskFailure::new("organize_failed", message))?;
     let configured_install_path = payload.configured_path_for(&final_root)?;
-    let result = GameInstallResultV1::partial(&final_root, configured_install_path, None);
+    let result = GameInstallResultV2::partial(&final_root, configured_install_path, None);
     // 先保存正式目录 checkpoint；应用崩溃后可跳过下载和解压，从扫描阶段恢复。
     save_game_install_result(db, task.id, &result).await?;
     prepare_game_import(app, db, &task, request, result, control).await?;
-    cleanup_task_artifacts(&payload, task.id).await;
+    cleanup_task_artifacts(&payload, task.id, &final_root).await;
     Ok(())
 }

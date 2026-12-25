@@ -10,8 +10,8 @@ use super::custom_data::CustomData;
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Serialize, Deserialize)]
 #[sea_orm(table_name = "games")]
 pub struct Model {
-    #[sea_orm(primary_key)]
-    pub id: i32,
+    #[sea_orm(primary_key, auto_increment = false)]
+    pub id: TextUuid,
 
     #[sea_orm(column_type = "Text")]
     pub id_type: String,
@@ -48,44 +48,36 @@ pub struct Model {
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
 pub enum Relation {
     #[sea_orm(has_many = "super::game_collection_link::Entity")]
-    GameCollectionLink,
+    CollectionLink,
     #[sea_orm(has_many = "super::game_sources::Entity")]
-    GameSources,
+    Sources,
     #[sea_orm(has_many = "super::game_sessions::Entity")]
-    GameSessions,
+    Sessions,
     #[sea_orm(has_one = "super::game_statistics::Entity")]
-    GameStatistics,
-    #[sea_orm(has_many = "super::savedata::Entity")]
-    Savedata,
+    Statistics,
 }
 
 impl Related<super::game_collection_link::Entity> for Entity {
     fn to() -> RelationDef {
-        Relation::GameCollectionLink.def()
+        Relation::CollectionLink.def()
     }
 }
 
 impl Related<super::game_sources::Entity> for Entity {
     fn to() -> RelationDef {
-        Relation::GameSources.def()
+        Relation::Sources.def()
     }
 }
 
 impl Related<super::game_sessions::Entity> for Entity {
     fn to() -> RelationDef {
-        Relation::GameSessions.def()
+        Relation::Sessions.def()
     }
 }
 
 impl Related<super::game_statistics::Entity> for Entity {
     fn to() -> RelationDef {
-        Relation::GameStatistics.def()
-    }
-}
-
-impl Related<super::savedata::Entity> for Entity {
-    fn to() -> RelationDef {
-        Relation::Savedata.def()
+        Relation::Statistics.def()
     }
 }
 

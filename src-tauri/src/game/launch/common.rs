@@ -119,10 +119,13 @@ pub struct ValidatedLocalLaunch {
 pub async fn launch_game<R: Runtime>(
     app_handle: AppHandle<R>,
     db: State<'_, DatabaseConnection>,
-    game_id: u32,
+    game_id: crate::entity::identity::EntityId,
     args: Option<Vec<String>>,
     time_tracking_mode: TimeTrackingMode,
 ) -> Result<LaunchResult, String> {
+    let game_id = game_id.0;
+    let _guard = crate::backup::common::acquire_database_backup_operation_lock().await;
+    crate::backup::common::ensure_database_backup_available()?;
     let launch = launch_game_inner(app_handle.clone(), db, game_id, args, time_tracking_mode);
     Ok(
         track_launch(&app_handle, game_id, time_tracking_mode, launch)
@@ -131,8 +134,11 @@ pub async fn launch_game<R: Runtime>(
     )
 }
 
-pub async fn load_game(db: &DatabaseConnection, game_id: u32) -> Result<FullGameData, String> {
-    GamesRepository::find_by_id(db, game_id as i32)
+pub async fn load_game(
+    db: &DatabaseConnection,
+    game_id: uuid::Uuid,
+) -> Result<FullGameData, String> {
+    GamesRepository::find_by_id(db, game_id)
         .await
         .map_err(|error| format!("查询游戏失败: {error}"))?
         .ok_or_else(|| format!("游戏不存在: {game_id}"))
@@ -192,7 +198,7 @@ pub fn validate_local_launch(game: &FullGameData) -> Result<ValidatedLocalLaunch
 
 pub fn validate_and_open_steam<R: Runtime>(
     app_handle: &AppHandle<R>,
-    game_id: u32,
+    game_id: uuid::Uuid,
     steam_launch_id: Option<&str>,
     #[cfg(target_os = "windows")] game_dir: Option<&str>,
     args: Option<&[String]>,
@@ -266,7 +272,7 @@ mod tests {
     fn local_launch_distinguishes_missing_paths_and_wrong_types() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut game: FullGameData = serde_json::from_value(json!({
-            "id": 1,
+            "id": uuid::Uuid::now_v7(),
             "id_type": "custom",
             "launch_type": "local",
             "localpath": root,

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[sea_orm(table_name = "game_sources")]
 pub struct Model {
     #[sea_orm(primary_key, auto_increment = false)]
-    pub game_id: i32,
+    pub game_id: TextUuid,
     #[sea_orm(primary_key, auto_increment = false, column_type = "Text")]
     pub source: String,
     #[sea_orm(column_type = "Text", nullable)]

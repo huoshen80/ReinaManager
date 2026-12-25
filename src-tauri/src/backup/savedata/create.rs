@@ -1,8 +1,7 @@
 use super::archive::create_savedata_archive;
-use super::maintenance::{
-    acquire_savedata_backup_operation_lock, cleanup_old_backups, resolve_savedata_backup_root,
-};
-use crate::backup::common::next_backup_filename as allocate_backup_filename;
+use super::files::scan;
+use super::fs_safety::ensure_safe_existing_ancestors;
+use super::maintenance::{acquire_savedata_backup_operation_lock, resolve_savedata_backup_root};
 use crate::database::repository::games_repository::GamesRepository;
 use chrono::Utc;
 use sea_orm::DatabaseConnection;
@@ -23,127 +22,126 @@ pub struct BackupInfo {
 #[command]
 pub async fn create_savedata_backup(
     db: State<'_, DatabaseConnection>,
-    game_id: i64,
+    game_id: crate::entity::identity::EntityId,
     source_path: String,
 ) -> Result<BackupInfo, String> {
+    let game_id = game_id.0;
     let _operation_guard = acquire_savedata_backup_operation_lock().await;
+    crate::backup::common::ensure_database_backup_available()?;
     let source_path = reina_path::resolve_user_path(&source_path)
         .map_err(|error| format!("存档路径解析失败: {error}"))?;
-    let source_for_check = source_path.clone();
-    tokio::task::spawn_blocking(move || fs::symlink_metadata(&source_for_check))
+    let game = GamesRepository::find_by_id(&db, game_id)
         .await
-        .map_err(|error| format!("检查源存档失败: {error}"))?
-        .map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                "源存档文件或文件夹不存在".to_string()
-            } else {
-                format!("检查源存档失败: {error}")
-            }
-        })?;
-    let backup_root = resolve_savedata_backup_root(&db).await?;
-    let game_backup_dir = backup_root.join(format!("game_{game_id}"));
-    let now = Utc::now();
-    let directory_for_setup = game_backup_dir.clone();
-    let backup_filename = tokio::task::spawn_blocking(move || {
-        fs::create_dir_all(&directory_for_setup)
-            .map_err(|error| format!("创建备份目录失败: {error}"))?;
-        next_backup_filename(&directory_for_setup, game_id, now)
+        .map_err(|e| format!("获取游戏失败: {e}"))?
+        .ok_or("游戏不存在")?;
+    let dir = resolve_savedata_backup_root(&db)
+        .await?
+        .join(game_id.to_string());
+    tokio::task::spawn_blocking(move || {
+        let now = Utc::now();
+        ensure_safe_existing_ancestors(&dir)?;
+        let file = reina_path::next_backup_filename(
+            &dir,
+            "",
+            &now.format(reina_path::BACKUP_UTC_FORMAT).to_string(),
+            ".7z",
+        )?;
+        let path = dir.join(&file);
+        let file_size = create_savedata_archive(&source_path, &path)
+            .map_err(|e| format!("创建存档归档失败: {e}"))?;
+        if let Err(error) = cleanup_old_backups(&dir, game_id, &file, game.maxbackups.unwrap_or(20))
+        {
+            log::warn!("新备份已创建，但清理旧备份失败 game_id={game_id}: {error}");
+        }
+        Ok(BackupInfo {
+            folder_name: file,
+            backup_time: now.timestamp(),
+            file_size,
+            backup_path: path.to_string_lossy().into_owned(),
+        })
     })
     .await
-    .map_err(|error| format!("准备备份目录任务失败: {error}"))??;
-    let backup_file_path = game_backup_dir.join(&backup_filename);
-    let archive_source = source_path.clone();
-    let archive_path = backup_file_path.clone();
-    let archive_result = tokio::task::spawn_blocking(move || {
-        create_savedata_archive(&archive_source, &archive_path)
-            .map_err(|error| format!("创建压缩包失败: {error}"))
-    })
-    .await;
-    let backup_size = match archive_result {
-        Ok(result) => result?,
-        Err(error) => {
-            return Err(remove_failed_archive(
-                &backup_file_path,
-                format!("备份任务异常退出: {error}"),
-            )
-            .await);
-        }
-    };
+    .map_err(|error| format!("备份任务异常退出: {error}"))?
+}
 
-    let game_id = match i32::try_from(game_id) {
-        Ok(game_id) => game_id,
-        Err(_) => {
-            return Err(remove_failed_archive(
-                &backup_file_path,
-                "游戏 ID 超出数据库范围".to_string(),
-            )
-            .await);
-        }
-    };
-    let database_size = match i64::try_from(backup_size) {
-        Ok(database_size) => database_size,
-        Err(_) => {
-            return Err(remove_failed_archive(
-                &backup_file_path,
-                "备份文件大小超出数据库范围".to_string(),
-            )
-            .await);
-        }
-    };
-    let backup_id = match GamesRepository::save_savedata_record(
-        &db,
-        game_id,
-        &backup_filename,
-        now.timestamp(),
-        database_size,
-    )
-    .await
-    {
-        Ok(backup_id) => backup_id,
-        Err(error) => {
-            return Err(remove_failed_archive(
-                &backup_file_path,
-                format!("保存存档备份记录失败: {error}"),
-            )
-            .await);
-        }
-    };
-
-    // 新归档已登记后再清理历史记录；清理失败不应把有效的新备份报告为失败。
-    if let Err(error) = cleanup_old_backups(&db, &game_backup_dir, game_id, backup_id).await {
-        log::warn!("新备份已创建，但清理旧备份失败 game_id={game_id}: {error}");
+fn cleanup_old_backups(
+    dir: &Path,
+    game_id: uuid::Uuid,
+    protected: &str,
+    limit: i32,
+) -> Result<(), String> {
+    if limit < 1 {
+        return Err("最大备份数量无效".into());
     }
-    log::info!(
-        "存档备份创建成功 game_id={} file={} size={} bytes",
-        game_id,
-        backup_filename,
-        backup_size
-    );
-    Ok(BackupInfo {
-        folder_name: backup_filename,
-        backup_time: now.timestamp(),
-        file_size: backup_size,
-        backup_path: backup_file_path.to_string_lossy().into_owned(),
-    })
+    let records = scan(dir, game_id)?;
+    if records.len() <= limit as usize {
+        return Ok(());
+    }
+    // 新归档始终占一份，损坏或无法核验的文件不挤占可用备份的名额。
+    let mut kept = 1;
+    for record in records.into_iter().filter(|r| r.file != protected) {
+        let path = dir.join(&record.file);
+        if let Err(error) =
+            super::archive::inspect::validate_for_cleanup(&path, record.format_version)
+        {
+            log::warn!("跳过无法验证的历史备份 {}: {error}", path.display());
+            continue;
+        }
+        if kept < limit {
+            kept += 1;
+            continue;
+        }
+        fs::remove_file(&path).map_err(|e| format!("删除历史备份 {} 失败: {e}", record.file))?;
+    }
+    Ok(())
 }
 
-fn next_backup_filename(
-    backup_dir: &Path,
-    game_id: i64,
-    now: chrono::DateTime<Utc>,
-) -> Result<String, String> {
-    let prefix = format!("savedata_v2_{game_id}_");
-    let timestamp = now.format("%Y%m%d_%H%M%S").to_string();
-    allocate_backup_filename(backup_dir, &prefix, &timestamp, ".7z")
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backup::savedata::files::checked_backup;
+    use uuid::Uuid;
 
-async fn remove_failed_archive(path: &Path, error: String) -> String {
-    let path = path.to_path_buf();
-    let cleanup_result = tokio::task::spawn_blocking(move || fs::remove_file(&path)).await;
-    match cleanup_result {
-        Ok(Ok(())) => error,
-        Ok(Err(cleanup_error)) if cleanup_error.kind() == std::io::ErrorKind::NotFound => error,
-        Err(cleanup_error) => format!("{error}；同时清理未登记归档任务失败: {cleanup_error}"),
-        Ok(Err(cleanup_error)) => format!("{error}；同时清理未登记归档失败: {cleanup_error}"),
+    #[test]
+    fn same_second_backups_are_distinct_and_cleanup_only_removes_verified_archives() {
+        let root = std::env::temp_dir().join(Uuid::now_v7().to_string());
+        let game = Uuid::now_v7();
+        let dir = root.join(game.to_string());
+        fs::create_dir_all(&dir).unwrap();
+        let save = root.join("slot.dat");
+        fs::write(&save, b"data").unwrap();
+        let stamp = "20261224_012345Z";
+        let first = format!("{stamp}.7z");
+        create_savedata_archive(&save, &dir.join(&first)).unwrap();
+        let second = reina_path::next_backup_filename(&dir, "", stamp, ".7z").unwrap();
+        create_savedata_archive(&save, &dir.join(&second)).unwrap();
+        let foreign = "20261224_012346Z.7z";
+        fs::write(dir.join(foreign), b"other").unwrap();
+        let old = "v1_20251219_054139Z_001.7z";
+        let source = root.join("saves");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("first.dat"), b"first").unwrap();
+        fs::write(source.join("second.dat"), b"second").unwrap();
+        crate::backup::archive::create_7z_archive(&source, &dir.join(old)).unwrap();
+        let broken = "v1_20251218_054139Z.7z";
+        fs::write(dir.join(broken), b"broken").unwrap();
+        let files = scan(&dir, game).unwrap();
+        assert_eq!(files.len(), 5);
+        assert_eq!(files[3].file, old);
+        assert_eq!(files[3].format_version, 1);
+        assert_eq!(files[1].format_version, 2);
+        assert_eq!(files[1].file, second);
+        assert_eq!(files[2].file, first);
+        assert!(checked_backup(&root, game, "../slot.dat").is_err());
+        assert!(cleanup_old_backups(&dir, game, &second, 0).is_err());
+        cleanup_old_backups(&dir, game, &second, 2).unwrap();
+        assert!(!dir.join(old).exists());
+        assert!(dir.join(&first).exists());
+        cleanup_old_backups(&dir, game, &second, 1).unwrap();
+        assert!(!dir.join(first).exists());
+        for name in [second.as_str(), foreign, broken] {
+            assert!(dir.join(name).is_file());
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 }

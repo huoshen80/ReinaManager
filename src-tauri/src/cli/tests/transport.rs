@@ -176,7 +176,8 @@ async fn saturated_queue_rejects_excess_work_but_answers_ping() {
         |_| {},
     ));
     let mut clients = tokio::task::JoinSet::new();
-    for id in 1..=12 {
+    for _ in 0..12 {
+        let id = uuid::Uuid::now_v7();
         clients.spawn(async move { call(port, "secret", Request::GameGet { id }).await });
     }
     let reply = tokio::time::timeout(Duration::from_secs(2), clients.join_next())

@@ -21,7 +21,10 @@ fn map_clipboard_error(error: arboard::Error) -> String {
 ///
 /// 该文件只用于前端保存前预览，由资料保存工作流复制到正式封面目录。
 #[command]
-pub async fn import_clipboard_image_to_temp(game_id: u32) -> Result<String, String> {
+pub async fn import_clipboard_image_to_temp(
+    game_id: crate::entity::identity::EntityId,
+) -> Result<String, String> {
+    let game_id = game_id.0;
     let mut clipboard = Clipboard::new().map_err(map_clipboard_error)?;
     let clipboard_image = clipboard.get_image().map_err(map_clipboard_error)?;
     let width = u32::try_from(clipboard_image.width)

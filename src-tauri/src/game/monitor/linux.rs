@@ -89,7 +89,7 @@ pub async fn monitor_game<R: Runtime>(
     app_handle: AppHandle<R>,
     db: DatabaseConnection,
     time_tracking_mode: TimeTrackingMode,
-    game_id: u32,
+    game_id: uuid::Uuid,
     process_id: u32,
     target: MonitorTarget,
 ) {
@@ -136,11 +136,11 @@ pub async fn monitor_game<R: Runtime>(
 ///
 /// # Returns
 /// 成功返回终止的进程数量，失败返回错误信息
-pub async fn stop_game_session(game_id: u32) -> Result<u32, String> {
+pub async fn stop_game_session(game_id: uuid::Uuid) -> Result<u32, String> {
     stop_game_unit(game_id).await.map(|_| 1)
 }
 
-async fn stop_game_unit(game_id: u32) -> Result<(), String> {
+async fn stop_game_unit(game_id: uuid::Uuid) -> Result<(), String> {
     // 1. 连接到 Session Bus (对应 --user)
     //    scope 停止时 systemd 会终止其 cgroup 内的全部进程
     let proxy = get_manager_proxy().await.map_err(|e| {
@@ -503,7 +503,7 @@ async fn run_game_monitor(
     app_handle: &AppHandle<impl Runtime>,
     db: &DatabaseConnection,
     time_tracking_mode: TimeTrackingMode,
-    game_id: u32,
+    game_id: uuid::Uuid,
     target: &MonitorTarget,
 ) -> Result<(), String> {
     let target_label = target.describe();

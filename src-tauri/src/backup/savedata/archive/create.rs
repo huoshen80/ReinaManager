@@ -1,9 +1,22 @@
 use super::inspect::inspect_archive_path;
 use crate::backup::archive::ZSTD_COMPRESSION_LEVEL;
-use crate::backup::savedata::fs_safety::reject_path_redirector;
+use crate::backup::savedata::fs_safety::{ensure_safe_existing_ancestors, reject_path_redirector};
 use sevenz_rust2::{ArchiveEntry, ArchiveWriter, encoder_options::ZstandardOptions};
 use std::fs::{self, File, OpenOptions};
 use std::path::Path;
+
+struct PendingArchive<'a>(Option<&'a Path>);
+
+impl Drop for PendingArchive<'_> {
+    fn drop(&mut self) {
+        if let Some(path) = self.0
+            && let Err(error) = fs::remove_file(path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            log::warn!("清理未完成归档失败 {}: {error}", path.display());
+        }
+    }
+}
 
 pub(in crate::backup::savedata) fn create_savedata_archive(
     source_path: &Path,
@@ -11,50 +24,49 @@ pub(in crate::backup::savedata) fn create_savedata_archive(
 ) -> Result<u64, Box<dyn std::error::Error>> {
     let source_metadata = fs::symlink_metadata(source_path)?;
     reject_special_metadata(&source_metadata, source_path)?;
-    reject_archive_inside_source(source_path, archive_path)?;
     let root_name = source_path
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or("存档路径没有有效名称")?
         .to_string();
     if let Some(parent) = archive_path.parent() {
+        ensure_safe_existing_ancestors(parent)?;
         fs::create_dir_all(parent)?;
     }
+    reject_archive_inside_source(source_path, archive_path)?;
     let output = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(archive_path)?;
-    let result = (|| -> Result<u64, Box<dyn std::error::Error>> {
-        let mut writer = ArchiveWriter::new(output)?;
-        writer.set_content_methods(vec![
-            ZstandardOptions::from_level(ZSTD_COMPRESSION_LEVEL).into(),
-        ]);
-        if source_metadata.is_dir() {
-            push_directory(&mut writer, source_path, &root_name)
-        } else {
-            writer
-                .push_archive_entry(
-                    ArchiveEntry::from_path(source_path, root_name),
-                    Some(File::open(source_path)?),
-                )
-                .map(|_| ())
-                .map_err(|error| error.into())
-        }?;
-        writer.finish()?;
-        let info = inspect_archive_path(archive_path)?;
-        log::debug!(
-            "存档归档预检成功 root={} kind={:?} entries={} bytes={}",
-            info.root_name,
-            info.root_kind,
-            info.entry_count,
-            info.total_size
-        );
-        Ok(fs::metadata(archive_path)?.len())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(archive_path);
-    }
-    result
+    // 仅在独占创建成功后接管清理，写入失败或任务 panic 均不能误删同名文件。
+    let mut pending = PendingArchive(Some(archive_path));
+    let mut writer = ArchiveWriter::new(output)?;
+    writer.set_content_methods(vec![
+        ZstandardOptions::from_level(ZSTD_COMPRESSION_LEVEL).into(),
+    ]);
+    if source_metadata.is_dir() {
+        push_directory(&mut writer, source_path, &root_name)
+    } else {
+        writer
+            .push_archive_entry(
+                ArchiveEntry::from_path(source_path, root_name),
+                Some(File::open(source_path)?),
+            )
+            .map(|_| ())
+            .map_err(|error| error.into())
+    }?;
+    writer.finish()?;
+    let info = inspect_archive_path(archive_path)?;
+    log::debug!(
+        "存档归档预检成功 root={} kind={:?} entries={} bytes={}",
+        info.root_name,
+        info.root_kind,
+        info.entry_count,
+        info.total_size
+    );
+    let size = fs::metadata(archive_path)?.len();
+    pending.0 = None;
+    Ok(size)
 }
 
 fn push_directory(
@@ -152,6 +164,9 @@ mod tests {
             }
             let archive = root.join(format!("{name}.7z"));
             create_savedata_archive(&source, &archive).unwrap();
+            let original = fs::read(&archive).unwrap();
+            assert!(create_savedata_archive(&source, &archive).is_err());
+            assert_eq!(fs::read(&archive).unwrap(), original);
             let info = inspect_archive_path(&archive).unwrap();
             assert_eq!((info.root_name.as_str(), info.root_kind), (name, kind));
         }

@@ -103,16 +103,28 @@ pub(super) async fn backup_data_archive_to(
         } else {
             backup_database_file_to(db, &staging.join("data"), "reina_manager.db").await?;
         }
-        // 缺少封面目录是正常情况，其他读取错误必须中止完整数据备份。
+        // 冷备份时连接已关闭；热备份也以快照时刻的资产归属为准。
+        let mut expected =
+            crate::backup::covers::snapshot_covers(&staging.join("data/reina_manager.db")).await?;
         for covers_dir in covers_dirs {
             match fs::symlink_metadata(covers_dir) {
                 Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
-                    scan_and_copy_custom_covers(covers_dir, &staging.join("covers"))?;
+                    scan_and_copy_custom_covers(
+                        covers_dir,
+                        &staging.join("covers"),
+                        expected.as_mut(),
+                    )?;
                 }
                 Ok(_) => return Err("封面路径不是目录，无法备份".into()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(format!("读取封面目录失败: {e}")),
             }
+        }
+        let missing = expected.map_or(0, |files| files.len());
+        let warning = (missing > 0)
+            .then(|| format!("数据库已备份，缺少 {missing} 张自定义封面；请保留原资源目录"));
+        if let Some(warning) = &warning {
+            log::warn!("{warning}");
         }
         create_7z_archive(&staging, &temporary_archive)
             .map_err(|e| format!("创建数据备份失败: {e}"))?;
@@ -126,6 +138,7 @@ pub(super) async fn backup_data_archive_to(
             success: true,
             path: Some(archive_path.to_string_lossy().into_owned()),
             message: "数据备份成功".to_string(),
+            warning,
         })
     }
     .await;
@@ -192,6 +205,7 @@ pub(super) async fn backup_database_file_to(
         success: true,
         path: Some(target_path_str),
         message: "数据库备份成功".to_string(),
+        warning: None,
     })
 }
 
@@ -227,12 +241,14 @@ pub(super) fn copy_database_file_cold_to(
         success: true,
         path: Some(path_str),
         message: "数据库备份成功".to_string(),
+        warning: None,
     })
 }
 
 /// 先在同目录副本中校验、迁移，再以改名保留旧库并提交新库。
 #[command]
 pub async fn import_database(
+    app: tauri::AppHandle,
     source_path: String,
     allow_backup_failure: Option<bool>,
     db: State<'_, DatabaseConnection>,
@@ -241,6 +257,7 @@ pub async fn import_database(
         Path::new(&source_path),
         allow_backup_failure.unwrap_or(false),
         db.inner(),
+        &app,
     )
     .await;
     if ensure_database_backup_available().is_err() {
@@ -253,10 +270,19 @@ pub(crate) async fn restore_library(
     source: &Path,
     allow_backup_failure: bool,
     db: &DatabaseConnection,
+    app: &tauri::AppHandle,
 ) -> Result<ImportResult, String> {
     let target = get_db_path()?;
     let covers = reina_path::get_base_data_dir()?.join("covers");
-    import_database_at_paths(source, &target, &covers, allow_backup_failure, db).await
+    import_database_at_paths(
+        source,
+        &target,
+        &covers,
+        allow_backup_failure,
+        db,
+        Some(app),
+    )
+    .await
 }
 
 async fn import_database_at_paths(
@@ -265,6 +291,7 @@ async fn import_database_at_paths(
     covers: &Path,
     allow_backup_failure: bool,
     db: &DatabaseConnection,
+    app: Option<&tauri::AppHandle>,
 ) -> Result<ImportResult, String> {
     if !source.is_absolute() || !source.is_file() {
         return Err("请选择有效的备份文件绝对路径".into());
@@ -285,6 +312,7 @@ async fn import_database_at_paths(
                 allow_backup_failure,
                 db,
                 Some(&extracted.join("covers")),
+                app,
             )
             .await
         }
@@ -296,7 +324,7 @@ async fn import_database_at_paths(
         }
         result
     } else {
-        import_prepared_database(source, target, covers, allow_backup_failure, db, None).await
+        import_prepared_database(source, target, covers, allow_backup_failure, db, None, app).await
     }
 }
 
@@ -347,6 +375,7 @@ async fn import_prepared_database(
     allow_backup_failure: bool,
     db: &DatabaseConnection,
     imported_covers: Option<&Path>,
+    app: Option<&tauri::AppHandle>,
 ) -> Result<ImportResult, String> {
     if !source.is_absolute() {
         return Err("源数据库路径必须是绝对路径".into());
@@ -369,6 +398,16 @@ async fn import_prepared_database(
     let _cli_guard = crate::cli::pause_database().await;
     let _operation_guard = acquire_database_backup_operation_lock().await;
     ensure_database_backup_available()?;
+    if let Some(app) = app {
+        use tauri::Manager;
+        if crate::game::monitor::has_sessions()
+            || app.state::<crate::install::TaskRuntimeState>().is_busy()
+        {
+            return Err("请先关闭游戏并暂停或取消正在运行的安装任务，再导入数据库".into());
+        }
+    }
+    let savedata_guard =
+        crate::backup::savedata::maintenance::acquire_savedata_backup_operation_lock().await;
 
     let staged = temporary_sibling_path(target, "reina-importing")?;
     let rollback = temporary_sibling_path(target, "reina-before-import")?;
@@ -455,6 +494,7 @@ async fn import_prepared_database(
                 ));
             }
             // 清理函数会自行取得操作锁，且必须读取已经替换的新库。
+            drop(savedata_guard);
             drop(_operation_guard);
             let mut warnings = Vec::new();
             if backup_error.is_some() {
@@ -641,7 +681,7 @@ async fn validate_and_migrate_import(
             .await
             .map_err(|error| import_error("数据库迁移失败，旧数据未改动", error))?;
         if let Some(covers) = imported_covers {
-            let result = crate::utils::legacy_migration::run_startup_migrations_at(
+            let result = crate::utils::legacy_migration::migrate_covers_at(
                 &connection,
                 covers,
                 covers,
@@ -664,6 +704,18 @@ async fn validate_and_migrate_import(
         {
             return Err("数据库外键检查失败，存在引用缺失的数据".into());
         }
+        // 整库导入无法证明本机的旧整数任务和封面目录属于导入库，禁止自动认领。
+        connection.execute_unprepared("
+            UPDATE cover_assets SET legacy_filename=NULL WHERE legacy_filename IS NOT NULL;
+            UPDATE tasks SET
+                error_code='legacy_task_detached',
+                status=CASE WHEN status IN ('pending','running','paused') THEN 'failed' ELSE status END,
+                error_message=CASE WHEN status IN ('pending','running','paused') THEN '安装任务来自导入库，请重新创建任务' ELSE error_message END
+            WHERE error_code IS NOT 'unsupported_legacy_task';
+        ").await.map_err(|error| import_error("隔离导入库的本机资源失败", error))?;
+        migration::validate_identity_database(&connection)
+            .await
+            .map_err(|error| import_error("数据库身份结构校验失败，无法导入", error))?;
         connection
             .execute_unprepared("PRAGMA journal_mode = DELETE")
             .await
@@ -1012,6 +1064,66 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn uuid_archive_keeps_only_linked_covers_and_preserves_game_id() {
+        let root = test_directory("identity_archive");
+        let db = test_connection(&root.join("source.db")).await;
+        Migrator::up(&db, None).await.unwrap();
+        let game = uuid::Uuid::now_v7();
+        let cover = uuid::Uuid::now_v7();
+        db.execute_unprepared(&format!("INSERT INTO games(id,id_type) VALUES('{game}','custom');
+            INSERT INTO cover_assets(id,game_id,kind,extension) VALUES('{cover}','{game}','custom','png')")).await.unwrap();
+        let covers = root.join("covers");
+        fs::create_dir_all(covers.join("custom")).unwrap();
+        fs::create_dir_all(covers.join("game_1")).unwrap();
+        fs::write(covers.join("game_1/cover_1_png_123"), b"legacy").unwrap();
+        fs::write(covers.join("custom/unrelated.png"), b"unrelated").unwrap();
+        let archive = root.join("missing.7z");
+        assert!(
+            super::backup_data_archive_to(&db, &[&covers], &archive, None, false)
+                .await
+                .unwrap()
+                .warning
+                .is_some()
+        );
+        fs::write(
+            covers.join(format!("custom/{cover}.png")),
+            crate::game::cover::assets::tests::png(),
+        )
+        .unwrap();
+        let archive = root.join("ready.7z");
+        assert!(
+            super::backup_data_archive_to(&db, &[&covers], &archive, None, false)
+                .await
+                .unwrap()
+                .warning
+                .is_none()
+        );
+        db.close().await.unwrap();
+        let output = root.join("output");
+        fs::create_dir(&output).unwrap();
+        super::extract_data_archive(&archive, &output).unwrap();
+        assert!(!output.join("covers/game_1").exists());
+        assert!(!output.join("covers/custom/unrelated.png").exists());
+        assert!(output.join(format!("covers/custom/{cover}.png")).is_file());
+        let imported = output.join("data/reina_manager.db");
+        validate_and_migrate_import(&imported, Some(&output.join("covers")))
+            .await
+            .unwrap();
+        let restored = test_connection(&imported).await;
+        let paths = crate::game::cover::assets::game_asset_paths_at(
+            &restored,
+            game,
+            &output.join("covers"),
+            Some("custom"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(paths, [output.join(format!("covers/custom/{cover}.png"))]);
+        restored.close().await.unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn migration_archive_restores_legacy_covers_before_commit_and_rejects_broken_images() {
         let root = test_directory("legacy_archive");
         let source = root.join("source.db");
@@ -1057,7 +1169,18 @@ mod tests {
                 let restored = test_connection(&imported).await;
                 let paths = crate::game::cover::assets::game_asset_paths_at(
                     &restored,
-                    1,
+                    restored
+                        .query_one_raw(sea_orm::Statement::from_string(
+                            sea_orm::DbBackend::Sqlite,
+                            "SELECT id FROM games WHERE id_type='bgm'",
+                        ))
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .try_get::<String>("", "id")
+                        .unwrap()
+                        .parse()
+                        .unwrap(),
                     &imported_covers,
                     Some("custom"),
                 )
@@ -1065,7 +1188,7 @@ mod tests {
                 .unwrap();
                 assert_eq!(paths.len(), 1);
                 assert!(paths[0].is_file());
-                assert!(!imported_old.exists());
+                assert_eq!(fs::read(&imported_old).unwrap(), png);
                 crate::game::cover::assets::clean_unused_covers_at(
                     &restored,
                     &imported_covers,
@@ -1258,7 +1381,7 @@ mod tests {
                 assert!(!fs::read(&source).unwrap().is_empty());
             }
             let source_original = fs::read(&source).unwrap();
-            let error = import_database_at_paths(&source, &target, &covers, false, &current)
+            let error = import_database_at_paths(&source, &target, &covers, false, &current, None)
                 .await
                 .unwrap_err();
             assert!(
@@ -1308,6 +1431,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn restored_tasks_keep_integer_ids_but_never_resume_foreign_downloads() {
+        let root = test_directory("task-import");
+        let staged = root.join("staged.db");
+        let db = test_connection(&staged).await;
+        Migrator::up(&db, Some(23)).await.unwrap();
+        let backup_root = root.join("backups");
+        fs::create_dir_all(backup_root.join("game_8")).unwrap();
+        let file = backup_root.join("game_8/savedata_v2_8_20251219_054139.7z");
+        fs::write(&file, b"original").unwrap();
+        db.execute_raw(sea_orm::Statement::from_sql_and_values(
+            sea_orm::DbBackend::Sqlite,
+            "INSERT INTO user(id,save_root_path) VALUES(1,?)",
+            [backup_root.to_string_lossy().to_string().into()],
+        ))
+        .await
+        .unwrap();
+        db.execute_unprepared(r#"INSERT INTO games(id,id_type) VALUES(8,'custom');
+            INSERT INTO savedata(game_id,file,backup_time,file_size) VALUES(8,'savedata_v2_8_20251219_054139.7z',123,8);
+            INSERT INTO tasks(id,task_type,title,status,payload_json,result_json,created_at,updated_at) VALUES
+            (12,'game_install','下载','pending','{"v":1}',NULL,1,1),
+            (18,'game_install','完成','completed','{"v":1}','{"version":1,"install_path":"D:/game","game_id":8}',1,1)"#).await.unwrap();
+        db.close().await.unwrap();
+        validate_and_migrate_import(&staged, None).await.unwrap();
+        let db = test_connection(&staged).await;
+        let plan = migration::savedata_migration_path(&db).await.unwrap();
+        assert!(!plan.exists());
+        // 旧库升级时遗留的清单不能仅凭相同的整数 ID 接管另一个库的存档。
+        fs::write(
+            &plan,
+            serde_json::json!({
+                "save_root_path":backup_root,
+                "files":[{"game_id":uuid::Uuid::now_v7().to_string(),"old_id":8,
+                    "file":"savedata_v2_8_20251219_054139.7z","size":8}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        crate::utils::legacy_migration::m20261201_000003_migrate_savedata(&db)
+            .await
+            .unwrap();
+        assert!(!plan.exists());
+        assert_eq!(fs::read(file).unwrap(), b"original");
+        assert_eq!(fs::read_dir(backup_root).unwrap().count(), 1);
+        assert!(
+            crate::install::recover_interrupted_tasks(&db)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let row = db.query_one_raw(sea_orm::Statement::from_string(sea_orm::DbBackend::Sqlite,
+            "SELECT 1 FROM tasks a JOIN tasks b JOIN games g WHERE a.id=12 AND a.status='failed'
+            AND a.error_code='legacy_task_detached' AND b.id=18 AND b.status='completed'
+            AND json_extract(b.result_json,'$.game_id')=g.id AND json_extract(b.result_json,'$.version')=2")).await.unwrap();
+        assert!(row.is_some());
+        db.close().await.unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn import_accepts_legacy_schema_without_migration_records() {
         let root = test_directory("legacy");
         let staged = root.join("staged.db");
@@ -1331,7 +1513,7 @@ mod tests {
             .query_one_raw(sea_orm::Statement::from_string(
                 sea_orm::DbBackend::Sqlite,
                 "SELECT json_extract(data, '$.name') AS name FROM game_sources \
-                 WHERE game_id = 1 AND source = 'bgm'",
+                 WHERE game_id = (SELECT id FROM games WHERE id_type='bgm') AND source = 'bgm'",
             ))
             .await
             .unwrap()
@@ -1358,11 +1540,11 @@ mod tests {
                 .await
                 .unwrap();
             let insert = if table == "game_sessions" {
-                "INSERT INTO game_sessions(game_id, start_time, end_time, duration, date) \
-                 VALUES(9999, 1, 2, 1, '2026-10-23')"
+                "INSERT INTO game_sessions(session_id, game_id, start_time, end_time, duration, date) \
+                 VALUES('019a0000-0000-7000-8000-000000000001', '019a0000-0000-7000-8000-000000000002', 1, 2, 1, '2026-10-23')"
             } else {
                 "INSERT INTO game_sources(game_id, source, external_id, data) \
-                 VALUES(9999, 'bgm', '123', '{\"name\":\"孤立来源\"}')"
+                 VALUES('019a0000-0000-7000-8000-000000000002', 'bgm', '123', '{\"name\":\"孤立来源\"}')"
             };
             db.execute_unprepared(insert).await.unwrap();
             let integrity = db
@@ -1411,12 +1593,19 @@ mod tests {
                 sea_orm::DbBackend::Sqlite,
                 "SELECT games.id, game_sources.external_id, json_extract(game_sources.data, '$.name') AS name \
                  FROM games JOIN game_sources ON game_sources.game_id = games.id \
-                 WHERE games.id = 1 AND game_sources.source = 'bgm'",
+                 WHERE game_sources.source = 'bgm'",
             ))
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(row.try_get::<i32>("", "id").unwrap(), 1);
+        assert_eq!(
+            row.try_get::<String>("", "id")
+                .unwrap()
+                .parse::<uuid::Uuid>()
+                .unwrap()
+                .get_version_num(),
+            7
+        );
         assert_eq!(row.try_get::<String>("", "external_id").unwrap(), "123");
         assert_eq!(row.try_get::<String>("", "name").unwrap(), "保留数据");
         upgraded.close().await.unwrap();
@@ -1476,7 +1665,7 @@ mod tests {
             .await
             .unwrap();
         let original = fs::read(&target).unwrap();
-        let result = import_database_at_paths(&source, &target, &covers, false, &db)
+        let result = import_database_at_paths(&source, &target, &covers, false, &db, None)
             .await
             .unwrap();
         assert!(!result.success);

@@ -1,10 +1,24 @@
+use crate::identity::EntityId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{BufReader, Read};
 use std::path::PathBuf;
+use uuid::Uuid;
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
+
+fn id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Uuid, D::Error> {
+    EntityId::deserialize(d).map(|id| id.0)
+}
+
+fn ids<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Uuid>, D::Error> {
+    Vec::<EntityId>::deserialize(d).map(|ids| ids.into_iter().map(|id| id.0).collect())
+}
+
+fn optional_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
+    Option::<EntityId>::deserialize(d).map(|id| id.map(|id| id.0))
+}
 
 /// 连接信息仅保存在当前用户的系统数据目录，便携版也不把令牌放在共享安装目录。
 #[derive(Serialize, Deserialize)]
@@ -32,8 +46,10 @@ pub struct Envelope {
 pub struct GameListOptions {
     pub statuses: Vec<i32>,
     pub tags: Vec<String>,
-    pub collection_id: Option<i32>,
-    pub group_id: Option<i32>,
+    #[serde(default, deserialize_with = "optional_id")]
+    pub collection_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "optional_id")]
+    pub group_id: Option<Uuid>,
     pub game_type: Option<String>,
     pub sort: Option<String>,
     pub order: Option<String>,
@@ -47,11 +63,13 @@ pub enum Request {
     AppStatus,
     AppQuit,
     GameLaunch {
-        id: i32,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
         elapsed: bool,
     },
     GameStop {
-        id: i32,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
     },
     GamesRunning,
     DatabaseBackup,
@@ -68,10 +86,12 @@ pub enum Request {
     },
     StatsSummary,
     StatsGame {
-        game_id: i32,
+        #[serde(deserialize_with = "id")]
+        game_id: Uuid,
     },
     StatsSessions {
-        game_id: i32,
+        #[serde(deserialize_with = "id")]
+        game_id: Uuid,
         limit: u64,
         offset: u64,
     },
@@ -80,17 +100,20 @@ pub enum Request {
         offset: u64,
     },
     StatsDistribution {
-        game_ids: Vec<i32>,
+        #[serde(deserialize_with = "ids")]
+        game_ids: Vec<Uuid>,
         start_date: String,
         end_date: String,
     },
     StatsAddSession {
-        game_id: i32,
+        #[serde(deserialize_with = "id")]
+        game_id: Uuid,
         start_time: i32,
         duration: i32,
     },
     StatsDeleteSession {
-        session_id: i32,
+        #[serde(deserialize_with = "id")]
+        session_id: Uuid,
     },
     Scan {
         path: String,
@@ -102,7 +125,8 @@ pub enum Request {
         exclude_existing: bool,
     },
     Savedata {
-        game_id: i32,
+        #[serde(deserialize_with = "id")]
+        game_id: Uuid,
     },
     GamesBindings {
         source: String,
@@ -121,24 +145,31 @@ pub enum Request {
         games: Value,
     },
     GamesDelete {
-        ids: Vec<i32>,
+        #[serde(deserialize_with = "ids")]
+        ids: Vec<Uuid>,
     },
     GameCollections {
-        id: i32,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
     },
     GameSetCollections {
-        id: i32,
-        collection_ids: Vec<i32>,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
+        #[serde(deserialize_with = "ids")]
+        collection_ids: Vec<Uuid>,
     },
     GameGet {
-        id: i32,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
     },
     GameUpdate {
-        id: i32,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
         updates: Value,
     },
     CollectionsList {
-        parent_id: Option<i32>,
+        #[serde(default, deserialize_with = "optional_id")]
+        parent_id: Option<Uuid>,
         #[serde(default)]
         sort: Option<String>,
         #[serde(default)]
@@ -146,40 +177,54 @@ pub enum Request {
     },
     CollectionCreate {
         name: String,
-        parent_id: Option<i32>,
+        #[serde(default, deserialize_with = "optional_id")]
+        parent_id: Option<Uuid>,
     },
     CollectionRename {
-        id: i32,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
         name: String,
     },
     CollectionGames {
-        id: i32,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
     },
     CollectionAdd {
-        id: i32,
-        game_ids: Vec<i32>,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
+        #[serde(deserialize_with = "ids")]
+        game_ids: Vec<Uuid>,
     },
     CollectionRemove {
-        id: i32,
-        game_ids: Vec<i32>,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
+        #[serde(deserialize_with = "ids")]
+        game_ids: Vec<Uuid>,
     },
     CollectionGet {
-        id: i32,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
     },
     CollectionUpdate {
-        id: i32,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
         updates: Value,
     },
     CollectionDelete {
-        id: i32,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
     },
     CollectionSetGames {
-        id: i32,
-        game_ids: Vec<i32>,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
+        #[serde(deserialize_with = "ids")]
+        game_ids: Vec<Uuid>,
     },
     CollectionReorder {
-        id: i32,
-        game_ids: Vec<i32>,
+        #[serde(deserialize_with = "id")]
+        id: Uuid,
+        #[serde(deserialize_with = "ids")]
+        game_ids: Vec<Uuid>,
     },
 }
 

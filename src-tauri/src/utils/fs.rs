@@ -2,7 +2,8 @@
 use crate::utils::command_ext::CommandGuiExt;
 
 use serde::Serialize;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use tauri::command;
@@ -303,51 +304,6 @@ pub fn is_portable_mode() -> PortableModeResult {
 
 // ==================== 数据迁移相关文件操作 ====================
 
-/// 移动单个文件（剪切操作）
-///
-/// 优先使用 fs::rename，失败则使用 copy + remove
-/// 如果目标文件已存在，会先尝试删除后重试
-///
-/// **跨盘策略**：对于跨盘符场景，先完整复制文件，成功后再删除源文件
-pub fn move_file(from: &Path, to: &Path) -> Result<(), String> {
-    // 确保目标目录存在
-    if let Some(parent) = to.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("创建目标目录失败: {}", e))?;
-    }
-
-    // 尝试使用 rename（性能最好，适用于同盘符）
-    match fs::rename(from, to) {
-        Ok(_) => {
-            log::debug!("已移动文件(rename): {} -> {}", from.display(), to.display());
-            Ok(())
-        }
-        Err(_) => {
-            // rename 失败（可能跨盘符或目标文件已存在）
-            // 策略：先复制，成功后再删除源文件
-
-            // 如果目标文件已存在，先尝试删除
-            if to.exists() {
-                log::warn!("目标文件已存在，尝试删除: {}", to.display());
-                fs::remove_file(to)
-                    .map_err(|e| format!("无法删除已存在的目标文件 {}: {}", to.display(), e))?;
-            }
-
-            // 复制文件
-            fs::copy(from, to).map_err(|e| format!("复制文件失败: {}", e))?;
-
-            // 复制成功，删除源文件
-            fs::remove_file(from).map_err(|e| format!("删除源文件失败: {}", e))?;
-
-            log::debug!(
-                "已移动文件(copy+remove): {} -> {}",
-                from.display(),
-                to.display()
-            );
-            Ok(())
-        }
-    }
-}
-
 /// 递归移动目录（剪切操作）
 ///
 /// 优先使用 fs::rename (性能最好)，失败则使用 copy + remove
@@ -621,6 +577,31 @@ async fn write_export_file(path: &Path, extension: &str, bytes: &[u8]) -> Result
         return Err(error.to_string());
     }
     Ok(())
+}
+
+pub(crate) fn files_equal(source: &Path, target: &Path) -> Result<bool, std::io::Error> {
+    let source_metadata = fs::metadata(source)?;
+    let target_metadata = fs::metadata(target)?;
+    if source_metadata.len() != target_metadata.len() {
+        return Ok(false);
+    }
+    let mut source_file = File::open(source)?;
+    let mut target_file = File::open(target)?;
+    let mut source_buffer = [0_u8; 64 * 1024];
+    let mut target_buffer = [0_u8; 64 * 1024];
+    loop {
+        let source_read = source_file.read(&mut source_buffer)?;
+        let target_read = target_file.read(&mut target_buffer)?;
+        if source_read != target_read {
+            return Ok(false);
+        }
+        if source_read == 0 {
+            return Ok(true);
+        }
+        if source_buffer[..source_read] != target_buffer[..target_read] {
+            return Ok(false);
+        }
+    }
 }
 
 #[cfg(test)]

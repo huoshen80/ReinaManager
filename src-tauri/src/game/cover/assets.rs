@@ -106,13 +106,13 @@ pub async fn cache_path(
 
 pub async fn set_custom(
     db: &DatabaseTransaction,
-    game_id: u32,
+    game_id: uuid::Uuid,
     asset: Option<(&str, &str)>,
 ) -> Result<(), String> {
     db.execute_raw(Statement::from_sql_and_values(
         DbBackend::Sqlite,
         "DELETE FROM cover_assets WHERE game_id = ? AND kind = 'custom'",
-        [game_id.into()],
+        [game_id.to_string().into()],
     ))
     .await
     .map_err(|e| e.to_string())?;
@@ -120,7 +120,7 @@ pub async fn set_custom(
         db.execute_raw(Statement::from_sql_and_values(
             DbBackend::Sqlite,
             "INSERT INTO cover_assets(id, game_id, kind, extension) VALUES (?, ?, 'custom', ?)",
-            [id.into(), game_id.into(), extension.into()],
+            [id.into(), game_id.to_string().into(), extension.into()],
         ))
         .await
         .map_err(|e| e.to_string())?;
@@ -130,7 +130,7 @@ pub async fn set_custom(
 
 pub async fn game_asset_paths(
     db: &DatabaseConnection,
-    game_id: u32,
+    game_id: uuid::Uuid,
     kind: Option<&str>,
 ) -> Result<Vec<PathBuf>, String> {
     game_asset_paths_at(
@@ -144,7 +144,7 @@ pub async fn game_asset_paths(
 
 pub async fn game_asset_paths_at<C: ConnectionTrait>(
     db: &C,
-    game_id: u32,
+    game_id: uuid::Uuid,
     root: &Path,
     kind: Option<&str>,
 ) -> Result<Vec<PathBuf>, String> {
@@ -152,7 +152,7 @@ pub async fn game_asset_paths_at<C: ConnectionTrait>(
         .query_all_raw(Statement::from_sql_and_values(
             DbBackend::Sqlite,
             "SELECT id, kind, extension FROM cover_assets WHERE game_id = ? AND extension IS NOT NULL AND (? IS NULL OR kind = ?)",
-            [game_id.into(), kind.into(), kind.into()],
+            [game_id.to_string().into(), kind.into(), kind.into()],
         ))
         .await
         .map_err(|e| e.to_string())?;
@@ -170,7 +170,11 @@ pub async fn game_asset_paths_at<C: ConnectionTrait>(
         .collect()
 }
 
-pub async fn clean_replaced_files(db: &DatabaseConnection, game_id: u32, previous: Vec<PathBuf>) {
+pub async fn clean_replaced_files(
+    db: &DatabaseConnection,
+    game_id: uuid::Uuid,
+    previous: Vec<PathBuf>,
+) {
     match reina_path::get_base_data_dir() {
         Ok(root) => clean_replaced_files_at(db, game_id, previous, &root.join("covers")).await,
         Err(e) => log::warn!("跳过封面清理: {e}"),
@@ -179,7 +183,7 @@ pub async fn clean_replaced_files(db: &DatabaseConnection, game_id: u32, previou
 
 pub async fn clean_replaced_files_at(
     db: &DatabaseConnection,
-    game_id: u32,
+    game_id: uuid::Uuid,
     previous: Vec<PathBuf>,
     root: &Path,
 ) {
@@ -324,7 +328,7 @@ pub(crate) mod tests {
     pub(crate) async fn database_with_custom_data(data: Option<&str>) -> DatabaseConnection {
         let db = Database::connect("sqlite::memory:").await.unwrap();
         db.execute_unprepared(
-            "PRAGMA foreign_keys=ON; CREATE TABLE games(id INTEGER PRIMARY KEY, custom_data TEXT); CREATE TABLE game_sources(game_id INTEGER, source TEXT, data TEXT);",
+            "PRAGMA foreign_keys=ON; CREATE TABLE games(id PRIMARY KEY, custom_data TEXT); CREATE TABLE game_sources(game_id INTEGER, source TEXT, data TEXT);",
         )
         .await
         .unwrap();
@@ -339,11 +343,13 @@ pub(crate) mod tests {
         use migration::MigratorTrait;
         let migrations = migration::Migrator::migrations();
         migrations
-            .last()
+            .iter()
+            .find(|migration| migration.name().contains("cover_assets"))
             .unwrap()
             .up(&migration::SchemaManager::new(&db))
             .await
             .unwrap();
+        db.execute_unprepared("PRAGMA foreign_keys=OFF; UPDATE games SET id='01900000-0000-7000-8000-000000000001'; UPDATE cover_assets SET game_id='01900000-0000-7000-8000-000000000001'; PRAGMA foreign_keys=ON;").await.unwrap();
         db
     }
     pub(crate) fn temporary_root() -> PathBuf {
@@ -362,18 +368,22 @@ pub(crate) mod tests {
         let root = temporary_root();
         let transaction = db.begin().await.unwrap();
         let (id, ext) = write_asset(&root, "custom", &png()).await.unwrap();
-        set_custom(&transaction, 1, Some((&id, &ext)))
-            .await
-            .unwrap();
+        set_custom(
+            &transaction,
+            Uuid::parse_str("01900000-0000-7000-8000-000000000001").unwrap(),
+            Some((&id, &ext)),
+        )
+        .await
+        .unwrap();
         transaction.commit().await.unwrap();
-        assert!(db.execute_unprepared("INSERT INTO cover_assets(id, game_id, kind, extension) VALUES('duplicate', 1, 'custom', 'png')").await.is_err());
+        assert!(db.execute_unprepared("INSERT INTO cover_assets(id, game_id, kind, extension) VALUES('duplicate', '01900000-0000-7000-8000-000000000001', 'custom', 'png')").await.is_err());
         let (orphan_id, ext) = write_asset(&root, "custom", &png()).await.unwrap();
         let orphan = asset_path(&root, "custom", &orphan_id, &ext).unwrap();
         let unrelated = root.join("custom/notes.txt");
         tokio::fs::write(&unrelated, b"keep").await.unwrap();
         let pending = Uuid::now_v7().to_string();
         db.execute_raw(Statement::from_sql_and_values(DbBackend::Sqlite,
-            "INSERT INTO cover_assets(id,game_id,kind,source,original_url) VALUES(?,1,'cloud','bgm','url')", [pending.clone().into()])).await.unwrap();
+            "INSERT INTO cover_assets(id,game_id,kind,source,original_url) VALUES(?,'01900000-0000-7000-8000-000000000001','cloud','bgm','url')", [pending.clone().into()])).await.unwrap();
         let pending_path = asset_path(&root, "cloud", &pending, "png").unwrap();
         write_asset_file(&pending_path, &png()).await.unwrap();
         let partial = root.join("cloud").join(format!("{}.part", Uuid::now_v7()));

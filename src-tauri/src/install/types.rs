@@ -124,7 +124,7 @@ pub(crate) struct GameInstallMetadataRequestedEvent {
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct GameInstallCompletedEvent {
     pub(crate) task_id: i64,
-    pub(crate) game_id: i32,
+    pub(crate) game_id: uuid::Uuid,
     pub(crate) result_path: String,
     pub(crate) executable: Option<String>,
     pub(crate) executable_missing: bool,
@@ -134,15 +134,15 @@ pub(crate) struct GameInstallCompletedEvent {
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct GameInstallFailedEvent {
     pub(crate) task_id: i64,
-    pub(crate) game_id: Option<i32>,
+    pub(crate) game_id: Option<uuid::Uuid>,
     pub(crate) error_code: String,
     pub(crate) error_message: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct GameInstallResultV1 {
+pub(crate) struct GameInstallResultV2 {
     pub(crate) version: u32,
-    pub(crate) game_id: Option<i32>,
+    pub(crate) game_id: Option<uuid::Uuid>,
     pub(crate) install_path: String,
     #[serde(default)]
     pub(crate) configured_install_path: Option<String>,
@@ -152,14 +152,14 @@ pub(crate) struct GameInstallResultV1 {
     pub(crate) matched_by: Option<String>,
 }
 
-impl GameInstallResultV1 {
+impl GameInstallResultV2 {
     pub(crate) fn partial(
         install_path: &Path,
         configured_install_path: Option<String>,
         executable: Option<&str>,
     ) -> Self {
         Self {
-            version: 1,
+            version: 2,
             game_id: None,
             install_path: install_path.to_string_lossy().into_owned(),
             configured_install_path,

@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, DeriveEntityModel, Eq, Serialize, Deserialize)]
 #[sea_orm(table_name = "game_collection_link")]
 pub struct Model {
-    #[sea_orm(primary_key)]
-    pub id: i32,
-    pub game_id: i32,
-    pub collection_id: i32,
+    #[sea_orm(primary_key, auto_increment = false)]
+    pub game_id: TextUuid,
+    #[sea_orm(primary_key, auto_increment = false)]
+    pub collection_id: TextUuid,
     pub sort_order: i32,
     pub created_at: Option<i32>,
 }

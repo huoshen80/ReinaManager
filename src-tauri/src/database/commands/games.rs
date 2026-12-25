@@ -1,9 +1,11 @@
+use crate::backup::savedata::SavedataRecord;
 use crate::database::dto::{BatchOperationResult, FullGameData, InsertGameData, UpdateGameData};
 use crate::database::repository::games_repository::{GameType, SortOption, SortOrder};
 use crate::database::service;
-use crate::entity::savedata;
+use crate::entity::identity::EntityId;
 use sea_orm::DatabaseConnection;
 use tauri::State;
+use uuid::Uuid;
 
 /// 插入游戏数据（聚合架构）
 #[tauri::command]
@@ -26,9 +28,9 @@ pub async fn insert_games_batch(
 #[tauri::command]
 pub async fn find_game_by_id(
     db: State<'_, DatabaseConnection>,
-    id: i32,
+    id: EntityId,
 ) -> Result<Option<FullGameData>, String> {
-    service::get_game_data(&db, id).await
+    service::get_game_data(&db, id.0).await
 }
 
 /// 获取所有游戏数据，支持按类型筛选和排序
@@ -52,7 +54,7 @@ pub async fn find_game_ids(
     game_type: GameType,
     sort_option: SortOption,
     sort_order: SortOrder,
-) -> Result<Vec<i32>, String> {
+) -> Result<Vec<Uuid>, String> {
     service::find_game_ids_data(&db, game_type, sort_option, sort_order).await
 }
 
@@ -60,25 +62,25 @@ pub async fn find_game_ids(
 #[tauri::command]
 pub async fn update_game(
     db: State<'_, DatabaseConnection>,
-    game_id: i32,
+    game_id: EntityId,
     updates: UpdateGameData,
 ) -> Result<FullGameData, String> {
-    service::update_game_data(&db, game_id, updates).await
+    service::update_game_data(&db, game_id.0, updates).await
 }
 
 /// 删除游戏
 #[tauri::command]
-pub async fn delete_game(db: State<'_, DatabaseConnection>, id: i32) -> Result<u64, String> {
-    service::delete_game_data(&db, id).await
+pub async fn delete_game(db: State<'_, DatabaseConnection>, id: EntityId) -> Result<u64, String> {
+    service::delete_game_data(&db, id.0).await
 }
 
 /// 批量删除游戏
 #[tauri::command]
 pub async fn delete_games_batch(
     db: State<'_, DatabaseConnection>,
-    ids: Vec<i32>,
+    ids: Vec<EntityId>,
 ) -> Result<u64, String> {
-    service::delete_games_data(&db, ids).await
+    service::delete_games_data(&db, ids.into_iter().map(|id| id.0).collect()).await
 }
 
 /// 获取游戏总数
@@ -92,7 +94,7 @@ pub async fn count_games(db: State<'_, DatabaseConnection>) -> Result<u64, Strin
 pub async fn get_source_bindings(
     db: State<'_, DatabaseConnection>,
     source: String,
-) -> Result<Vec<(i32, String)>, String> {
+) -> Result<Vec<(Uuid, String)>, String> {
     service::get_source_bindings_data(&db, source).await
 }
 
@@ -102,25 +104,29 @@ pub async fn get_source_bindings(
 #[tauri::command]
 pub async fn update_games_batch(
     db: State<'_, DatabaseConnection>,
-    updates: Vec<(i32, UpdateGameData)>,
+    updates: Vec<(EntityId, UpdateGameData)>,
 ) -> Result<Vec<FullGameData>, String> {
-    service::update_games_batch_data(&db, updates).await
+    service::update_games_batch_data(
+        &db,
+        updates.into_iter().map(|(id, data)| (id.0, data)).collect(),
+    )
+    .await
 }
 
 /// 获取指定游戏的备份数量
 #[tauri::command]
 pub async fn get_savedata_count(
     db: State<'_, DatabaseConnection>,
-    game_id: i32,
+    game_id: EntityId,
 ) -> Result<u64, String> {
-    service::get_savedata_count_data(&db, game_id).await
+    service::get_savedata_count_data(&db, game_id.0).await
 }
 
 /// 获取指定游戏的所有备份记录
 #[tauri::command]
 pub async fn get_savedata_records(
     db: State<'_, DatabaseConnection>,
-    game_id: i32,
-) -> Result<Vec<savedata::Model>, String> {
-    service::get_savedata_records_data(&db, game_id).await
+    game_id: EntityId,
+) -> Result<Vec<SavedataRecord>, String> {
+    service::get_savedata_records_data(&db, game_id.0).await
 }

@@ -1,9 +1,35 @@
 use std::fs;
 #[cfg(windows)]
 use std::os::windows::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Component, Path};
 
-pub(super) fn reject_path_redirector(metadata: &fs::Metadata, path: &Path) -> Result<(), String> {
+pub(super) fn ensure_safe_existing_ancestors(path: &Path) -> Result<(), String> {
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|part| matches!(part, Component::ParentDir))
+    {
+        return Err(format!(
+            "存档路径必须是无上级跳转的绝对路径: {}",
+            path.display()
+        ));
+    }
+    for candidate in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
+        match fs::symlink_metadata(candidate) {
+            Ok(metadata) => {
+                reject_path_redirector(&metadata, candidate)?;
+                if !metadata.is_dir() {
+                    return Err(format!("存档父路径不是目录: {}", candidate.display()));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => return Err(format!("检查存档路径失败 {}: {error}", candidate.display())),
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn reject_path_redirector(metadata: &fs::Metadata, path: &Path) -> Result<(), String> {
     if metadata.file_type().is_symlink() {
         return Err(format!("路径不能是符号链接: {}", path.display()));
     }
