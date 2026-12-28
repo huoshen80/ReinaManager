@@ -34,10 +34,7 @@ impl DownloadState {
 }
 
 fn build_cover_download_candidates(original_url: &str) -> Vec<String> {
-    build_cover_download_candidates_with_proxy(
-        original_url,
-        crate::utils::http::has_effective_proxy(),
-    )
+    build_cover_download_candidates_with_proxy(original_url, crate::network::has_effective_proxy())
 }
 
 fn build_cover_download_candidates_with_proxy(original_url: &str, has_proxy: bool) -> Vec<String> {
@@ -105,7 +102,7 @@ async fn resolve_cover(
     let mut error = String::new();
     for candidate in build_cover_download_candidates(&url) {
         let result = async {
-            let response = crate::utils::http::get_client()
+            let response = crate::network::get_client()
                 .get(&candidate)
                 .header("Cache-Control", "no-cache")
                 .send()

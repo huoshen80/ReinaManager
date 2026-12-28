@@ -3,8 +3,8 @@ use super::providers::{bgm_account, hikarinagi_account, nextmoe_account, vndb_ac
 use super::transport::{Error, HttpTransport, Result};
 pub(crate) use crate::database::preferences::Preferences;
 use crate::entity::user::OAuthProvider;
+use crate::network::metadata_client;
 use crate::oauth::session::{Snapshot, ensure_generation, get_session, logout_session};
-use crate::utils::http::metadata_client;
 use sea_orm::DatabaseConnection;
 use serde::Deserialize;
 use serde_json::Value;

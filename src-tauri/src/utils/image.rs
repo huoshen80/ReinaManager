@@ -3,7 +3,7 @@ use std::path::Path;
 use tauri::http::{Response, StatusCode};
 use tauri_plugin_http::reqwest;
 
-use crate::utils::http::{format_error_chain, get_client};
+use crate::network::{format_error_chain, get_client};
 
 pub fn infer_image_extension(url: &str) -> Option<String> {
     let url_without_suffix = url.split(['?', '#']).next().unwrap_or(url);

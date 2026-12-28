@@ -6,7 +6,7 @@ use super::{
 };
 use crate::entity::tasks;
 use crate::install::protocol::InstallRequest;
-use crate::utils::http::get_transfer_client;
+use crate::network::get_transfer_client;
 use reina_download::{
     CancellationToken, DownloadError, DownloadOptions, DownloadRequest, Outcome, Progress,
     SharedBudget,

@@ -15,7 +15,7 @@ use tauri::{AppHandle, Emitter};
 
 pub(super) fn format_oauth_transport_error(error: tauri_plugin_http::reqwest::Error) -> String {
     let error = error.without_url();
-    let causes = crate::utils::http::format_error_chain(&error);
+    let causes = crate::network::format_error_chain(&error);
     let kind = if error.is_timeout() {
         "请求超时"
     } else if error.is_connect() {

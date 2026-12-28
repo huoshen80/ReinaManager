@@ -12,11 +12,11 @@ use tauri::AppHandle;
 use super::session;
 use crate::entity::user::HikarinagiAuth;
 use crate::entity::user::OAuthProvider;
+use crate::network::{get_client, has_effective_proxy, send_with_connect_retry};
 use crate::oauth::shared::{
     cancel_oauth_callback, format_oauth_transport_error, generate_oauth_state, generate_pkce_pair,
     oauth_error_code, start_oauth_callback,
 };
-use crate::utils::http::{get_client, has_effective_proxy, send_with_connect_retry};
 
 const HIKARINAGI_CLIENT_ID: &str = "hkn_hVbw2qChqzo2avRl";
 const HIKARINAGI_REDIRECT_URI: &str = "http://127.0.0.1:23380/callback/hikarinagi";

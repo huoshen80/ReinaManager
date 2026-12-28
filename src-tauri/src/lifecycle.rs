@@ -12,10 +12,9 @@ use crate::utils::{
 };
 
 #[cfg(target_os = "windows")]
-use crate::utils::{
-    http::{SystemProxyMonitor, start_system_proxy_monitor},
-    zoom::listen_to_webview_zoom,
-};
+use crate::network::{SystemProxyMonitor, start_system_proxy_monitor};
+#[cfg(target_os = "windows")]
+use crate::utils::zoom::listen_to_webview_zoom;
 
 const SILENT_STARTUP_STORE_KEY: &str = "silent_startup";
 

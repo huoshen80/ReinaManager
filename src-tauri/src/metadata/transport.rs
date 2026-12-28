@@ -377,7 +377,7 @@ impl HttpTransport {
                 .body(body.to_string());
         }
         let error = |error: tauri_plugin_http::reqwest::Error| {
-            let details = crate::utils::http::format_error_chain(&error).to_lowercase();
+            let details = crate::network::format_error_chain(&error).to_lowercase();
             let transient =
                 (error.is_timeout() || error.is_connect() || error.is_body() || error.is_request())
                     && !["cancel", "aborted", "certificate", "dns"]

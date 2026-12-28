@@ -19,7 +19,7 @@ use super::shared::{
 };
 use crate::entity::user::NextmoeAuth;
 use crate::entity::user::OAuthProvider;
-use crate::utils::http::{get_client, has_effective_proxy, send_with_connect_retry};
+use crate::network::{get_client, has_effective_proxy, send_with_connect_retry};
 
 const CLIENT_ID: &str = "741bebbd822505a5e13c13e711fb8801";
 const REDIRECT_URI: &str = "http://127.0.0.1:23380/callback/nextmoe";

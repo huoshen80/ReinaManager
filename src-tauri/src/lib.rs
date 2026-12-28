@@ -6,6 +6,7 @@ mod game;
 mod install;
 mod lifecycle;
 mod metadata;
+mod network;
 mod oauth;
 mod utils;
 
@@ -31,6 +32,7 @@ use install::{
     TaskRuntimeState, cancel_task, complete_game_install_task, create_game_install_task,
     delete_task, fail_game_install_metadata, list_tasks, pause_task, resume_task, retry_task,
 };
+use network::get_system_proxy_status;
 use oauth::commands::{
     bgm_oauth_login_token, oauth_cancel_login, oauth_exchange_code, oauth_get_session,
     oauth_logout, oauth_start_login, oauth_update_profile,
@@ -40,7 +42,6 @@ use utils::{
         copy_file, delete_file, inspect_user_path, is_portable_mode, open_directory,
         open_savedata_location, resolve_dropped_local_path, save_export_file,
     },
-    http::get_system_proxy_status,
     image::register_image_proxy_protocol,
     logs::{get_reina_log_level, set_reina_log_level},
     runtime::{configure_runtime, is_development},

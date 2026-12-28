@@ -2,7 +2,7 @@ use crate::database::dto::UpdateSettingsData;
 use crate::database::preferences::Preferences;
 use crate::database::repository::settings_repository::SettingsRepository;
 use crate::entity::user;
-use crate::utils::http::update_proxy_config;
+use crate::network::update_proxy_config;
 use sea_orm::DatabaseConnection;
 use serde_json::Value;
 use std::{collections::HashMap, fs, io, path::Path, sync::Arc};
