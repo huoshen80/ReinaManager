@@ -1,3 +1,4 @@
+import { t } from "i18next";
 import {
 	fetchAllSettings,
 	fetchBgmCurrentUserProfile,
@@ -9,9 +10,11 @@ import {
 	type SourceIdentityPayload,
 } from "@/metadata/sourceRecord";
 import { queryClient, settingsKeys } from "@/providers/queryClient";
+import { snackbar } from "@/providers/snackBar";
 import type { BgmAuth } from "@/types";
 import { PlayStatus } from "@/types/collection";
 import type { NextmoePlayState } from "@/types/nextmoe";
+import { AppError, getUserErrorMessage } from "@/utils/errors";
 
 export interface CloudPlayStatusContext {
 	bgm?: Map<string, PlayStatus>;
@@ -52,6 +55,17 @@ export async function getVndbToken() {
 		console.error("获取 VNDB Token 失败:", error);
 		return "";
 	}
+}
+
+export function reportBgmCollectionReadError(error: unknown) {
+	if (
+		error instanceof AppError &&
+		error.code === "bgm_collection_read_scope_required"
+	) {
+		snackbar.warning(getUserErrorMessage(error, t), { preventDuplicate: true });
+		return;
+	}
+	console.error("读取 Bangumi 收藏失败:", error);
 }
 
 export async function getBgmUsername(token: string) {

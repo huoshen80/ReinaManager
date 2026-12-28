@@ -107,7 +107,7 @@ function convertFailure(
 			fatal: true,
 		});
 	}
-	if (failure?.status && failure.host) {
+	if (error.code === "http_response_error" && failure?.status && failure.host) {
 		// 原生端只返回主机名，认证检查不需要包含查询参数的完整 URL。
 		return new HttpResponseError({
 			method: operation.action === "get" ? "GET" : "SEARCH",

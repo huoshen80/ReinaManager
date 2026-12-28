@@ -29,6 +29,7 @@ import {
 	mapHikarinagiStatusToPlayStatus,
 	mapNextmoeStateToPlayStatus,
 	mapVndbCollectionToPlayStatus,
+	reportBgmCollectionReadError,
 } from "./shared";
 
 export interface CloudPlayStatusContextInput {
@@ -195,7 +196,7 @@ async function createBgmPlayStatusMap(ids: Iterable<string>) {
 			return createBgmFullPlayStatusMap(username, token, firstPage);
 		});
 	} catch (error) {
-		console.error("获取 BGM 收藏列表失败:", error);
+		reportBgmCollectionReadError(error);
 		return undefined;
 	}
 }

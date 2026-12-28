@@ -11,7 +11,7 @@ import { getRuntimeSourceAdapter } from "@/metadata/sourceRegistry";
 import { snackbar } from "@/providers/snackBar";
 import { syncPlayStatusToCloud } from "@/services/cloudPlayStatus";
 import type { FullGameData, GameData } from "@/types";
-import { getUserErrorMessage } from "@/utils/errors";
+import { AppError, getUserErrorMessage } from "@/utils/errors";
 import type { GameIndex } from "@/utils/game/gameIndex";
 
 interface UpdatePlayStatusOptions {
@@ -69,21 +69,29 @@ export function useGameStatusActions() {
 			{
 				onSuccess: async (updatedFullGame, variables) => {
 					const updatedGame = getDisplayGameData(updatedFullGame);
-					const failedSources = await syncPlayStatusToCloud(
+					const failures = await syncPlayStatusToCloud(
 						updatedGame,
 						variables.newStatus,
 					);
 
-					if (failedSources.length > 0) {
-						const sourceLabel = failedSources
-							.map((source) => getRuntimeSourceAdapter(source).label)
+					if (failures.length > 0) {
+						const sourceLabel = failures
+							.map(({ source }) => getRuntimeSourceAdapter(source).label)
 							.join(" / ");
+						const message = t(
+							"pages.Settings.collectionSync.syncFailed",
+							"本地状态已更新，但 {{source}} 云端同步失败",
+							{ source: sourceLabel },
+						);
+						const scopeError = failures.find(
+							({ error }) =>
+								error instanceof AppError &&
+								error.code === "bgm_collection_write_scope_required",
+						)?.error;
 						snackbar.warning(
-							t(
-								"pages.Settings.collectionSync.syncFailed",
-								"本地状态已更新，但 {{source}} 云端同步失败",
-								{ source: sourceLabel },
-							),
+							scopeError
+								? `${message} — ${getUserErrorMessage(scopeError, t)}`
+								: message,
 						);
 					}
 

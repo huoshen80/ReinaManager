@@ -519,6 +519,8 @@
 	"errors": {
 		"authFailed": "Authentication failed. Please check your credentials or permissions",
 		"badRequest": "The request parameters are invalid. Please review and try again",
+		"bgmCollectionReadScopeRequired": "ReinaManager needs permission to read your Bangumi collection. Authorize the app again or use an access token with that permission.",
+		"bgmCollectionWriteScopeRequired": "ReinaManager needs permission to edit your Bangumi collection. Authorize the app again or use an access token with that permission.",
 		"deprecatedSource": "This source is deprecated. Existing data can still be viewed, but searching and updating are no longer available. Please select another available source.",
 		"invalidGameId": "The game ID format is invalid",
 		"invokeFailed": "The application command failed. Please try again later",

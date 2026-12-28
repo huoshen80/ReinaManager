@@ -188,6 +188,80 @@ fn test_context(replay: &Replay) -> Context<'_> {
 }
 
 #[tokio::test]
+async fn bgm_collections_distinguish_missing_scopes_from_other_failures() {
+    use super::providers::bgm_account::Action;
+
+    let payload = json!({"type": 3});
+    for (status, description, expected) in [
+        (
+            403,
+            "insufficient token scope",
+            "bgm_collection_write_scope_required",
+        ),
+        (403, "forbidden", "http_response_error"),
+        (401, "insufficient token scope", "http_response_error"),
+    ] {
+        let replay = Replay {
+            steps: Mutex::new(VecDeque::from([(
+                requested(
+                    "POST",
+                    "https://api.bgm.tv/v0/users/-/collections/8",
+                    payload.clone(),
+                    true,
+                ),
+                json!({"$status": status, "body": {"description": description}}),
+            )])),
+        };
+        let error = Action::UpdateCollection {
+            id: "8".into(),
+            payload: payload.clone(),
+        }
+        .execute(&test_context(&replay))
+        .await
+        .unwrap_err();
+        assert_eq!(error.code, expected);
+        assert_eq!(error.status, Some(status));
+    }
+
+    let denied = json!({"$status": 403, "body": {"description": "insufficient token scope"}});
+    let item = requested(
+        "GET",
+        "https://api.bgm.tv/v0/users/test/collections/8",
+        Value::Null,
+        true,
+    );
+    let list = requested(
+        "GET",
+        "https://api.bgm.tv/v0/users/test/collections?limit=50&offset=0&subject_type=4",
+        Value::Null,
+        true,
+    );
+    let replay = Replay {
+        steps: Mutex::new(VecDeque::from([
+            (item.clone(), denied.clone()),
+            (list, denied),
+            (item, json!({"$status": 404})),
+        ])),
+    };
+    let ctx = test_context(&replay);
+    let single = Action::Collection {
+        username: "test".into(),
+        id: "8".into(),
+    };
+    for action in [
+        single.clone(),
+        Action::Collections {
+            username: "test".into(),
+        },
+    ] {
+        let error = action.execute(&ctx).await.unwrap_err();
+        assert_eq!(error.code, "bgm_collection_read_scope_required");
+        assert_eq!(error.status, Some(403));
+    }
+    assert_eq!(single.execute(&ctx).await.unwrap(), Value::Null);
+}
+
+#[tokio::test]
 async fn nextmoe_aliases_stop_on_loops_and_ignore_ambiguous_references() {
     let request = |id| {
         requested(

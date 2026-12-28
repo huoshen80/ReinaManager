@@ -49,7 +49,7 @@ impl Action {
                     .path_segment(&username)?
                     .path_segment("collections")?
                     .path_segment(numeric_id(&id)?)?;
-                match ctx.json(request.bearer(ctx.token)).await {
+                match collection_json(ctx, request).await {
                     Err(error) if error.status == Some(404) => Ok(Value::Null),
                     result => result,
                 }
@@ -81,19 +81,43 @@ impl Action {
                 Ok(Value::Array(result))
             }
             Self::UpdateCollection { id, payload } => {
-                ctx.json(
-                    Request::post(
-                        format!("{BASE}/users/-/collections/{}", numeric_id(&id)?),
-                        payload,
-                    )?
-                    .mutation()
-                    .bearer(ctx.token),
-                )
-                .await?;
+                let request = Request::post(
+                    format!("{BASE}/users/-/collections/{}", numeric_id(&id)?),
+                    payload,
+                )?
+                .mutation();
+                collection_json(ctx, request).await?;
                 Ok(json!(true))
             }
         }
     }
+}
+
+async fn collection_json(ctx: &Context<'_>, request: Request) -> Result<Value> {
+    let read = request.method.as_str() == "GET";
+    ctx.json(request.bearer(ctx.token))
+        .await
+        .map_err(|mut error| {
+            if error.status == Some(403)
+                && error
+                    .body
+                    .as_deref()
+                    .is_some_and(|body| body["description"] == "insufficient token scope")
+            {
+                (error.code, error.message) = if read {
+                    (
+                        "bgm_collection_read_scope_required",
+                        "Bangumi 授权缺少收藏读取权限".into(),
+                    )
+                } else {
+                    (
+                        "bgm_collection_write_scope_required",
+                        "Bangumi 授权缺少收藏修改权限".into(),
+                    )
+                };
+            }
+            error
+        })
 }
 
 async fn page(ctx: &Context<'_>, username: &str, limit: u32, offset: u64) -> Result<Value> {
@@ -104,9 +128,8 @@ async fn page(ctx: &Context<'_>, username: &str, limit: u32, offset: u64) -> Res
             ("subject_type", "4"),
             ("limit", &limit.to_string()),
             ("offset", &offset.to_string()),
-        ])
-        .bearer(ctx.token);
-    let page = ctx.json(request).await?;
+        ]);
+    let page = collection_json(ctx, request).await?;
     Ok(json!({
         "total": page["total"].as_u64().unwrap_or_default(),
         "limit": page["limit"].as_u64().unwrap_or(u64::from(limit)),

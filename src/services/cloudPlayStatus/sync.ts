@@ -34,6 +34,7 @@ import {
 	mapPlayStatusToNextmoeState,
 	mapPlayStatusToVndbLabelId,
 	mapVndbCollectionToPlayStatus,
+	reportBgmCollectionReadError,
 	resolveCloudPlayStatusFromContext,
 	VNDB_NORMAL_STATUS_LABEL_IDS,
 } from "./shared";
@@ -58,7 +59,7 @@ async function resolveBgmPlayStatus(game: SourceIdentityPayload) {
 		});
 		return mapBgmTypeToPlayStatus(collection?.type);
 	} catch (error) {
-		console.error("解析 BGM 收藏状态失败:", error);
+		reportBgmCollectionReadError(error);
 		return undefined;
 	}
 }
@@ -169,21 +170,16 @@ async function syncPlayStatusToBgm(
 	const bgmId = getAnySourceId(game, "bgm");
 	if (!bgmId) return true;
 
-	try {
-		return await withBgmAuth((token) => {
-			if (!token) return Promise.resolve(true);
+	return withBgmAuth((token) => {
+		if (!token) return Promise.resolve(true);
 
-			return updateUserCollection(
-				bgmId,
-				{ type: newStatus },
-				token,
-				getNetworkRequestContext(),
-			);
-		});
-	} catch (error) {
-		console.error("同步 BGM 收藏状态失败:", error);
-		return false;
-	}
+		return updateUserCollection(
+			bgmId,
+			{ type: newStatus },
+			token,
+			getNetworkRequestContext(),
+		);
+	});
 }
 
 async function syncPlayStatusToVndb(
@@ -301,7 +297,7 @@ async function enqueueStatusSync(
 export async function syncPlayStatusToCloud(
 	game: SourceIdentityPayload,
 	newStatus: PlayStatus,
-): Promise<CollectionSyncSource[]> {
+): Promise<{ source: CollectionSyncSource; error?: unknown }[]> {
 	const {
 		syncBgmCollection,
 		syncVndbCollection,
@@ -320,8 +316,13 @@ export async function syncPlayStatusToCloud(
 			async (source) => {
 				const id = getAnySourceId(game, source);
 				if (!enabled[source] || !id) return [];
-				const success = await enqueueStatusSync(source, id, newStatus);
-				return success ? [] : [source];
+				try {
+					const success = await enqueueStatusSync(source, id, newStatus);
+					return success ? [] : [{ source }];
+				} catch (error) {
+					console.error(`同步 ${source} 收藏状态失败:`, error);
+					return [{ source, error }];
+				}
 			},
 		),
 	);

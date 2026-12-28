@@ -15,6 +15,8 @@ export type AppErrorCode =
 	| "http_response_error"
 	| "http_response_parse_failed"
 	| "api_rate_limited"
+	| "bgm_collection_read_scope_required"
+	| "bgm_collection_write_scope_required"
 	| "metadata_request_failed";
 
 export type ApiRateLimitSource =
@@ -434,6 +436,16 @@ export function getUserErrorMessage(
 
 	if (error instanceof AppError) {
 		switch (error.code) {
+			case "bgm_collection_read_scope_required":
+				return t(
+					"errors.bgmCollectionReadScopeRequired",
+					"Bangumi 授权缺少收藏读取权限。请重新授权，或换用有收藏读取权限的访问令牌。",
+				);
+			case "bgm_collection_write_scope_required":
+				return t(
+					"errors.bgmCollectionWriteScopeRequired",
+					"Bangumi 授权缺少收藏修改权限。请重新授权，或换用有收藏修改权限的访问令牌。",
+				);
 			case "nextmoe_auth_missing":
 				return t(
 					"errors.nextmoeAuthMissing",

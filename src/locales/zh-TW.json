@@ -499,6 +499,8 @@
 	"errors": {
 		"authFailed": "認證失敗，請檢查憑證或權限",
 		"badRequest": "請求參數有誤，請檢查後再試",
+		"bgmCollectionReadScopeRequired": "Bangumi 授權缺少讀取收藏的權限。請重新授權，或改用有權讀取收藏的存取權杖。",
+		"bgmCollectionWriteScopeRequired": "Bangumi 授權缺少修改收藏的權限。請重新授權，或改用有權修改收藏的存取權杖。",
 		"deprecatedSource": "此資料來源已廢棄，既有資料仍可檢視，但無法再搜尋或更新。請選擇其他可用的資料來源。",
 		"invalidGameId": "遊戲 ID 格式無效",
 		"invokeFailed": "應用內部呼叫失敗，請稍後再試",
