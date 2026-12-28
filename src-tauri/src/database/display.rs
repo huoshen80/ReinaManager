@@ -56,7 +56,7 @@ const SCORE_SOURCES: [&str; 5] = ["bgm", "erogamescape", "vndb", "hikarinagi", "
 // 不同字段的可用来源和显示次序不同，不能直接按照数据库的来源排序合并。
 const TAG_SOURCES: [&str; 6] = ["bgm", "hikarinagi", "dlsite", "erogamescape", "vndb", "kun"];
 const ALIAS_SOURCES: [&str; 5] = ["bgm", "vndb", "hikarinagi", "kun", "ymgal"];
-const TITLE_SOURCES: [&str; 2] = ["vndb", "kun"];
+const TITLE_SOURCES: [&str; 3] = ["vndb", "kun", "hikarinagi"];
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -378,7 +378,10 @@ mod tests {
                 "vndb",
                 json!({"tags":["V"],"aliases":["V"],"all_titles":["共同","V"]}),
             ),
-            source("hikarinagi", json!({"tags":["H"],"aliases":["H"]})),
+            source(
+                "hikarinagi",
+                json!({"tags":["H"],"aliases":["H"],"all_titles":["K","English"]}),
+            ),
             source(
                 "bgm",
                 json!({"tags":["共同"],"aliases":["B"],"all_titles":["忽略"],"nsfw":false}),
@@ -392,7 +395,8 @@ mod tests {
         let result = LocalDisplay::resolve("mixed", &sources, Some(&custom));
         assert_eq!(result.tags, ["共同", "H", "V", "K", "R18"]);
         assert_eq!(result.aliases, ["B", "V", "H", "K", "Y", "自定义"]);
-        assert_eq!(result.all_titles, ["共同", "V", "K"]);
+        assert_eq!(result.all_titles, ["共同", "V", "K", "English"]);
+        assert!(result.search_names.iter().any(|name| name == "English"));
         assert!(!result.nsfw);
         let single = LocalDisplay::resolve("vndb", &sources, Some(&custom));
         assert_eq!(single.tags, ["V", "R18"]);

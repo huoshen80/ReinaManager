@@ -129,18 +129,11 @@ async fn native_providers_replay_recorded_typescript_contract() {
             ),
             _ => unreachable!(),
         };
-        let mut expected = case["expected"].clone();
-        if source == Source::Hikarinagi && operation == "search" {
-            // 旧搜索入口直接返回候选项。候选项的展示字段与来源数据一致。
-            for item in expected.as_array_mut().unwrap() {
-                assert_eq!(item["display"], item["data"]);
-                *item = json!({
-                    "id_type": source,
-                    "sources": [{ "source": source, "external_id": item["externalId"], "data": item["data"] }],
-                });
-            }
-        }
-        assert_json(&actual, &expected, &format!("{source:?} {operation}"));
+        assert_json(
+            &actual,
+            &case["expected"],
+            &format!("{source:?} {operation}"),
+        );
         assert!(
             replay.steps.lock().unwrap().is_empty(),
             "{source:?} {operation} 漏发请求"
@@ -184,6 +177,122 @@ fn test_context(replay: &Replay) -> Context<'_> {
         language: "zh-CN",
         spoiler_level: 0,
         references_only: false,
+    }
+}
+
+#[tokio::test]
+async fn hikarinagi_v4_follows_merges_and_drops_conflicting_links() {
+    let detail = |id| {
+        requested(
+            "GET",
+            &format!("https://api.hikarinagi.org/v4/galgames/{id}"),
+            Value::Null,
+            true,
+        )
+    };
+    let merged = |id| json!({"$status":404,"body":{"error":{"code":"WIKI_RESOURCE_MERGED","details":{"merged_into":id}}}});
+    let replay = Replay {
+        steps: Mutex::new(VecDeque::from([
+            (detail(8), merged(9)),
+            (
+                detail(9),
+                json!({"data":{"id":9, "title":{"original":"Game"}, "release":{"date":"2020"},
+            "rating":{"average":null},"external_ids":[{"site":"VNDB","value":"v1"},{"site":"VNDB","value":"v2"}]}}),
+            ),
+            (detail(8), merged(8)),
+        ])),
+    };
+    let ctx = test_context(&replay);
+    let provider = registry(Source::Hikarinagi);
+    let draft = provider.get(&ctx, "8").await.unwrap();
+    assert_eq!(draft.sources.len(), 1);
+    assert_eq!(draft.sources[0].external_id, "9");
+    assert_eq!(draft.sources[0].data["date"], "2020");
+    assert!(draft.sources[0].data.get("score").is_none());
+    assert_eq!(provider.get(&ctx, "8").await.unwrap_err().status, Some(404));
+}
+
+#[tokio::test]
+async fn hikarinagi_v4_records_keep_missing_fields_and_permission_errors_distinct() {
+    use super::providers::hikarinagi_account::Action;
+    let get = |suffix: &str| {
+        requested(
+            "GET",
+            &format!("https://api.hikarinagi.org/v4/me{suffix}"),
+            Value::Null,
+            true,
+        )
+    };
+    let patch = |body| {
+        requested(
+            "PATCH",
+            "https://api.hikarinagi.org/v4/me/records/galgames/8",
+            body,
+            true,
+        )
+    };
+    let status = json!({"status":"GOING"});
+    let review = json!({"score":null,"review":{"text":"好","spoiler":false}});
+    let page = json!({"items":[{"work":{"id":8},"record":{"status":"PLAN"}}],"meta":{"page":1,"page_size":100,"total_pages":1,"total_items":1}});
+    let replay = Replay {
+        steps: Mutex::new(VecDeque::from([
+            (get(""), json!({"data":{"id":1,"avatar":{"url":"test"}}})),
+            (
+                get("/records?page=1&page_size=100&type=GALGAME"),
+                json!({"data":page}),
+            ),
+            (get("/records/galgames/8"), json!({"data":null})),
+            (get("/records/galgames/8"), json!({"$status":404})),
+            (patch(status.clone()), json!({"data":status})),
+            (patch(review.clone()), json!({"data":review})),
+            (
+                patch(status.clone()),
+                json!({"$status":403,"body":{"error":{"code":"AUTH_FORBIDDEN"}}}),
+            ),
+            (
+                patch(status.clone()),
+                json!({"$status":403,"body":{"error":{"code":"USER_BANNED"}}}),
+            ),
+            (
+                patch(status.clone()),
+                json!({"$status":422,"body":{"error":{"code":"COMMON_VALIDATION_FAILED"}}}),
+            ),
+        ])),
+    };
+    let ctx = test_context(&replay);
+    assert_eq!(
+        Action::Profile.execute(&ctx).await.unwrap()["avatar"]["url"],
+        "test"
+    );
+    assert_eq!(
+        Action::RatesPage {
+            page: 1,
+            page_size: 100
+        }
+        .execute(&ctx)
+        .await
+        .unwrap(),
+        page
+    );
+    let single = Action::WorkRate { id: "8".into() };
+    assert_eq!(single.clone().execute(&ctx).await.unwrap(), Value::Null);
+    assert_eq!(single.execute(&ctx).await.unwrap_err().status, Some(404));
+    let save = |payload| Action::UpdateWorkRate {
+        id: "8".into(),
+        payload,
+    };
+    for payload in [status.clone(), review] {
+        assert_eq!(save(payload).execute(&ctx).await.unwrap(), true);
+    }
+    for code in [
+        "hikarinagi_scope_required",
+        "hikarinagi_user_banned",
+        "hikarinagi_validation_failed",
+    ] {
+        assert_eq!(
+            save(status.clone()).execute(&ctx).await.unwrap_err().code,
+            code
+        );
     }
 }
 

@@ -335,18 +335,30 @@
             "items": [
               {
                 "id": 20,
-                "title": " Fixture ",
-                "developer": " Studio A ",
-                "subtitle": "2023-06-07T00:00:00",
-                "type": "galgame",
+                "title": {
+                  "original": " Fixture ",
+                  "chinese": "样本"
+                },
+                "makers": [
+                  {
+                    "name": " Studio A "
+                  }
+                ],
+                "date": {
+                  "date": "2023-06",
+                  "precision": "MONTH"
+                },
+                "type": "GALGAME",
                 "cover": {
                   "url": "https://example.invalid/hk.jpg"
                 }
               },
               {
                 "id": 21,
-                "title": "Manga",
-                "type": "manga"
+                "title": {
+                  "original": "Manga"
+                },
+                "type": "MANGA"
               }
             ]
           }
@@ -354,7 +366,7 @@
       ],
       "requests": [
         {
-          "url": "https://api.hikarinagi.org/v3/search?page=1&page_size=3&q=Fixture&types=galgame",
+          "url": "https://api.hikarinagi.org/v4/search?page=1&page_size=3&q=Fixture&types=GALGAME",
           "method": "GET",
           "body": null,
           "authenticated": true
@@ -362,20 +374,20 @@
       ],
       "expected": [
         {
-          "source": "hikarinagi",
-          "externalId": "20",
-          "data": {
-            "image": "https://example.invalid/hk.jpg",
-            "name": "Fixture",
-            "developer": "Studio A",
-            "date": "2023-06-07"
-          },
-          "display": {
-            "image": "https://example.invalid/hk.jpg",
-            "name": "Fixture",
-            "developer": "Studio A",
-            "date": "2023-06-07"
-          }
+          "id_type": "hikarinagi",
+          "sources": [
+            {
+              "source": "hikarinagi",
+              "external_id": "20",
+              "data": {
+                "image": "https://example.invalid/hk.jpg",
+                "name": "Fixture",
+                "name_cn": "样本",
+                "developer": "Studio A",
+                "date": "2023-06"
+              }
+            }
+          ]
         }
       ]
     },
@@ -387,20 +399,32 @@
         {
           "data": {
             "id": 20,
-            "origin_title": " Fixture ",
-            "trans_title": " 样本 ",
-            "origin_intro": " 原文 ",
-            "trans_intro": " 译文 ",
+            "title": {
+              "original": " Fixture ",
+              "chinese": " 样本 ",
+              "english": "English"
+            },
+            "intro": {
+              "original": " 原文 ",
+              "chinese": " 译文 "
+            },
             "aliases": [
-              "Alias"
+              "Alias",
+              " English "
             ],
             "nsfw": false,
-            "external_source": {
-              "bangumi": " 10 ",
-              "vndb": " V4 "
-            },
+            "external_ids": [
+              {
+                "site": "BANGUMI",
+                "value": " 10 "
+              },
+              {
+                "site": "VNDB",
+                "value": " V4 "
+              }
+            ],
             "rating": {
-              "score": 8
+              "average": 8
             },
             "tags": [
               {
@@ -408,14 +432,26 @@
               },
               {}
             ],
-            "release_date": "2023-06-07T00:00:00",
-            "developer": " Studio A "
+            "release": {
+              "date": "2023-06-07"
+            },
+            "developers": [
+              {
+                "name": " Studio A "
+              },
+              {
+                "name": "Studio B"
+              },
+              {
+                "name": "Studio A"
+              }
+            ]
           }
         }
       ],
       "requests": [
         {
-          "url": "https://api.hikarinagi.org/v3/galgames/20",
+          "url": "https://api.hikarinagi.org/v4/galgames/20",
           "method": "GET",
           "body": null,
           "authenticated": true
@@ -433,6 +469,9 @@
               "aliases": [
                 "Alias"
               ],
+              "all_titles": [
+                "English"
+              ],
               "summary": "译文",
               "tags": [
                 "剧情"
@@ -440,7 +479,7 @@
               "score": 8,
               "nsfw": false,
               "date": "2023-06-07",
-              "developer": "Studio A"
+              "developer": "Studio A/Studio B"
             }
           },
           {

@@ -1,67 +1,156 @@
 use async_trait::async_trait;
 use serde_json::{Map, Value};
 
-use super::super::provider::{
-    Context, Draft, SearchProvider, Source, field, member, numeric_id, required_id, trimmed, values,
+use crate::metadata::provider::{
+    Context, Draft, SearchProvider, Source, field, numeric_id, required_id, trimmed, unique_names,
+    values,
 };
-use super::super::transport::{Request, Result};
+use crate::metadata::transport::{Error, Request, Result};
 
 pub(crate) struct Hikarinagi;
-const BASE: &str = "https://api.hikarinagi.org/v3";
+pub(super) const BASE: &str = "https://api.hikarinagi.org/v4";
 
-fn date(value: &Value) -> Option<&str> {
-    trimmed(value).and_then(|text| text.split('T').next())
+pub(super) async fn request(ctx: &Context<'_>, request: Request) -> Result<Value> {
+    let saving = request.method.as_str() == "PATCH";
+    let mut reply = ctx
+        .json(request.bearer(ctx.token))
+        .await
+        .map_err(|mut error| {
+            let code = error
+                .body
+                .as_deref()
+                .and_then(|b| b["error"]["code"].as_str());
+            match (error.status, code) {
+                (Some(403), Some("AUTH_FORBIDDEN")) => {
+                    error.code = "hikarinagi_scope_required";
+                    error.message = "Hikarinagi 授权缺少所需权限".into();
+                }
+                (Some(403), Some("USER_BANNED")) => {
+                    error.code = "hikarinagi_user_banned";
+                    error.message = "Hikarinagi 账号已停用或被封禁".into();
+                }
+                (Some(422), Some("COMMON_VALIDATION_FAILED")) if saving => {
+                    error.code = "hikarinagi_validation_failed";
+                    error.message = "Hikarinagi 请求参数无效".into();
+                }
+                _ => {}
+            }
+            error
+        })?;
+    reply
+        .get_mut("data")
+        .map(Value::take)
+        .ok_or_else(|| Error::parse("Hikarinagi 响应缺少 data"))
+}
+
+fn summary(item: &Value, makers: &str, date: &str, cover: &Value) -> Map<String, Value> {
+    let mut data = Map::new();
+    field(&mut data, "image", trimmed(&cover["url"]));
+    field(&mut data, "name", trimmed(&item["title"]["original"]));
+    field(&mut data, "name_cn", trimmed(&item["title"]["chinese"]));
+    field(&mut data, "date", trimmed(&item[date]["date"]));
+    field(&mut data, "nsfw", item["nsfw"].as_bool());
+    let names = unique_names(
+        values(&item[makers])
+            .iter()
+            .filter_map(|m| trimmed(&m["name"])),
+    );
+    if !names.is_empty() {
+        field(&mut data, "developer", Some(names.join("/")));
+    }
+    data
+}
+
+fn add_references(draft: &mut Draft, ids: &Value) {
+    for (site, source) in [("BANGUMI", Source::Bgm), ("VNDB", Source::Vndb)] {
+        let mut ids = values(ids)
+            .iter()
+            .filter(|entry| entry["site"] == site)
+            .filter_map(|entry| {
+                let id = trimmed(&entry["value"])?.to_ascii_lowercase();
+                numeric_id(if source == Source::Vndb {
+                    id.strip_prefix('v')?
+                } else {
+                    &id
+                })
+                .ok()?;
+                Some(id)
+            });
+        if let Some(id) = ids.next()
+            && ids.all(|other| other == id)
+        {
+            draft.associate(source, id);
+        }
+    }
+}
+
+fn merged_id(error: &Error) -> Option<String> {
+    let detail = &error.body.as_deref()?["error"];
+    if error.status != Some(404) || detail["code"] != "WIKI_RESOURCE_MERGED" {
+        return None;
+    }
+    let id = required_id(&detail["details"]["merged_into"]).ok()?;
+    numeric_id(&id).ok()?;
+    (!id.starts_with('0')).then_some(id)
 }
 
 #[async_trait]
 impl SearchProvider for Hikarinagi {
     async fn search(&self, context: &Context<'_>, query: &str, limit: u32) -> Result<Vec<Draft>> {
-        let response = context
-            .json(
-                Request::get(format!("{BASE}/search"))?
-                    .params(&[
-                        ("q", query.trim()),
-                        ("types", "galgame"),
-                        ("page", "1"),
-                        ("page_size", &limit.to_string()),
-                    ])
-                    .bearer(context.token),
-            )
-            .await?;
-        let result = response.get("data").unwrap_or(&response);
-        values(&result["items"])
+        let result = request(
+            context,
+            Request::get(format!("{BASE}/search"))?.params(&[
+                ("q", query.trim()),
+                ("types", "GALGAME"),
+                ("page", "1"),
+                ("page_size", &limit.to_string()),
+            ]),
+        )
+        .await?;
+        Ok(values(&result["items"])
             .iter()
-            .filter(|item| item["type"] == "galgame")
+            .filter(|item| item["type"] == "GALGAME")
             .filter_map(|item| {
                 let id = required_id(&item["id"]).ok()?;
-                let mut data = Map::new();
-                member(&mut data, "image", item["cover"].get("url"));
-                field(&mut data, "name", trimmed(&item["title"]));
-                field(&mut data, "developer", trimmed(&item["developer"]));
-                field(&mut data, "date", date(&item["subtitle"]));
-                Some(Ok(Draft::new(Source::Hikarinagi, id, data)))
+                Some(Draft::new(
+                    Source::Hikarinagi,
+                    id,
+                    summary(item, "makers", "date", &item["cover"]),
+                ))
             })
-            .collect()
+            .collect())
     }
 
     async fn get(&self, context: &Context<'_>, id: &str) -> Result<Draft> {
-        let id = numeric_id(id)?;
-        let response = context
-            .json(Request::get(format!("{BASE}/galgames/{id}"))?.bearer(context.token))
-            .await?;
-        let item = response.get("data").unwrap_or(&response);
+        let mut id = numeric_id(id)?.to_owned();
+        let mut seen = vec![id.clone()];
+        let item = loop {
+            match request(context, Request::get(format!("{BASE}/galgames/{id}"))?).await {
+                Ok(item) => break item,
+                Err(error) => {
+                    let Some(next) =
+                        merged_id(&error).filter(|n| seen.len() <= 3 && !seen.contains(n))
+                    else {
+                        return Err(error);
+                    };
+                    seen.push(next.clone());
+                    id = next;
+                }
+            }
+        };
         let id = required_id(&item["id"])?;
-        let mut data = Map::new();
-        member(
-            &mut data,
-            "image",
-            item["covers"].get(0).and_then(|cover| cover.get("url")),
+        let mut data = summary(&item, "developers", "release", &item["covers"][0]);
+        let english = trimmed(&item["title"]["english"]);
+        field(&mut data, "all_titles", english.map(|title| [title]));
+        let aliases = unique_names(
+            values(&item["aliases"])
+                .iter()
+                .filter_map(trimmed)
+                .filter(|alias| Some(*alias) != english),
         );
-        field(&mut data, "name", trimmed(&item["origin_title"]));
-        field(&mut data, "name_cn", trimmed(&item["trans_title"]));
-        member(&mut data, "aliases", item.get("aliases"));
-        let original = trimmed(&item["origin_intro"]);
-        let translated = trimmed(&item["trans_intro"]);
+        field(&mut data, "aliases", Some(aliases));
+        let original = trimmed(&item["intro"]["original"]);
+        let translated = trimmed(&item["intro"]["chinese"]);
         let language = context.language.to_ascii_lowercase();
         let chinese = language == "zh" || language.starts_with("zh-");
         field(
@@ -76,28 +165,16 @@ impl SearchProvider for Hikarinagi {
         field(
             &mut data,
             "tags",
-            item["tags"].as_array().map(|tags| {
-                tags.iter()
-                    .filter_map(|tag| tag["name"].as_str().filter(|name| !name.is_empty()))
-                    .collect::<Vec<_>>()
-            }),
+            Some(
+                values(&item["tags"])
+                    .iter()
+                    .filter_map(|tag| trimmed(&tag["name"]))
+                    .collect::<Vec<_>>(),
+            ),
         );
-        member(&mut data, "score", item["rating"].get("score"));
-        member(&mut data, "nsfw", item.get("nsfw"));
-        field(&mut data, "date", date(&item["release_date"]));
-        field(&mut data, "developer", trimmed(&item["developer"]));
+        field(&mut data, "score", item["rating"]["average"].as_number());
         let mut draft = Draft::new(Source::Hikarinagi, id, data);
-        let external = &item["external_source"];
-        if let Some(id) = trimmed(&external["bangumi"]).and_then(|id| numeric_id(id).ok()) {
-            draft.associate(Source::Bgm, id.into());
-        }
-        if let Some(id) = trimmed(&external["vndb"]).map(str::to_ascii_lowercase)
-            && id
-                .strip_prefix('v')
-                .is_some_and(|tail| numeric_id(tail).is_ok())
-        {
-            draft.associate(Source::Vndb, id);
-        }
+        add_references(&mut draft, &item["external_ids"]);
         Ok(draft)
     }
 }

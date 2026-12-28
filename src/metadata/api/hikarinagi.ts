@@ -7,15 +7,8 @@ export const HIKARINAGI_ASSOCIATED_SOURCE_KEYS = [
 	"vndb",
 ] as const satisfies readonly SourceType[];
 
-export interface HikarinagiMediaAsset {
-	height: number;
-	id: number;
-	src: string;
-	width: number;
-}
-
 export interface HikarinagiUserProfile {
-	avatar?: HikarinagiMediaAsset | null;
+	avatar?: { url: string } | null;
 	id: number;
 	name: string;
 }
@@ -28,24 +21,20 @@ export type HikarinagiStatus =
 	| "PLAN";
 
 export interface HikarinagiRate {
-	cover?: {
-		height?: number;
-		id?: number;
-		nsfw?: boolean;
-		src?: string;
-		width?: number;
-	} | null;
-	id: number;
-	is_spoiler?: boolean;
-	rate?: number | null;
-	rate_content?: string;
-	status?: HikarinagiStatus;
-	title?: string | null;
-	work_type?: "GALGAME" | "LIGHT_NOVEL" | "MANGA";
+	status: HikarinagiStatus | null;
+	score: number | null;
+	review: { text: string; spoiler: boolean } | null;
 }
 
 export interface HikarinagiRatePage {
-	items: HikarinagiRate[];
+	items: {
+		work: {
+			id: number;
+			title: { original: string; chinese: string | null };
+			cover: { url: string } | null;
+		};
+		record: HikarinagiRate;
+	}[];
 	meta: {
 		page: number;
 		page_size: number;
@@ -55,10 +44,9 @@ export interface HikarinagiRatePage {
 }
 
 export interface HikarinagiRateUpdatePayload {
-	is_spoiler?: boolean;
+	review?: HikarinagiRate["review"];
 	status_private?: boolean;
-	rate?: number | null;
-	rate_content?: string;
+	score?: number | null;
 	time_to_finish_minutes?: number;
 	status?: HikarinagiStatus;
 }
@@ -130,6 +118,7 @@ export function getHikarinagiDataDisplayFields(
 		tags: data.tags ?? [],
 		score: data.score ?? undefined,
 		developer: data.developer,
+		all_titles: data.all_titles ?? [],
 		aliases: data.aliases ?? [],
 		nsfw: data.nsfw,
 		date: data.date,

@@ -204,17 +204,21 @@ async function loadHikarinagiCollection(signal?: AbortSignal) {
 				{ page: pageNumber, pageSize: 100 },
 				getNetworkRequestContext(signal),
 			);
-			for (const rate of page.items) {
-				const externalId = String(rate.id);
+			for (const { work, record } of page.items) {
+				const externalId = String(work.id);
 				items.push({
 					key: createItemKey("hikarinagi", externalId),
 					source: "hikarinagi",
 					externalId,
-					name: rate.title?.trim() || `Hikarinagi #${externalId}`,
-					image: rate.cover?.src,
-					playStatus: mapHikarinagiStatusToPlayStatus(rate.status),
-					userRating: normalizeRating(rate.rate),
-					userReview: normalizeReview(rate.rate_content),
+					name:
+						work.title.original?.trim() ||
+						work.title.chinese?.trim() ||
+						`Hikarinagi #${externalId}`,
+					nameCn: work.title.chinese?.trim() || undefined,
+					image: work.cover?.url,
+					playStatus: mapHikarinagiStatusToPlayStatus(record.status),
+					userRating: normalizeRating(record.score),
+					userReview: normalizeReview(record.review?.text),
 				});
 			}
 			if (page.items.length === 0 || page.meta.page >= page.meta.total_pages) {

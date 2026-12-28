@@ -83,14 +83,15 @@ export function useGameStatusActions() {
 							"本地状态已更新，但 {{source}} 云端同步失败",
 							{ source: sourceLabel },
 						);
-						const scopeError = failures.find(
+						const syncError = failures.find(
 							({ error }) =>
 								error instanceof AppError &&
-								error.code === "bgm_collection_write_scope_required",
+								(error.code === "bgm_collection_write_scope_required" ||
+									error.code.startsWith("hikarinagi_")),
 						)?.error;
 						snackbar.warning(
-							scopeError
-								? `${message} — ${getUserErrorMessage(scopeError, t)}`
+							syncError
+								? `${message} — ${getUserErrorMessage(syncError, t)}`
 								: message,
 						);
 					}

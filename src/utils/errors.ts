@@ -17,6 +17,9 @@ export type AppErrorCode =
 	| "api_rate_limited"
 	| "bgm_collection_read_scope_required"
 	| "bgm_collection_write_scope_required"
+	| "hikarinagi_scope_required"
+	| "hikarinagi_user_banned"
+	| "hikarinagi_validation_failed"
 	| "metadata_request_failed";
 
 export type ApiRateLimitSource =
@@ -445,6 +448,21 @@ export function getUserErrorMessage(
 				return t(
 					"errors.bgmCollectionWriteScopeRequired",
 					"Bangumi 授权缺少收藏修改权限。请重新授权，或换用有收藏修改权限的访问令牌。",
+				);
+			case "hikarinagi_scope_required":
+				return t(
+					"errors.hikarinagiScopeRequired",
+					"Hikarinagi 授权缺少所需权限，请重新登录。",
+				);
+			case "hikarinagi_user_banned":
+				return t(
+					"errors.hikarinagiUserBanned",
+					"Hikarinagi 账号已停用或被封禁。",
+				);
+			case "hikarinagi_validation_failed":
+				return t(
+					"errors.hikarinagiValidationFailed",
+					"Hikarinagi 未接受提交内容，请检查游玩状态和评分。计划游玩的游戏不能评分。",
 				);
 			case "nextmoe_auth_missing":
 				return t(

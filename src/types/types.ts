@@ -235,6 +235,7 @@ export interface HikarinagiData {
 	image?: string;
 	name?: string;
 	name_cn?: string;
+	all_titles?: string[];
 	aliases?: string[];
 	summary?: string;
 	tags?: string[];

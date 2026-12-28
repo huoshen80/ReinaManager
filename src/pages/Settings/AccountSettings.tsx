@@ -481,7 +481,7 @@ const HikarinagiAccountSummary = ({
 	return (
 		<Stack direction="row" spacing={2} alignItems="flex-start" className="mb-2">
 			<Avatar
-				src={resolveImageUrl(profile?.avatar?.src)}
+				src={resolveImageUrl(profile?.avatar?.url)}
 				alt={displayName}
 				sx={{ width: 44, height: 44 }}
 			>

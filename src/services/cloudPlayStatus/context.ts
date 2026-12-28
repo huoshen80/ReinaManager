@@ -292,10 +292,10 @@ function appendHikarinagiRatesToStatusMap(
 	statusMap: Map<string, PlayStatus>,
 	rates: Awaited<ReturnType<typeof fetchHikarinagiRatesPage>>["items"],
 ) {
-	for (const rate of rates) {
-		const status = mapHikarinagiStatusToPlayStatus(rate.status);
+	for (const { work, record } of rates) {
+		const status = mapHikarinagiStatusToPlayStatus(record.status);
 		if (status !== undefined) {
-			statusMap.set(String(rate.id), status);
+			statusMap.set(String(work.id), status);
 		}
 	}
 }

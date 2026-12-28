@@ -222,20 +222,15 @@ async function syncPlayStatusToHikarinagi(
 	const hikarinagiId = getAnySourceId(game, "hikarinagi");
 	if (!hikarinagiId) return true;
 
-	try {
-		return await withHikarinagiAuth(async (token) => {
-			if (!token) return true;
-			return updateHikarinagiGameRate(
-				hikarinagiId,
-				{ status: mapPlayStatusToHikarinagiStatus(newStatus) },
-				token,
-				getNetworkRequestContext(),
-			);
-		});
-	} catch (error) {
-		console.error("同步 Hikarinagi 游玩状态失败:", error);
-		return false;
-	}
+	return withHikarinagiAuth(async (token) => {
+		if (!token) return true;
+		return updateHikarinagiGameRate(
+			hikarinagiId,
+			{ status: mapPlayStatusToHikarinagiStatus(newStatus) },
+			token,
+			getNetworkRequestContext(),
+		);
+	});
 }
 
 async function syncPlayStatusToKun(

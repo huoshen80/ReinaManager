@@ -175,10 +175,10 @@ export async function pushGameUserReviewToHikarinagi(
 			});
 		}
 
+		const text = getReviewText(payload.review);
 		const updatePayload = {
-			rate: mapRatingToHikarinagiRate(normalizeUserRating(payload.rating)),
-			rate_content: getReviewText(payload.review),
-			is_spoiler: payload.hikarinagiSpoiler,
+			score: mapRatingToHikarinagiRate(normalizeUserRating(payload.rating)),
+			review: text ? { text, spoiler: payload.hikarinagiSpoiler } : null,
 			status_private: payload.hikarinagiPrivate,
 			...(payload.hikarinagiTimeToFinishMinutes !== undefined
 				? { time_to_finish_minutes: payload.hikarinagiTimeToFinishMinutes }
