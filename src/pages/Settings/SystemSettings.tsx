@@ -523,6 +523,12 @@ export const ProxySettings = () => {
 	const { t } = useTranslation();
 	const proxyConfig = useStore((state) => state.proxyConfig);
 	const setProxyConfig = useStore((state) => state.setProxyConfig);
+	const echEnabled = useStore((state) => state.bangumiEchEnabled);
+	const setEchEnabled = useStore((state) => state.setBangumiEchEnabled);
+	const connectionLabel = t(
+		"pages.Settings.proxy.bangumiConnection",
+		"Bangumi 连接方式",
+	);
 	const [proxyUrl, setProxyUrl] = useState(proxyConfig.url);
 	const [proxyUrlError, setProxyUrlError] = useState("");
 
@@ -615,6 +621,28 @@ export const ProxySettings = () => {
 					placeholder="http://127.0.0.1:7890"
 				/>
 			</Box>
+			<SettingsItem
+				title={connectionLabel}
+				description={t(
+					"pages.Settings.proxy.bangumiConnectionDescription",
+					"无法正常访问 Bangumi 时，可尝试切换连接方式。代理生效时优先使用代理。此设置不影响封面加载。",
+				)}
+			>
+				<Select
+					value={echEnabled ? "ech" : "direct"}
+					onChange={(event) => setEchEnabled(event.target.value === "ech")}
+					inputProps={{ "aria-label": connectionLabel }}
+					className={SETTINGS_SELECT_CLASS_NAME}
+					size="small"
+				>
+					<MenuItem value="direct">
+						{t("pages.Settings.proxy.bangumiDirect", "常规直连（默认）")}
+					</MenuItem>
+					<MenuItem value="ech">
+						{t("pages.Settings.proxy.bangumiEch", "加密直连（ECH）")}
+					</MenuItem>
+				</Select>
+			</SettingsItem>
 		</SettingsGroup>
 	);
 };

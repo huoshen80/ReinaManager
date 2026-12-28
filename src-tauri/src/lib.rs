@@ -55,6 +55,8 @@ fn restart_app(app: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // ECH 单独使用 AWS-LC，其他依赖仍沿用原来的 ring 默认提供方。
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let mut context = tauri::generate_context!();
     configure_runtime(&mut context);
 

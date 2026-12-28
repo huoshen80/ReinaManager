@@ -16,6 +16,7 @@ pub(crate) struct Preferences {
     pub prefer_original_name: bool,
     pub language: String,
     pub proxy_url: String,
+    pub bangumi_ech_enabled: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -26,6 +27,7 @@ impl Default for Preferences {
             prefer_original_name: false,
             language: "zh-CN".into(),
             proxy_url: String::new(),
+            bangumi_ech_enabled: false,
         }
     }
 }

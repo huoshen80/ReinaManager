@@ -1192,6 +1192,10 @@
 				"title": "路徑設置"
 			},
 			"proxy": {
+				"bangumiConnection": "Bangumi 連線方式",
+				"bangumiConnectionDescription": "無法正常存取 Bangumi 時，可嘗試切換連線方式。代理生效時優先使用代理。此設定不影響封面載入。",
+				"bangumiDirect": "一般直連（預設）",
+				"bangumiEch": "加密直連（ECH）",
 				"description": "填寫代理位址後，應用程式的網路請求將使用此代理；留空則使用系統網路設定。",
 				"invalidUrl": "請輸入以 http:// 或 https:// 開頭的有效代理位址",
 				"title": "網路代理設定",

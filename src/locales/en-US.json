@@ -1220,6 +1220,10 @@
 				"title": "Path Settings"
 			},
 			"proxy": {
+				"bangumiConnection": "Bangumi connection method",
+				"bangumiConnectionDescription": "If you can’t reach Bangumi, try switching connection methods. Proxy settings take precedence when they apply. Cover images are unaffected.",
+				"bangumiDirect": "Standard direct (default)",
+				"bangumiEch": "Encrypted direct (ECH)",
 				"description": "Enter a proxy address to use it for app network requests, or leave it blank to use system network settings.",
 				"invalidUrl": "Enter a valid proxy address starting with http:// or https://",
 				"title": "Network Proxy Settings",

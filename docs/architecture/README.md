@@ -19,14 +19,13 @@ flowchart LR
     UI --> Hooks --> Services --> Bridge --> Rust
     Rust --> Repo --> DB
     Rust --> Native
-    Services -->|元数据 HTTP| Remote
-    Rust -->|OAuth / 下载| Remote
+    Rust -->|元数据 / OAuth / 下载| Remote
     Rust -. event .-> UI
 ```
 
 React 负责界面、用例编排、查询缓存和元数据整合；Rust 负责本地持久化、文件系统、游戏进程、安装、备份、OAuth 和桌面集成。SQLite 保存核心业务数据，TanStack Query 缓存查询结果，Zustand 保存 UI 状态和偏好。
 
-本地请求经 `src/services/invoke` 进入 Tauri commands；安装进度、游戏会话和授权结果通过 event 回传。元数据请求经前端 Tauri HTTP 插件发出，OAuth 与安装下载由 Rust 发起。图片协议提供本地封面和远程图片代理，`reinamanager://` 接收安装请求。
+本地请求经 `src/services/invoke` 进入 Tauri commands，安装进度、游戏会话和授权结果通过 event 回传。元数据请求、OAuth 与安装下载由 Rust 发起，共用 `network` 模块。图片协议提供本地封面和远程图片代理，`reinamanager://` 接收安装请求。
 
 独立的 `reinacli` 客户端通过经过鉴权的本机通信调用应用，必要时启动同目录主程序的 headless 模式，在主进程内复用业务服务与数据库连接，不自行打开数据库。CLI 写入通过事件通知前端失效相关查询缓存；调用和构建方式见 [`CLI 指南`](../cli.md)。
 

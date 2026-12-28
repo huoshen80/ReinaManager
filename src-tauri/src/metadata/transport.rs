@@ -94,6 +94,14 @@ impl Request {
         self
     }
 
+    fn budget(&self, ech: bool, remaining: Option<Duration>) -> Duration {
+        remaining.unwrap_or(if ech && self.rate_limited && self.retry_transient {
+            crate::network::ECH_READ_TIMEOUT
+        } else {
+            ATTEMPT_BUDGET
+        })
+    }
+
     pub fn path_segment(mut self, value: &str) -> Result<Self> {
         if value == "." || value == ".." || value.is_empty() {
             return Err(Error::invalid_id());
@@ -362,10 +370,33 @@ impl HttpTransport {
         }
     }
 
-    async fn send_once(&self, request: &Request, timeout: Duration) -> Result<RawResponse> {
+    async fn prepare(
+        &self,
+        request: &Request,
+        remaining: Option<Duration>,
+    ) -> Result<(Client, Duration)> {
+        if self.source != Source::Bgm {
+            return Ok((self.client.clone(), remaining.unwrap_or(ATTEMPT_BUDGET)));
+        }
+        let started = Instant::now();
+        let (client, ech) = tokio::time::timeout(
+            request.budget(true, remaining),
+            crate::network::bangumi_client(&request.url),
+        )
+        .await
+        .map_err(|_| Error::new("http_transport_failed", "Bangumi 连接超时"))?
+        .map_err(|message| Error::new("http_transport_failed", message))?;
+        let budget = request.budget(ech, remaining);
+        Ok((client, budget.saturating_sub(started.elapsed())))
+    }
+
+    async fn send_once(
+        client: &Client,
+        request: &Request,
+        timeout: Duration,
+    ) -> Result<RawResponse> {
         let host = request.url.host_str().map(str::to_owned);
-        let mut builder = self
-            .client
+        let mut builder = client
             .request(request.method.clone(), request.url.clone())
             .timeout(timeout);
         for (key, value) in &request.headers {
@@ -489,8 +520,8 @@ fn parse_seconds(value: &str) -> Option<Duration> {
 impl Transport for HttpTransport {
     async fn send(&self, request: Request) -> Result<String> {
         if !request.rate_limited {
-            return self
-                .send_once(&request, ATTEMPT_BUDGET)
+            let (client, timeout) = self.prepare(&request, None).await?;
+            return Self::send_once(&client, &request, timeout)
                 .await?
                 .into_result();
         }
@@ -503,9 +534,8 @@ impl Transport for HttpTransport {
             .or_default()
             .ticket();
         let mut retries = 0;
-        let mut network_budget = ATTEMPT_BUDGET;
+        let mut retry_budget = None;
         let mut auto_wait = AUTO_WAIT_BUDGET;
-        let mut transient_retry = false;
         loop {
             let serial = queue.serial.lock().await;
             let now = Instant::now();
@@ -533,7 +563,9 @@ impl Transport for HttpTransport {
                 continue;
             }
             // 来源限速与响应分类共享串行队列，账号冷却期间释放队列。
-            let response = self.send_once(&request, network_budget).await;
+            let (client, timeout) = self.prepare(&request, retry_budget).await?;
+            let started = Instant::now();
+            let response = Self::send_once(&client, &request, timeout).await;
             if let Ok(reply) = &response {
                 let mut state = queue.state.lock();
                 let quota = state.quotas.entry(self.identity).or_default();
@@ -556,15 +588,15 @@ impl Transport for HttpTransport {
                 Err(error) => Err(error),
             };
             if request.retry_transient
-                && !transient_retry
+                && retry_budget.is_none()
                 && error.as_ref().is_err_and(|error| {
                     matches!(error.status, Some(408 | 500 | 502 | 503 | 504)) || error.transient
                 })
             {
                 let delay = Duration::from_millis(500);
-                network_budget = network_budget.saturating_sub(now.elapsed() + delay);
-                if !network_budget.is_zero() {
-                    transient_retry = true;
+                let remaining = timeout.saturating_sub(started.elapsed() + delay);
+                if !remaining.is_zero() {
+                    retry_budget = Some(remaining);
                     tokio::time::sleep(delay).await;
                     continue;
                 }
@@ -577,6 +609,18 @@ impl Transport for HttpTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_initial_ech_reads_get_the_longer_budget() {
+        let search = Request::post("https://api.bgm.tv/v0/search/subjects", Value::Null).unwrap();
+        assert_eq!(search.budget(false, None), ATTEMPT_BUDGET);
+        assert_eq!(search.budget(true, None), crate::network::ECH_READ_TIMEOUT);
+        let remaining = Duration::from_secs(3);
+        assert_eq!(search.budget(true, Some(remaining)), remaining);
+        assert_eq!(search.budget(false, Some(remaining)), remaining);
+        assert_eq!(search.clone().mutation().budget(true, None), ATTEMPT_BUDGET);
+        assert_eq!(search.unmetered().budget(true, None), ATTEMPT_BUDGET);
+    }
 
     #[test]
     fn a_quota_without_reset_blocks_old_waiters_and_allows_a_new_probe() {

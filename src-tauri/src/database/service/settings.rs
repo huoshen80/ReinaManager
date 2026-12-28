@@ -2,7 +2,7 @@ use crate::database::dto::UpdateSettingsData;
 use crate::database::preferences::Preferences;
 use crate::database::repository::settings_repository::SettingsRepository;
 use crate::entity::user;
-use crate::network::update_proxy_config;
+use crate::network::update_network_config;
 use sea_orm::DatabaseConnection;
 use serde_json::Value;
 use std::{collections::HashMap, fs, io, path::Path, sync::Arc};
@@ -73,8 +73,8 @@ pub(crate) fn load_device_preferences(
         .defaults(settings)
         .build()?;
     let prefs = initialize(store.get(KEY).as_ref(), Value::Null)?;
-    if !prefs.proxy_url.is_empty() {
-        update_proxy_config(&prefs.proxy_url).map_err(|_| "初始化代理失败")?;
+    if !prefs.proxy_url.is_empty() || prefs.bangumi_ech_enabled {
+        update_network_config(&prefs.proxy_url, prefs.bangumi_ech_enabled)?;
     }
     prefs.publish();
     Ok(store)
@@ -122,9 +122,10 @@ pub(crate) fn save_preferences_data(
     };
     let value = serde_json::to_value(&next).map_err(|e| e.to_string())?;
     let previous = Preferences::read();
-    let changed = next.proxy_url != previous.proxy_url;
+    let changed = next.proxy_url != previous.proxy_url
+        || next.bangumi_ech_enabled != previous.bangumi_ech_enabled;
     if changed {
-        update_proxy_config(&next.proxy_url).map_err(|_| "代理地址无效")?;
+        update_network_config(&next.proxy_url, next.bangumi_ech_enabled)?;
     }
     if old.as_ref() != Some(&value) {
         store.set(KEY, value);
@@ -135,7 +136,7 @@ pub(crate) fn save_preferences_data(
                 store.delete(KEY);
             }
             if changed {
-                let _ = update_proxy_config(&previous.proxy_url);
+                let _ = update_network_config(&previous.proxy_url, previous.bangumi_ech_enabled);
             }
             return Err(error.to_string());
         }
@@ -156,6 +157,12 @@ mod tests {
         let prefs = initialize(Some(&saved), browser).unwrap();
         assert_eq!(prefs.language, "ja-JP");
         assert!(prefs.proxy_url.is_empty());
+        assert!(!prefs.bangumi_ech_enabled);
+        assert!(
+            initialize(Some(&json!({"bangumiEchEnabled":true})), Value::Null)
+                .unwrap()
+                .bangumi_ech_enabled
+        );
         assert_eq!(prefs.spoiler_level, 0);
         assert!(prefs.prefer_original_name);
         assert_eq!(prefs.source_priority_overrides.title, ["kun"]);

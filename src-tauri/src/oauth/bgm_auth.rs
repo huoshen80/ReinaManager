@@ -12,7 +12,7 @@ use tauri::AppHandle;
 use super::session;
 use crate::entity::user::BgmAuth;
 use crate::entity::user::OAuthProvider;
-use crate::network::{get_client, has_effective_proxy, send_with_connect_retry};
+use crate::network::{bangumi_client, send_with_connect_retry};
 use crate::oauth::shared::{
     cancel_oauth_callback, format_oauth_transport_error, generate_oauth_state, oauth_error_code,
     start_oauth_callback,
@@ -71,9 +71,11 @@ pub(super) async fn login_token(
     }
     session::begin_login(OAuthProvider::Bgm);
     let ticket = session::login_ticket(OAuthProvider::Bgm).await;
+    let url = url::Url::parse("https://bgm.tv/oauth/token_status").unwrap();
+    let (client, _) = bangumi_client(&url).await?;
     let response = send_with_connect_retry(|| {
-        get_client()
-            .post("https://bgm.tv/oauth/token_status")
+        client
+            .post(url.clone())
             .bearer_auth(&access_token)
             .header("Content-Type", "application/json")
             .body("null")
@@ -185,17 +187,18 @@ async fn request_token(body: &serde_json::Value) -> Result<BgmTokenResponse, Str
         .get("grant_type")
         .and_then(|value| value.as_str())
         .unwrap_or("unknown");
-    let proxy = has_effective_proxy();
     log::debug!(
-        "BGM OAuth token 请求开始 grant_type={grant_type} endpoint=https://bgm.tv/oauth/access_token proxy={proxy}"
+        "BGM OAuth token 请求开始 grant_type={grant_type} endpoint=https://bgm.tv/oauth/access_token"
     );
     let mut status = None;
     let result = async {
         let body = serde_json::to_vec(body)
             .map_err(|error| format!("序列化 BGM OAuth 请求体失败: {error}"))?;
+        let url = url::Url::parse("https://bgm.tv/oauth/access_token").unwrap();
+        let (client, _) = bangumi_client(&url).await?;
         let response = send_with_connect_retry(|| {
-            get_client()
-                .post("https://bgm.tv/oauth/access_token")
+            client
+                .post(url.clone())
                 .header("Content-Type", "application/json")
                 .body(body.clone())
         })
@@ -223,7 +226,7 @@ async fn request_token(body: &serde_json::Value) -> Result<BgmTokenResponse, Str
             started.elapsed().as_millis()
         ),
         Err(error) => log::warn!(
-            "BGM OAuth token 请求失败 grant_type={grant_type} status={status:?} elapsed_ms={} proxy={proxy} error={error}",
+            "BGM OAuth token 请求失败 grant_type={grant_type} status={status:?} elapsed_ms={} error={error}",
             started.elapsed().as_millis()
         ),
     }

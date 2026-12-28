@@ -258,6 +258,8 @@ export interface AppState {
 	// 代理设置
 	proxyConfig: ProxyConfig;
 	setProxyConfig: (config: ProxyConfig) => void;
+	bangumiEchEnabled: boolean;
+	setBangumiEchEnabled: (enabled: boolean) => void;
 	isSystemProxyActive: boolean;
 	setSystemProxyActive: (active: boolean) => void;
 }
@@ -269,6 +271,7 @@ function sharedFields(state: AppState) {
 		sourcePriorityOverrides,
 		preferOriginalName,
 		proxyConfig,
+		bangumiEchEnabled,
 	} = state;
 	return {
 		mixedEnabledSources,
@@ -276,6 +279,7 @@ function sharedFields(state: AppState) {
 		sourcePriorityOverrides,
 		preferOriginalName,
 		proxyConfig,
+		bangumiEchEnabled,
 	};
 }
 
@@ -682,6 +686,9 @@ export const useStore = create<AppState>()(
 			setProxyConfig: (config: ProxyConfig) => {
 				changePreferences(() => ({ proxyUrl: config.url }));
 			},
+			bangumiEchEnabled: false,
+			setBangumiEchEnabled: (enabled) =>
+				changePreferences(() => ({ bangumiEchEnabled: enabled })),
 			isSystemProxyActive: false,
 			setSystemProxyActive: (active: boolean) =>
 				set({ isSystemProxyActive: active }),

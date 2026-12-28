@@ -30,6 +30,10 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 [dependencies]
 async-trait = "0.1.92"
 httpdate = "1.0.3"
+hickory-proto = { version = "0.25.2", default-features = false, features = ["std"] }
+hyper-util = { version = "0.1.20", features = ["client-proxy", "client-proxy-system"] }
+rustls = { version = "0.23.46", default-features = false, features = ["std", "ring", "aws_lc_rs"] }
+webpki-roots = "1.0.11"
 regex = "1.13.1"
 scraper = { version = "0.29.0", default-features = false }
 unicode-normalization = "0.1.25"

@@ -25,6 +25,7 @@ export interface SharedPreferences {
 	preferOriginalName: boolean;
 	language: string;
 	proxyUrl: string;
+	bangumiEchEnabled: boolean;
 }
 
 export interface UserSettings {

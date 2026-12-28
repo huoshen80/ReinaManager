@@ -1192,6 +1192,10 @@
 				"title": "パス設定"
 			},
 			"proxy": {
+				"bangumiConnection": "Bangumi への接続方法",
+				"bangumiConnectionDescription": "Bangumi に接続できない場合は、接続方法を切り替えてみてください。プロキシが適用される場合はそちらが優先されます。カバー画像の読み込みには影響しません。",
+				"bangumiDirect": "通常の直接接続（既定）",
+				"bangumiEch": "暗号化直接接続（ECH）",
 				"description": "プロキシアドレスを入力するとアプリのネットワーク要求に使用され、空欄の場合はシステムのネットワーク設定を使用します。",
 				"invalidUrl": "http:// または https:// で始まる有効なプロキシアドレスを入力してください",
 				"title": "ネットワークプロキシ設定",
