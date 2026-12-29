@@ -62,6 +62,7 @@ interface GameInfoEditProps {
 	selectedGame: GameData;
 	rawGame?: FullGameData;
 	onSave: (data: UpdateGameParams) => Promise<FullGameData>;
+	onDirtyChange: (dirty: boolean) => void;
 	disabled?: boolean;
 }
 
@@ -69,6 +70,7 @@ export const GameInfoEdit: React.FC<GameInfoEditProps> = ({
 	selectedGame,
 	rawGame,
 	onSave,
+	onDirtyChange,
 	disabled = false,
 }) => {
 	const { t } = useTranslation();
@@ -89,8 +91,11 @@ export const GameInfoEdit: React.FC<GameInfoEditProps> = ({
 	);
 	const summaryLabelId = useId();
 	const selectedGameSourceIdSignature = (() => {
-		return REGISTERED_SOURCE_KEYS.map(
-			(source) => getSourceIdFromDisplay(selectedGame, source) ?? "",
+		return REGISTERED_SOURCE_KEYS.map((source) =>
+			[
+				getSourceIdFromDisplay(selectedGame, source) ?? "",
+				sources?.get(source)?.data != null,
+			].join(":"),
 		).join("\0");
 	})();
 
@@ -208,9 +213,7 @@ export const GameInfoEdit: React.FC<GameInfoEditProps> = ({
 	// 重要：比较时必须使用"展平后的原始值"作为基准，与初始化时一致
 	const hasChanges = () => {
 		// 获取展平后的原始值（与 useEffect 初始化时一致）
-		const currentDisplayName = getGameDisplayName(selectedGame);
-		const currentCustomName =
-			selectedGame.custom_data?.name || currentDisplayName;
+		const currentCustomName = getGameDisplayName(selectedGame);
 		const originalSummary = selectedGame.summary ?? "";
 		const originalDeveloper = selectedGame.developer ?? "";
 		const originalNsfw = getGameNsfwStatus(selectedGame) ?? false;
@@ -242,6 +245,8 @@ export const GameInfoEdit: React.FC<GameInfoEditProps> = ({
 		selectedGame.custom_data?.cover_source ?? null;
 
 	const hasSourceCoverChanged = () => coverSource !== getOriginalCoverSource();
+	const dirty = hasChanges();
+	useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
 
 	const canSelectSourceCover =
 		selectedGame.id_type === "mixed" &&
@@ -360,7 +365,7 @@ export const GameInfoEdit: React.FC<GameInfoEditProps> = ({
 
 	// 保存游戏资料
 	const handleSaveAll = async () => {
-		if (!hasChanges()) return;
+		if (!dirty) return;
 
 		setIsLoading(true);
 
@@ -437,7 +442,7 @@ export const GameInfoEdit: React.FC<GameInfoEditProps> = ({
 						<Typography variant="h6">
 							{t("pages.Detail.Edit.gameInfoEdit", "游戏资料编辑")}
 						</Typography>
-						{hasChanges() ? (
+						{dirty ? (
 							<Chip
 								label={t("pages.Detail.GameInfoEdit.unsavedChanges", "未保存")}
 								color="warning"
@@ -452,7 +457,7 @@ export const GameInfoEdit: React.FC<GameInfoEditProps> = ({
 						variant="contained"
 						className="whitespace-nowrap"
 						onClick={handleSaveAll}
-						disabled={isLoading || disabled || !hasChanges()}
+						disabled={isLoading || disabled || !dirty}
 						startIcon={
 							isLoading ? (
 								<CircularProgress size={20} color="inherit" />

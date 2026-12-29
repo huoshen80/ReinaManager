@@ -242,7 +242,7 @@ export const DevSettings: React.FC = () => {
 							title={t("libraryEnrichment.title", "补全关联元数据")}
 							description={t(
 								"libraryEnrichment.description",
-								"为已入库的 Kungal / Hikarinagi 游戏补全关联来源的元数据，保留已有内容。冲突项会标注并跳过。",
+								"根据已有的 Bangumi、VNDB、Kungal 或 Hikarinagi ID 补全已启用的数据源，保留已有内容。跳过冲突的游戏和有多个候选的来源。",
 							)}
 						>
 							<Button

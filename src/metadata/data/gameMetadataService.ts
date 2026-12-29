@@ -41,6 +41,16 @@ function candidate(
 	};
 }
 
+export function mixedCandidatesFromDrafts(
+	drafts: (GameMetadataDraft & { id_type: SourceType })[],
+): MixedSourceCandidates {
+	const candidates = Object.fromEntries(
+		REGISTERED_SOURCE_KEYS.map((source) => [source, [] as SourceCandidate[]]),
+	) as MixedSourceCandidates;
+	for (const draft of drafts) candidates[draft.id_type].push(candidate(draft));
+	return candidates;
+}
+
 /** 会话固定本轮界面选择，在线获取和资料组合统一交给后端。 */
 export class GameMetadataSession {
 	private readonly context: MetadataRequestContext;
@@ -112,6 +122,22 @@ export class GameMetadataSession {
 			);
 		return (
 			this.context.authenticateSource?.(source, fetch) ?? fetch(this.context)
+		);
+	}
+
+	lookupIds(
+		target: "kun" | "hikarinagi",
+		source: "bgm" | "vndb",
+		ids: string[],
+	) {
+		return this.authenticatedLookup(target, (context, token) =>
+			metadataService.lookupIds(
+				target,
+				source,
+				[...new Set(ids)],
+				context,
+				token,
+			),
 		);
 	}
 
@@ -209,12 +235,10 @@ export class GameMetadataSession {
 			},
 			this.context.signal,
 		);
-		const candidates = Object.fromEntries(
-			REGISTERED_SOURCE_KEYS.map((source) => [source, [] as SourceCandidate[]]),
-		) as MixedSourceCandidates;
-		for (const draft of result.drafts)
-			candidates[draft.id_type].push(candidate(draft));
-		return { candidates, failedSources: result.failed_sources };
+		return {
+			candidates: mixedCandidatesFromDrafts(result.drafts),
+			failedSources: result.failed_sources,
+		};
 	}
 
 	async getGameByIdResult(id: string, source: SourceType, expand = true) {
@@ -236,7 +260,7 @@ export class GameMetadataSession {
 	async getGameByIdDraft(
 		id: string,
 		source: SourceType,
-		options?: { referencesOnly?: boolean },
+		options?: { referencesOnly?: boolean; keepAllReferences?: boolean },
 	) {
 		assertSourceAvailable(source);
 		const draft = await this.authenticatedLookup(source, (context, token) =>
@@ -247,7 +271,9 @@ export class GameMetadataSession {
 				token,
 			),
 		);
-		return this.filterSingleSourceDraft(draft, source);
+		return options?.keepAllReferences
+			? draft
+			: this.filterSingleSourceDraft(draft, source);
 	}
 
 	private async select(

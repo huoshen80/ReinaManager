@@ -57,6 +57,7 @@ function EditContent({ selectedGame }: { selectedGame: GameData }) {
 	} | null>(null);
 	const [openViewBox, setOpenViewBox] = useState(false);
 	const [isSavingMetadata, setIsSavingMetadata] = useState(false);
+	const [profileDirty, setProfileDirty] = useState(false);
 	const sourceAvailability =
 		gameIndex.sourceAvailabilityById.get(id) ?? EMPTY_SOURCE_AVAILABILITY;
 	const rawGame = gameIndex.rawById.get(id);
@@ -202,6 +203,8 @@ function EditContent({ selectedGame }: { selectedGame: GameData }) {
 					<AccordionDetails>
 						<DataSourceUpdate
 							selectedGame={selectedGame}
+							rawGame={rawGame}
+							profileDirty={profileDirty}
 							sourceAvailability={sourceAvailability}
 							onDataFetched={handleDataSourceFetched}
 							onDirectDataUpdate={handleSelectedMetadata}
@@ -215,6 +218,7 @@ function EditContent({ selectedGame }: { selectedGame: GameData }) {
 				<GameInfoEdit
 					selectedGame={selectedGame}
 					rawGame={rawGame}
+					onDirtyChange={setProfileDirty}
 					onSave={handleGameInfoSave}
 				/>
 

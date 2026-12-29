@@ -1,3 +1,4 @@
+import AddLinkIcon from "@mui/icons-material/AddLink";
 import SearchIcon from "@mui/icons-material/Search";
 import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
 import UpdateIcon from "@mui/icons-material/Update";
@@ -21,6 +22,8 @@ import { useShallow } from "zustand/react/shallow";
 import GameSelectDialog from "@/components/AddModal/GameSelectDialog";
 import MixedSourceConfirmDialog from "@/components/AddModal/MixedSourceConfirmDialog";
 import { useMetadataSearchFlow } from "@/hooks/features/games/useMetadataSearchFlow";
+import { useApplyLibraryEnrichment } from "@/hooks/queries/useGames";
+import { useAllSettings } from "@/hooks/queries/useSettings";
 import {
 	getRuntimeSourceAdapter,
 	isDeprecatedSource,
@@ -29,20 +32,35 @@ import {
 import {
 	fetchMetadataForUpdate,
 	type MetadataFetchResult,
+	type MixedSourceEnabled,
+	type MixedSourceSelection,
 } from "@/metadata/data/metadata";
 import { getSourceIdFromDisplay } from "@/metadata/sourceRecord";
 import { snackbar } from "@/providers/snackBar";
+import {
+	canEnrichGame,
+	enrichmentSources,
+	prepareGameEnrichment,
+	selectGameEnrichment,
+} from "@/services/librarySourceEnrichment";
 import { isBgmAuthExpiredError } from "@/services/oauth/bgmAuthSession";
 import { isHikarinagiAuthExpiredError } from "@/services/oauth/hikarinagiAuthSession";
 import { createMetadataSession } from "@/services/requestContext";
 import { useStore } from "@/store/appStore";
-import type { apiSourceType, GameData, SourceType } from "@/types";
+import type {
+	apiSourceType,
+	FullGameData,
+	GameData,
+	SourceType,
+} from "@/types";
 import { isSourceType } from "@/types";
 import { getUserErrorMessage } from "@/utils/errors";
 import { getGameDisplayName } from "@/utils/game";
 
 interface DataSourceUpdateProps {
 	selectedGame: GameData;
+	rawGame?: FullGameData;
+	profileDirty: boolean;
 	sourceAvailability: Record<SourceType, boolean>;
 	onDataFetched: (result: MetadataFetchResult) => Promise<void>;
 	onDirectDataUpdate: (result: MetadataFetchResult) => Promise<void>;
@@ -66,6 +84,8 @@ function getSourceIdState(game: GameData): SourceIdState {
  */
 export const DataSourceUpdate: React.FC<DataSourceUpdateProps> = ({
 	selectedGame,
+	rawGame,
+	profileDirty,
 	sourceAvailability,
 	onDataFetched,
 	onDirectDataUpdate,
@@ -108,8 +128,23 @@ export const DataSourceUpdate: React.FC<DataSourceUpdateProps> = ({
 		onResolved: onDirectDataUpdate,
 		onError: (message) => snackbar.error(message),
 	});
+	const settings = useAllSettings();
+	const apply = useApplyLibraryEnrichment();
+	const [lookup, setLookup] = useState<AbortController>();
+	const [enrichment, setEnrichment] =
+		useState<Awaited<ReturnType<typeof prepareGameEnrichment>>>();
+	const enabledSources = settings.data
+		? enrichmentSources(mixedEnabledSources, settings.data)
+		: [];
+	const mixed = metadataSearchFlow.mixedCandidateState;
+	const failedSources = enrichment?.item.failedSources ?? mixed.failedSources;
 	const isBusy =
-		isLoading || isSwitching || metadataSearchFlow.isSearching || disabled;
+		isLoading ||
+		isSwitching ||
+		metadataSearchFlow.isSearching ||
+		!!lookup ||
+		apply.isPending ||
+		disabled;
 	const isMixedSourceEnabled = (source: SourceType) =>
 		!isDeprecatedSource(source) && mixedEnabledSources.includes(source);
 	const sourceInputs = REGISTERED_SOURCE_KEYS.map((source) => {
@@ -172,6 +207,89 @@ export const DataSourceUpdate: React.FC<DataSourceUpdateProps> = ({
 	useEffect(() => {
 		setSearchName(selectedGameDisplayName);
 	}, [selectedGameDisplayName]);
+
+	useEffect(() => {
+		if (profileDirty) lookup?.abort();
+		return () => lookup?.abort();
+	}, [lookup, profileDirty]);
+
+	const handleEnrich = async () => {
+		if (lookup) return lookup.abort();
+		if (!rawGame) return;
+		const controller = new AbortController();
+		setLookup(controller);
+		try {
+			const result = await prepareGameEnrichment(
+				rawGame,
+				controller.signal,
+				enabledSources,
+			);
+			if (controller.signal.aborted) return;
+			const item = result?.item;
+			if (item?.conflicts.length) {
+				snackbar.warning(item.conflicts.join("；"));
+			} else if (
+				result &&
+				Object.values(result.candidates).some((items) => items.length)
+			) {
+				setEnrichment(result);
+			} else if (item?.error) {
+				snackbar.warning(item.error);
+			} else if (item?.failedSources.length) {
+				snackbar.warning(
+					t(
+						"libraryEnrichment.failedSources",
+						"获取失败：{{sources}}，可重新获取。",
+						{
+							sources: item.failedSources
+								.map((source) => getRuntimeSourceAdapter(source).label)
+								.join(" / "),
+						},
+					),
+				);
+			} else {
+				snackbar.info(t("libraryEnrichment.noMatch", "未找到可补全的数据源"));
+			}
+		} catch (error) {
+			if (
+				!controller.signal.aborted &&
+				!isBgmAuthExpiredError(error) &&
+				!isHikarinagiAuthExpiredError(error)
+			)
+				snackbar.error(getUserErrorMessage(error, t));
+		} finally {
+			setLookup(undefined);
+		}
+	};
+
+	const confirmSelection = async (
+		selection: MixedSourceSelection,
+		enabled: MixedSourceEnabled,
+	) => {
+		if (!enrichment)
+			return metadataSearchFlow.confirmMixedSelection(selection, enabled);
+		try {
+			const selected = selectGameEnrichment(
+				enrichment.item,
+				selection,
+				enabled,
+				enabledSources,
+			);
+			const result = await apply.mutateAsync([selected]);
+			if (result.items[0].conflicts.length) {
+				snackbar.warning(result.items[0].conflicts.join("；"));
+				return;
+			}
+			setEnrichment(undefined);
+			if (result.games.length)
+				snackbar.success(
+					t("pages.Detail.Edit.updateSuccess", "游戏信息已更新"),
+				);
+			else snackbar.info(t("libraryEnrichment.unchanged", "无需补全"));
+		} catch (error) {
+			snackbar.error(getUserErrorMessage(error, t));
+		}
+	};
 
 	// 获取 ID 对应数据，由结果决定直接更新或进入预览。
 	const handleFetchByIds = async () => {
@@ -247,8 +365,12 @@ export const DataSourceUpdate: React.FC<DataSourceUpdateProps> = ({
 	return (
 		<Box className="flex flex-col gap-8">
 			{/* ID 类型选择框 */}
-			<Box className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
-				<FormControl fullWidth disabled={isBusy}>
+			<Box className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_auto_auto]">
+				<FormControl
+					fullWidth
+					disabled={isBusy}
+					className="col-span-2 sm:col-span-1"
+				>
 					<InputLabel id="id-type-label">
 						{t("pages.Detail.DataSourceUpdate.dataSource", "数据源")}
 					</InputLabel>
@@ -309,8 +431,38 @@ export const DataSourceUpdate: React.FC<DataSourceUpdateProps> = ({
 								"切换显示源",
 							)}
 				</Button>
+				<Button
+					variant="outlined"
+					disabled={
+						!lookup &&
+						(isBusy ||
+							profileDirty ||
+							!rawGame ||
+							!canEnrichGame(rawGame, enabledSources))
+					}
+					onClick={handleEnrich}
+					startIcon={
+						lookup ? (
+							<CircularProgress size={20} color="inherit" />
+						) : (
+							<AddLinkIcon />
+						)
+					}
+				>
+					{lookup
+						? t("libraryEnrichment.cancel", "取消任务")
+						: t("libraryEnrichment.single", "补全数据源")}
+				</Button>
 			</Box>
 
+			{profileDirty && (
+				<Alert severity="info">
+					{t(
+						"libraryEnrichment.saveProfileFirst",
+						"请先保存游戏资料，再补全数据源。",
+					)}
+				</Alert>
+			)}
 			{isSourceDeprecated && (
 				<Alert severity="info">
 					{t(
@@ -451,31 +603,39 @@ export const DataSourceUpdate: React.FC<DataSourceUpdateProps> = ({
 				)}
 				apiSource={metadataSearchFlow.searchResultState.apiSource}
 			/>
-			{metadataSearchFlow.mixedCandidateState.open && (
+			{(enrichment || mixed.open) && (
 				<MixedSourceConfirmDialog
 					open
-					onClose={metadataSearchFlow.closeMixedCandidates}
-					candidates={metadataSearchFlow.mixedCandidateState.candidates}
+					onClose={
+						enrichment
+							? () => setEnrichment(undefined)
+							: metadataSearchFlow.closeMixedCandidates
+					}
+					candidates={enrichment?.candidates ?? mixed.candidates}
 					warningMessage={
-						metadataSearchFlow.mixedCandidateState.failedSources.length > 0
+						enrichment?.item.error ??
+						(failedSources.length > 0
 							? t(
 									"components.AlertBox.metadataFetchFailed",
 									"{{sources}} 获取失败，将保留其已有数据。下方为本次成功获取的结果。",
 									{
-										sources:
-											metadataSearchFlow.mixedCandidateState.failedSources
-												.map((source) => getRuntimeSourceAdapter(source).label)
-												.join(" / "),
+										sources: failedSources
+											.map((source) => getRuntimeSourceAdapter(source).label)
+											.join(" / "),
 									},
 								)
-							: undefined
+							: undefined)
 					}
-					onConfirm={metadataSearchFlow.confirmMixedSelection}
-					loading={metadataSearchFlow.isSearching}
-					title={t(
-						"pages.Detail.DataSourceUpdate.confirmUpdateTitle",
-						"确认更新数据源",
-					)}
+					onConfirm={confirmSelection}
+					loading={metadataSearchFlow.isSearching || apply.isPending}
+					title={
+						enrichment
+							? t("libraryEnrichment.single", "补全数据源")
+							: t(
+									"pages.Detail.DataSourceUpdate.confirmUpdateTitle",
+									"确认更新数据源",
+								)
+					}
 				/>
 			)}
 		</Box>

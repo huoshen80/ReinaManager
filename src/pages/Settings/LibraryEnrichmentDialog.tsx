@@ -25,11 +25,13 @@ import { snackbar } from "@/providers/snackBar";
 import {
 	buildLibraryEnrichmentUpdate,
 	createLibraryEnrichmentItems,
+	enrichmentSources,
 	type LibraryEnrichmentItem,
 	prepareLibraryEnrichment,
 } from "@/services/librarySourceEnrichment";
 import { getMetadataRequestContext } from "@/services/requestContext";
 import { isSourceType } from "@/types";
+import { isAbortError } from "@/utils/async";
 import { getUserErrorMessage } from "@/utils/errors";
 
 function canApply(item: LibraryEnrichmentItem) {
@@ -66,10 +68,9 @@ export default function LibraryEnrichmentDialog({
 	useEffect(() => {
 		if (initialized.current || !library.data || !settings.data) return;
 		initialized.current = true;
-		const enabled = (
-			getMetadataRequestContext().mixedEnabledSources ?? []
-		).filter(
-			(source) => source !== "bgm" || settings.data.bgm_auth?.access_token,
+		const enabled = enrichmentSources(
+			getMetadataRequestContext().mixedEnabledSources ?? [],
+			settings.data,
 		);
 		const candidates = createLibraryEnrichmentItems(library.data, enabled);
 		setItems(candidates);
@@ -114,6 +115,7 @@ export default function LibraryEnrichmentDialog({
 			getUserErrorMessage(error, t, t("errors.unknownError", "未知错误")),
 		);
 	const prepare = async () => {
+		if (!settings.data) return;
 		const runner = new AbortController();
 		controller.current = runner;
 		setProgress({ stage: "primary", completed: 0, total: requestable.length });
@@ -121,6 +123,10 @@ export default function LibraryEnrichmentDialog({
 			const result = await prepareLibraryEnrichment(
 				items,
 				new Set(requestable.map((item) => item.game.id)),
+				enrichmentSources(
+					getMetadataRequestContext().mixedEnabledSources ?? [],
+					settings.data,
+				),
 				runner.signal,
 				(stage, completed, total) => setProgress({ stage, completed, total }),
 			);
@@ -146,7 +152,7 @@ export default function LibraryEnrichmentDialog({
 					),
 				);
 		} catch (error) {
-			showError(error);
+			if (!isAbortError(error)) showError(error);
 		} finally {
 			setProgress(null);
 			setCancelling(false);
@@ -216,7 +222,7 @@ export default function LibraryEnrichmentDialog({
 					<Typography variant="body2" color="text.secondary">
 						{t(
 							"libraryEnrichment.description",
-							"为已入库的 Kungal / Hikarinagi 游戏补全关联来源的元数据，保留已有内容。冲突项会标注并跳过。",
+							"根据已有的 Bangumi、VNDB、Kungal 或 Hikarinagi ID 补全已启用的数据源，保留已有内容。跳过冲突的游戏和有多个候选的来源。",
 						)}
 					</Typography>
 					<Stack
@@ -304,9 +310,11 @@ export default function LibraryEnrichmentDialog({
 												? t("libraryEnrichment.ready", "待补全")
 												: failed
 													? t("libraryEnrichment.failed", "获取失败")
-													: item.completed
-														? t("libraryEnrichment.unchanged", "无需补全")
-														: t("libraryEnrichment.pending", "待处理");
+													: !item.completed
+														? t("libraryEnrichment.pending", "待处理")
+														: item.ambiguousSources.length
+															? t("libraryEnrichment.skipped", "已跳过")
+															: t("libraryEnrichment.unchanged", "无需补全");
 										const color = item.conflicts.length
 											? "warning"
 											: ready
@@ -324,7 +332,7 @@ export default function LibraryEnrichmentDialog({
 														: source,
 												)
 												.join("、");
-										const details =
+										const problem =
 											item.conflicts.join("；") ||
 											item.error ||
 											(item.failedSources.length
@@ -336,6 +344,18 @@ export default function LibraryEnrichmentDialog({
 														},
 													)
 												: "");
+										const details = [
+											problem,
+											item.ambiguousSources.length
+												? t(
+														"libraryEnrichment.ambiguous",
+														"{{sources}} 有多个候选，本次已跳过。",
+														{ sources: sourceLabels(item.ambiguousSources) },
+													)
+												: "",
+										]
+											.filter(Boolean)
+											.join("；");
 										const existing = item.game.sources
 											.filter((record) => record.external_id)
 											.map(
@@ -346,13 +366,9 @@ export default function LibraryEnrichmentDialog({
 										const acquired = additions
 											.filter((record) => record.data != null)
 											.map((record) => record.source);
-										const missing = item.missingSources.filter(
-											(source) =>
-												!item.game.sources.some(
-													(record) =>
-														record.source === source && record.data != null,
-												),
-										);
+										const missing = item.draft.sources
+											.filter((record) => record.data == null)
+											.map((record) => record.source);
 										const detailText = item.conflicts.length
 											? details
 											: [
