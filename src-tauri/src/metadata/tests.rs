@@ -187,12 +187,14 @@ async fn external_lookup_checks_identity_and_keeps_distinct_game_ids() {
             (
                 requested(
                     "GET",
-                    "https://api.hikarinagi.org/v4/lookup?site=VNDB&type=GALGAME&values=v2002",
+                    "https://api.hikarinagi.org/v4/lookup?site=VNDB&type=GALGAME&values=v2002%2Cv2%2Cv3",
                     Value::Null,
                     true,
                 ),
                 json!({"data":{"items":[
                     {"value":"v1","matches":[{"type":"GALGAME","id":1}]},
+                    {"value":"v3","matches":[]},
+                    {"value":"v2","matches":[{"type":"GALGAME","id":2}]},
                     {"value":"v2002","matches":[
                         {"type":"GALGAME","id":626},{"type":"GALGAME","id":1479},
                         {"type":"GALGAME","id":626},{"type":"CHARACTER","id":123}
@@ -202,12 +204,15 @@ async fn external_lookup_checks_identity_and_keeps_distinct_game_ids() {
             (
                 requested(
                     "GET",
-                    "https://api.nextmoe.dev/v2/catalog/works?fields=medium%2Crefs&include=refs&nsfw=true&refs=bangumi%3A3154",
+                    "https://api.nextmoe.dev/v2/catalog/works?fields=medium%2Crefs&include=refs&nsfw=true&refs=bangumi%3A3154%2Cbangumi%3A2%2Cbangumi%3A3",
                     Value::Null,
                     false,
                 ),
                 json!({"items":[
-                    {"id":"60","medium":"galgame","refs":[{"source":"bangumi","external_id":"3154"}]},
+                    {"id":"60","medium":"galgame","refs":[
+                        {"source":"bangumi","external_id":"3154"},{"source":"bangumi","external_id":"2"},
+                        {"source":"bangumi","external_id":"2"},{"source":"bangumi","external_id":"4"}
+                    ]},
                     {"id":"61","medium":"galgame","refs":[{"source":"anime","external_id":"3154"}]},
                     {"id":"62","medium":"manga","refs":[{"source":"bangumi","external_id":"3154"}]},
                     {"id":"63","medium":"doujin_game","refs":[{"source":"bangumi","external_id":"3154"}]}
@@ -216,20 +221,30 @@ async fn external_lookup_checks_identity_and_keeps_distinct_game_ids() {
         ])),
     };
     let ctx = test_context(&replay);
+    let matches = registry(Source::Hikarinagi)
+        .lookup_ids(
+            &ctx,
+            Source::Vndb,
+            &["v2002".into(), "v2".into(), "v3".into()],
+        )
+        .await
+        .unwrap();
     assert_eq!(
-        registry(Source::Hikarinagi)
-            .lookup_ids(&ctx, Source::Vndb, "v2002")
-            .await
-            .unwrap(),
-        ["626", "1479"]
+        json!(matches),
+        json!({"v2002":["626","1479"],"v2":["2"],"v3":[]})
     );
     let anonymous = Context { token: None, ..ctx };
+    let matches = registry(Source::Kun)
+        .lookup_ids(
+            &anonymous,
+            Source::Bgm,
+            &["3154".into(), "2".into(), "3".into()],
+        )
+        .await
+        .unwrap();
     assert_eq!(
-        registry(Source::Kun)
-            .lookup_ids(&anonymous, Source::Bgm, "3154")
-            .await
-            .unwrap(),
-        ["60", "63"]
+        json!(matches),
+        json!({"3154":["60","63"],"2":["60"],"3":[]})
     );
     assert!(replay.steps.lock().unwrap().is_empty());
 }

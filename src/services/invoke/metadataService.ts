@@ -35,6 +35,7 @@ export interface SteamMatches {
 
 type Operation =
 	| { action: "get"; external_id: string }
+	| { action: "lookup_ids"; source: "bgm" | "vndb"; ids: string[] }
 	| { action: "steam_ids"; ids: number[] }
 	| { action: "steam_candidates"; ids: string[] }
 	| { action: "batch"; ids: readonly string[] }
@@ -205,6 +206,21 @@ class MetadataService extends BaseService {
 		return this.lookup(
 			source,
 			{ action: "get", external_id: externalId },
+			context,
+			token,
+		);
+	}
+
+	lookupIds(
+		target: "kun" | "hikarinagi",
+		source: "bgm" | "vndb",
+		ids: string[],
+		context: MetadataLookupContext,
+		token?: string,
+	) {
+		return this.lookup<Record<string, string[]>>(
+			target,
+			{ action: "lookup_ids", source, ids },
 			context,
 			token,
 		);

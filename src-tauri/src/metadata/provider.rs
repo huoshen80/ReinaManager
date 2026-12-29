@@ -133,8 +133,8 @@ pub(crate) trait SearchProvider: Sync {
         &self,
         _ctx: &Context<'_>,
         _source: Source,
-        _id: &str,
-    ) -> Result<Vec<String>> {
+        _ids: &[String],
+    ) -> Result<HashMap<String, Vec<String>>> {
         Err(Error::new(
             "metadata_operation_invalid",
             "来源不支持外部作品编号反查",
@@ -250,6 +250,21 @@ pub(crate) fn numeric_id(id: &str) -> Result<&str> {
     } else {
         Err(Error::invalid_id())
     }
+}
+
+pub(super) fn validate_lookup_id(source: Source, id: &str) -> Result<()> {
+    let number = match source {
+        Source::Bgm => id,
+        Source::Vndb => id.strip_prefix('v').ok_or_else(Error::invalid_id)?,
+        _ => return Err(Error::invalid_id()),
+    };
+    if number.starts_with('0')
+        || !number.bytes().all(|c| c.is_ascii_digit())
+        || number.parse::<u64>().is_err()
+    {
+        return Err(Error::invalid_id());
+    }
+    Ok(())
 }
 
 pub(crate) fn required_id(value: &Value) -> Result<String> {

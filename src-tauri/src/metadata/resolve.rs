@@ -1,4 +1,4 @@
-use super::provider::{Draft, Record, Source};
+use super::provider::{Draft, Record, Source, validate_lookup_id};
 use super::service::{Operation, Preferences, Reply, with_session};
 use super::transport::{Error, Result};
 use sea_orm::DatabaseConnection;
@@ -145,17 +145,7 @@ pub(crate) async fn lookup(
     external_id: &str,
 ) -> Result<Value> {
     let id = external_id.trim().to_ascii_lowercase();
-    let number = match source {
-        Source::Bgm => id.as_str(),
-        Source::Vndb => id.strip_prefix('v').ok_or_else(Error::invalid_id)?,
-        _ => return Err(Error::invalid_id()),
-    };
-    if number.starts_with('0')
-        || !number.bytes().all(|c| c.is_ascii_digit())
-        || number.parse::<u64>().is_err()
-    {
-        return Err(Error::invalid_id());
-    }
+    validate_lookup_id(source, &id)?;
     let operations = [Source::Hikarinagi, Source::Kun]
         .into_iter()
         .map(|target| {

@@ -1,4 +1,4 @@
-use super::provider::{Context, Draft, Source, SteamMatch, registry};
+use super::provider::{Context, Draft, Source, SteamMatch, registry, validate_lookup_id};
 use super::providers::{bgm_account, hikarinagi_account, nextmoe_account, vndb_account};
 use super::transport::{Error, HttpTransport, Result};
 pub(crate) use crate::database::preferences::Preferences;
@@ -28,6 +28,10 @@ pub(crate) enum Operation {
     Lookup {
         source: Source,
         external_id: String,
+    },
+    LookupIds {
+        source: Source,
+        ids: Vec<String>,
     },
     Search {
         query: String,
@@ -113,10 +117,20 @@ pub(super) async fn execute(
         Operation::Lookup {
             source,
             external_id,
-        } => provider
-            .lookup_ids(&context, *source, external_id)
-            .await
-            .map(Reply::Ids),
+        } => {
+            let mut matches = provider
+                .lookup_ids(&context, *source, std::slice::from_ref(external_id))
+                .await?;
+            Ok(Reply::Ids(matches.remove(external_id).unwrap_or_default()))
+        }
+        Operation::LookupIds { source, ids } => {
+            for id in ids {
+                validate_lookup_id(*source, id)?;
+            }
+            Ok(Reply::Json(serde_json::json!(
+                provider.lookup_ids(&context, *source, ids).await?
+            )))
+        }
         Operation::Search {
             query,
             limit,
@@ -263,6 +277,17 @@ async fn with_public_fallback(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn external_lookups_require_one_canonical_id_per_key() {
+        assert!(validate_lookup_id(Source::Bgm, "3154").is_ok());
+        assert!(validate_lookup_id(Source::Vndb, "v2002").is_ok());
+        for id in ["v", "v1,v2", "v01", "v0", "1", "v18446744073709551616"] {
+            assert!(validate_lookup_id(Source::Vndb, id).is_err());
+        }
+        assert!(validate_lookup_id(Source::Bgm, "1,bangumi:2").is_err());
+        assert!(validate_lookup_id(Source::Kun, "12").is_err());
+    }
 
     #[test]
     fn accepts_account_operations_at_the_ipc_boundary() {

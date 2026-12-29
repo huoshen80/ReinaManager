@@ -129,30 +129,41 @@ async fn lookup(ctx: &Context<'_>, site: &str, ids: &str, kind: &str) -> Result<
 
 #[async_trait]
 impl SearchProvider for Hikarinagi {
-    async fn lookup_ids(&self, ctx: &Context<'_>, source: Source, id: &str) -> Result<Vec<String>> {
+    async fn lookup_ids(
+        &self,
+        ctx: &Context<'_>,
+        source: Source,
+        ids: &[String],
+    ) -> Result<HashMap<String, Vec<String>>> {
         let site = match source {
             Source::Bgm => "BANGUMI",
             Source::Vndb => "VNDB",
             _ => return Err(Error::invalid_id()),
         };
-        let reply = lookup(ctx, site, id, "GALGAME").await?;
-        let hits = values(&reply["items"])
-            .iter()
-            .find(|item| item["value"] == id)
-            .and_then(|item| item["matches"].as_array())
-            .ok_or_else(|| Error::parse("Hikarinagi 缺少对应编号的查询结果"))?;
-        let mut ids = Vec::new();
-        for hit in hits.iter().filter(|hit| hit["type"] == "GALGAME") {
-            let value = hit["id"]
-                .as_u64()
-                .filter(|id| *id != 0)
-                .ok_or_else(|| Error::parse("Hikarinagi 返回了无效的作品编号"))?
-                .to_string();
-            if !ids.contains(&value) {
-                ids.push(value);
+        let mut result = HashMap::new();
+        for batch in ids.chunks(50) {
+            let reply = lookup(ctx, site, &batch.join(","), "GALGAME").await?;
+            for id in batch {
+                let hits = values(&reply["items"])
+                    .iter()
+                    .find(|item| item["value"] == *id)
+                    .and_then(|item| item["matches"].as_array())
+                    .ok_or_else(|| Error::parse("Hikarinagi 缺少对应编号的查询结果"))?;
+                let mut matches = Vec::new();
+                for hit in hits.iter().filter(|hit| hit["type"] == "GALGAME") {
+                    let value = hit["id"]
+                        .as_u64()
+                        .filter(|id| *id != 0)
+                        .ok_or_else(|| Error::parse("Hikarinagi 返回了无效的作品编号"))?
+                        .to_string();
+                    if !matches.contains(&value) {
+                        matches.push(value);
+                    }
+                }
+                result.insert(id.clone(), matches);
             }
         }
-        Ok(ids)
+        Ok(result)
     }
 
     async fn steam_ids(

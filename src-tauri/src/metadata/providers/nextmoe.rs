@@ -283,11 +283,20 @@ fn merged_id(error: &Error) -> Option<&str> {
     (!id.starts_with('0') && numeric_id(id).ok() == Some(id)).then_some(id)
 }
 
-async fn lookup_refs(ctx: &Context<'_>, refs: &str) -> Result<Value> {
+async fn lookup_refs(
+    ctx: &Context<'_>,
+    site: &str,
+    ids: &[impl std::fmt::Display],
+) -> Result<Value> {
+    let refs = ids
+        .iter()
+        .map(|id| format!("{site}:{id}"))
+        .collect::<Vec<_>>()
+        .join(",");
     ctx.json(
         Request::get(BASE)?
             .params(&[
-                ("refs", refs),
+                ("refs", refs.as_str()),
                 ("nsfw", "true"),
                 ("include", "refs"),
                 ("fields", "medium,refs"),
@@ -303,31 +312,44 @@ fn work_id(work: &Value) -> Option<&str> {
 
 #[async_trait]
 impl SearchProvider for NextMoe {
-    async fn lookup_ids(&self, ctx: &Context<'_>, source: Source, id: &str) -> Result<Vec<String>> {
+    async fn lookup_ids(
+        &self,
+        ctx: &Context<'_>,
+        source: Source,
+        ids: &[String],
+    ) -> Result<HashMap<String, Vec<String>>> {
         let site = match source {
             Source::Bgm => "bangumi",
             Source::Vndb => "vndb",
             _ => return Err(Error::invalid_id()),
         };
-        let reply = lookup_refs(ctx, &format!("{site}:{id}")).await?;
-        let items = reply["items"]
-            .as_array()
-            .ok_or_else(|| Error::parse("Kungal 响应缺少 items"))?;
-        let mut ids = Vec::new();
-        for work in items.iter().filter(|work| is_game(work)) {
-            if values(&work["refs"])
-                .iter()
-                .any(|r| r["source"] == site && r["external_id"] == id)
-            {
-                let value = work_id(work)
-                    .ok_or_else(|| Error::parse("Kungal 返回了无效的作品编号"))?
-                    .to_owned();
-                if !ids.contains(&value) {
-                    ids.push(value);
+        let mut result = HashMap::new();
+        for batch in ids.chunks(100) {
+            let reply = lookup_refs(ctx, site, batch).await?;
+            let items = reply["items"]
+                .as_array()
+                .ok_or_else(|| Error::parse("Kungal 响应缺少 items"))?;
+            let mut groups: HashMap<_, _> =
+                batch.iter().cloned().map(|id| (id, Vec::new())).collect();
+            for work in items.iter().filter(|work| is_game(work)) {
+                for row in values(&work["refs"]).iter().filter(|r| r["source"] == site) {
+                    let Some(matches) = row["external_id"]
+                        .as_str()
+                        .and_then(|id| groups.get_mut(id))
+                    else {
+                        continue;
+                    };
+                    let value = work_id(work)
+                        .ok_or_else(|| Error::parse("Kungal 返回了无效的作品编号"))?
+                        .to_owned();
+                    if !matches.contains(&value) {
+                        matches.push(value);
+                    }
                 }
             }
+            result.extend(groups);
         }
-        Ok(ids)
+        Ok(result)
     }
 
     async fn steam_ids(
@@ -340,12 +362,7 @@ impl SearchProvider for NextMoe {
         }
         let mut matches = HashMap::<u32, SteamMatches>::new();
         for batch in ids.chunks(100) {
-            let refs = batch
-                .iter()
-                .map(|id| format!("steam:{id}"))
-                .collect::<Vec<_>>()
-                .join(",");
-            let reply = match lookup_refs(ctx, &refs).await {
+            let reply = match lookup_refs(ctx, "steam", batch).await {
                 Ok(reply) => reply,
                 Err(error) if matches!(error.status, Some(404 | 500..=599)) => continue,
                 Err(error) => return Err(error),
