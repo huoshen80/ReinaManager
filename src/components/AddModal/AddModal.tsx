@@ -51,7 +51,7 @@ import { useStore } from "@/store/appStore";
 import type { GameMetadataDraft, InsertGameParams, SourceType } from "@/types";
 import { createAbortableRunner } from "@/utils/async";
 import { getUserErrorMessage } from "@/utils/errors";
-import { formatSteamAppIdWithPath, steamStoreAppId } from "@/utils/steam";
+import { formatSteamAppIdWithPath } from "@/utils/steam";
 import BulkImportTab, { type BulkDropBatch } from "./BulkImportTab";
 import CloudCollectionTab from "./CloudCollectionTab";
 import GameSelectDialog from "./GameSelectDialog";
@@ -426,7 +426,7 @@ const AddModal: React.FC = () => {
 				steamAppId:
 					launchSelection.kind === "steam" &&
 					launchSelection.target.name === formText
-						? steamStoreAppId(launchSelection.target.steam_launch_id)
+						? launchSelection.target.steam_app_id
 						: undefined,
 				source: addMode === "single" ? apiSource : "mixed",
 				signal: controller.signal,

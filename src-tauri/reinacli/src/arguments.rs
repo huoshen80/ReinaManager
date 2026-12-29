@@ -27,7 +27,10 @@ struct ScrapeOptions {
 }
 
 #[derive(clap::Args)]
-struct MixedSources {
+struct SearchOptions {
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..),
+        help = "Try a Steam store AppID first on Hikarinagi and Kun. Keep all Steam candidates even with --limit")]
+    steam_app_id: Option<u32>,
     #[arg(help = "Search 2 to 4 distinct providers together, e.g. bgm,vndb")]
     #[arg(long, value_delimiter = ',', conflicts_with = "source",
         value_parser = clap::builder::PossibleValuesParser::new(SEARCH_SOURCES.into_iter().skip(1)))]
@@ -79,7 +82,7 @@ enum Command {
         #[command(flatten)]
         options: ScrapeOptions,
         #[command(flatten)]
-        mixed: MixedSources,
+        mixed: SearchOptions,
         #[arg(help = "Game title or keyword", value_name = "NAME")]
         query: Option<String>,
         #[arg(help = "Provider to search (defaults to the configured Mixed providers)", long, value_parser = SEARCH_SOURCES)]
@@ -88,6 +91,7 @@ enum Command {
             help = "External game ID. Requires a single provider via --source",
             long = "id",
             value_name = "EXTERNAL_ID",
+            conflicts_with = "steam_app_id",
             requires = "source"
         )]
         external_id: Option<String>,
@@ -133,6 +137,13 @@ enum Command {
     },
     #[command(about = "List Steam launch targets without importing them")]
     Steam {
+        #[arg(
+            long,
+            value_name = "FILE",
+            conflicts_with = "exclude_existing",
+            help = "Resolve one .url or .desktop shortcut against the local Steam library"
+        )]
+        shortcut: Option<PathBuf>,
         #[arg(help = "Hide games already in the library", long)]
         exclude_existing: bool,
     },
@@ -461,7 +472,7 @@ enum Metadata {
     #[command(about = "Search by title using the configured Mixed providers by default")]
     Search {
         #[command(flatten)]
-        mixed: MixedSources,
+        mixed: SearchOptions,
         #[arg(help = "Game title or keyword")]
         query: String,
         #[arg(help = "Provider to search", long, default_value = DEFAULT_SOURCE, value_parser=SEARCH_SOURCES)]
@@ -585,6 +596,7 @@ impl Arguments {
                         external_id,
                     },
                     None => MetadataOperation::Search {
+                        steam_app_id: mixed.steam_app_id,
                         sources: mixed.sources,
                         query: query.expect("名称搜索要求关键词"),
                         source: source.unwrap_or_else(|| DEFAULT_SOURCE.into()),
@@ -612,6 +624,7 @@ impl Arguments {
                         source,
                         limit,
                     } => MetadataOperation::Search {
+                        steam_app_id: mixed.steam_app_id,
                         sources: mixed.sources,
                         query,
                         source,
@@ -645,7 +658,16 @@ impl Arguments {
                 spoiler_level: options.spoiler_level,
             },
             Command::Savedata { game_id } => Request::Savedata { game_id },
-            Command::Steam { exclude_existing } => Request::Steam { exclude_existing },
+            Command::Steam {
+                exclude_existing,
+                shortcut,
+            } => Request::Steam {
+                exclude_existing,
+                shortcut: shortcut
+                    .map(std::path::absolute)
+                    .transpose()
+                    .map_err(|e| format!("解析快捷方式路径失败: {e}"))?,
+            },
             Command::Scan {
                 path,
                 max_depth,
@@ -859,6 +881,40 @@ mod tests {
         );
         assert!(parse(&["metadata", "get", "--pick", "kun:86", "--expand"]).is_err());
         assert!(parse(&["metadata", "get", "--source", "kun"]).is_err());
+    }
+
+    #[test]
+    fn steam_shortcut_and_search_accept_only_compatible_arguments() {
+        let shortcut = request(&["reinacli", "steam", "--shortcut", "game.url"]);
+        let path = std::env::current_dir().unwrap().join("game.url");
+        assert!(matches!(shortcut, Request::Steam { shortcut: Some(p), .. } if p == path));
+        for args in [
+            "reinacli search Game --steam-app-id 412830",
+            "reinacli metadata search Game --steam-app-id 412830 --sources kun,hikarinagi",
+        ] {
+            let lookup = request(&args.split_whitespace().collect::<Vec<_>>());
+            assert!(matches!(
+                lookup,
+                Request::Metadata {
+                    operation: MetadataOperation::Search {
+                        steam_app_id: Some(412830),
+                        ..
+                    },
+                    ..
+                }
+            ));
+        }
+        for invalid in [
+            "steam --shortcut game.url --exclude-existing",
+            "search --source kun --id 60 --steam-app-id 412830",
+            "search Game --steam-app-id 0",
+            "metadata search Game --steam-app-id 4294967296",
+        ] {
+            assert!(
+                parse(&invalid.split_whitespace().collect::<Vec<_>>()).is_err(),
+                "{invalid}"
+            );
+        }
     }
 
     #[test]

@@ -84,6 +84,7 @@ fn select(
                     let fields = row.as_object_mut().ok_or("候选必须是对象")?;
                     fields.remove("source");
                     fields.remove("external_id");
+                    fields.remove("steam_match");
                     row.take()
                 };
                 if data.as_object().is_none_or(|o| o.is_empty()) {
@@ -146,7 +147,7 @@ mod tests {
 
     #[test]
     fn detail_supersedes_partial_hit_but_never_changes_the_chosen_id() {
-        let hit = json!({"candidates":[{"source":"hikarinagi","external_id":"86","name":"候选","image":"封面","score":8}]});
+        let hit = json!({"candidates":[{"source":"hikarinagi","external_id":"86","name":"候选","image":"封面","score":8,"steam_match":"exact"}]});
         let detail = json!({"id_type":"hikarinagi","sources":[{"source":"hikarinagi","external_id":"86","data":{"name":"详情","score":null}}]});
         let pick = ["hikarinagi:86".into()];
         assert!(select(&mut [hit.clone()], &pick, false, false).is_err());

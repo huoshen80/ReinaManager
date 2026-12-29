@@ -64,6 +64,9 @@ impl SteamImportFilter {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SteamLaunchTarget {
     pub steam_launch_id: String,
+    /// 只有商店应用有可供元数据反查的 AppID。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steam_app_id: Option<u32>,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub localpath: Option<String>,
@@ -148,6 +151,7 @@ fn app_target(app: &steamlocate::App, library: &Library) -> Result<SteamLaunchTa
 
     Ok(SteamLaunchTarget {
         steam_launch_id: app.app_id.to_string(),
+        steam_app_id: Some(app.app_id),
         name: name.to_string(),
         localpath: Some(library.resolve_app_dir(app).to_string_lossy().into_owned()),
         executable: None,
@@ -427,6 +431,7 @@ fn parse_shortcuts_vdf(path: &Path) -> Result<(Vec<SteamLaunchTarget>, Vec<Strin
 
         games.push(SteamLaunchTarget {
             steam_launch_id: shortcut_launch_id(shortcut_app_id),
+            steam_app_id: None,
             name,
             localpath,
             executable,
@@ -634,6 +639,10 @@ fn parse_url_launch_id(text: &str) -> Result<String, String> {
         }
     }
     let shortcut_url = shortcut_url.ok_or_else(|| "快捷方式缺少 URL".to_string())?;
+    parse_launch_uri(shortcut_url)
+}
+
+fn parse_launch_uri(shortcut_url: &str) -> Result<String, String> {
     const PREFIX: &str = "steam://rungameid/";
     let Some(prefix) = shortcut_url.get(..PREFIX.len()) else {
         return Err("仅支持 steam://rungameid/<数字> 快捷方式".to_string());
@@ -654,42 +663,34 @@ fn parse_url_launch_id(text: &str) -> Result<String, String> {
     Ok(id.to_string())
 }
 
-fn resolve_steam_shortcut_file_blocking(path: &Path) -> Result<SteamLaunchTarget, String> {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    if !(ext.eq_ignore_ascii_case("url") || ext == "desktop") {
-        return Err("仅支持 .url(.desktop) Steam 快捷方式".to_string());
-    }
-    let bytes = fs::read(path).map_err(|error| format!("读取 {} 失败: {error}", path.display()))?;
-    let launch_id = if ext.eq_ignore_ascii_case("url") {
-        parse_url_launch_id(&decode_shortcut_text(&bytes)?)?
-    } else if ext == "desktop" {
-        parse_desktop_launch_id(&bytes)?
-    } else {
-        return Err("未知的 Steam 快捷方式类型".to_string());
-    };
-    let steam_dirs = locate_steam_dirs()?;
-    scan_steam_dirs(&steam_dirs, &SteamImportFilter::default())
-        .targets
-        .into_iter()
-        .find(|candidate| candidate.steam_launch_id == launch_id)
-        .ok_or_else(|| format!("本机 Steam 库中未找到启动项 {launch_id}"))
+fn parse_desktop_launch_id(bytes: &[u8]) -> Result<String, String> {
+    let text = String::from_utf8_lossy(bytes);
+    let uri = text
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("Exec=steam "))
+        .find(|uri| uri.starts_with("steam://rungameid/"))
+        .ok_or("未找到 Steam 启动命令")?;
+    parse_launch_uri(uri)
 }
 
-fn parse_desktop_launch_id(bytes: &[u8]) -> Result<String, String> {
-    let text = String::from_utf8_lossy(bytes).to_string();
-    let launch_id = text
-        .lines()
-        .find(|line| line.trim().starts_with("Exec=steam steam://rungameid/"))
-        .map(|line| {
-            line.trim()
-                .trim_start_matches("Exec=steam steam://rungameid/")
-                .to_string()
-        })
-        .ok_or_else(|| "LaunchID 未找到".to_string())?;
-    if launch_id.is_empty() {
-        return Err("LaunchID 未找到".to_string());
+pub(super) fn is_steam_shortcut(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("url") || ext.eq_ignore_ascii_case("desktop"))
+}
+
+fn read_shortcut_id(path: &Path) -> Result<String, String> {
+    if !is_steam_shortcut(path) {
+        return Err("仅支持 .url 或 .desktop Steam 快捷方式".into());
     }
-    Ok(launch_id)
+    let bytes = fs::read(path).map_err(|error| format!("读取 {} 失败: {error}", path.display()))?;
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("url"))
+    {
+        parse_url_launch_id(&decode_shortcut_text(&bytes)?)
+    } else {
+        parse_desktop_launch_id(&bytes)
+    }
 }
 
 /// 批量解析 Steam `.url`(`.desktop`)，只扫描一次本机 Steam 库。
@@ -698,25 +699,7 @@ pub(crate) fn resolve_steam_shortcut_files_blocking(
 ) -> Vec<Result<SteamLaunchTarget, String>> {
     let launch_ids = paths
         .iter()
-        .map(|path| {
-            let ext = path
-                .extension()
-                .unwrap_or_default()
-                .to_str()
-                .unwrap_or_default();
-            if !(ext.eq_ignore_ascii_case("url") || ext == "desktop") {
-                return Err("仅支持 .url(.desktop) Steam 快捷方式".to_string());
-            }
-            let bytes =
-                fs::read(path).map_err(|error| format!("读取 {} 失败: {error}", path.display()))?;
-            if ext == "desktop" {
-                parse_desktop_launch_id(&bytes)
-            } else if ext.eq_ignore_ascii_case("url") {
-                parse_url_launch_id(&decode_shortcut_text(&bytes)?)
-            } else {
-                Err("仅支持 .url(.desktop) Steam 快捷方式".to_string())
-            }
-        })
+        .map(|path| read_shortcut_id(path))
         .collect::<Vec<_>>();
 
     if !launch_ids.iter().any(Result::is_ok) {
@@ -789,7 +772,10 @@ pub(crate) async fn scan_steam_launch_targets_data(
 
 #[command]
 pub async fn resolve_steam_shortcut_file(path: String) -> Result<SteamLaunchTarget, String> {
-    let path = PathBuf::from(&path);
+    resolve_steam_shortcut(PathBuf::from(path)).await
+}
+
+pub(crate) async fn resolve_steam_shortcut(path: PathBuf) -> Result<SteamLaunchTarget, String> {
     if !path.is_absolute() {
         return Err("Steam 快捷方式路径必须是绝对路径".to_string());
     }
@@ -799,9 +785,13 @@ pub async fn resolve_steam_shortcut_file(path: String) -> Result<SteamLaunchTarg
             path.display()
         ));
     }
-    tokio::task::spawn_blocking(move || resolve_steam_shortcut_file_blocking(&path))
-        .await
-        .map_err(|error| format!("Steam 快捷方式解析任务异常: {error}"))?
+    tokio::task::spawn_blocking(move || {
+        resolve_steam_shortcut_files_blocking(&[&path])
+            .pop()
+            .expect("单个快捷方式必有一个解析结果")
+    })
+    .await
+    .map_err(|error| format!("Steam 快捷方式解析任务异常: {error}"))?
 }
 
 #[cfg(test)]
@@ -912,6 +902,7 @@ mod tests {
         let result = scan_steam_dirs(&[steam_dir], &SteamImportFilter::default());
         assert_eq!(result.targets.len(), 1);
         assert_eq!(result.targets[0].steam_launch_id, "730");
+        assert_eq!(result.targets[0].steam_app_id, Some(730));
         assert_eq!(result.targets[0].name, "Test Game");
         assert!(
             !result
@@ -956,18 +947,21 @@ mod tests {
         };
         let same_id = SteamLaunchTarget {
             steam_launch_id: "730".to_string(),
+            steam_app_id: Some(730),
             name: "Same ID".to_string(),
             localpath: Some("different-path".to_string()),
             executable: Some("game.exe".to_string()),
         };
         let same_path = SteamLaunchTarget {
             steam_launch_id: "440".to_string(),
+            steam_app_id: Some(440),
             name: "Same Path".to_string(),
             localpath: Some(steam_root.to_string_lossy().into_owned()),
             executable: None,
         };
         let new_game = SteamLaunchTarget {
             steam_launch_id: "570".to_string(),
+            steam_app_id: Some(570),
             name: "New Game".to_string(),
             localpath: Some("new-path".to_string()),
             executable: None,
@@ -999,6 +993,7 @@ mod tests {
                 ((u64::from(app_id) << 32) | STEAM_SHORTCUT_MARKER).to_string()
             );
             assert_eq!(candidate.name, "测试游戏");
+            assert_eq!(candidate.steam_app_id, None);
             assert_eq!(candidate.localpath.as_deref(), Some(r"D:\Games\Test"));
             assert_eq!(candidate.executable.as_deref(), Some("game.exe"));
         }
@@ -1078,6 +1073,7 @@ mod tests {
         let mut warnings = Vec::new();
         let first = SteamLaunchTarget {
             steam_launch_id: "730".to_string(),
+            steam_app_id: Some(730),
             name: "Game".to_string(),
             localpath: Some("first".to_string()),
             executable: None,
@@ -1115,5 +1111,13 @@ Type=Application
 Categories=Game;";
         let id = parse_desktop_launch_id(body.as_bytes()).unwrap();
         assert_eq!(id, "4513880");
+        assert_eq!(
+            parse_desktop_launch_id(b"Exec=steam steam://rungameid/000730").unwrap(),
+            "730"
+        );
+        for invalid in ["0", "730?x=1", "730 --args", "18446744073709551616"] {
+            let entry = format!("Exec=steam steam://rungameid/{invalid}");
+            assert!(parse_desktop_launch_id(entry.as_bytes()).is_err());
+        }
     }
 }

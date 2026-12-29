@@ -189,11 +189,15 @@ export const handleExeFile = async (defaultPath: string = "") => {
 	return selectedPath;
 };
 
+function isSteamShortcut(path: string) {
+	const ext = extname(path).toLowerCase();
+	return ext === ".url" || ext === ".desktop";
+}
+
 async function resolveLaunchFileSelection(
 	selectedPath: string,
 ): Promise<LaunchFileSelection> {
-	const ext = extname(selectedPath).toLowerCase();
-	if (ext !== ".url" && ext !== ".desktop") {
+	if (!isSteamShortcut(selectedPath)) {
 		return { launchType: "local", path: selectedPath };
 	}
 
@@ -205,7 +209,7 @@ async function resolveLaunchFileSelection(
 	};
 }
 
-/** 选择本地启动程序或可被当前 Steam 库精确解析的 .url 快捷方式。 */
+/** 选择本地启动程序或可被当前 Steam 库精确解析的快捷方式。 */
 export const handleLaunchFile = async (
 	defaultPath: string = "",
 ): Promise<LaunchFileSelection | null> => {
@@ -239,7 +243,7 @@ export const handleDroppedPath = async (
 	droppedPath: string,
 ): Promise<LaunchFileSelection | null> => {
 	try {
-		if (extname(droppedPath).toLowerCase() === ".url") {
+		if (isSteamShortcut(droppedPath)) {
 			return await resolveLaunchFileSelection(droppedPath);
 		}
 

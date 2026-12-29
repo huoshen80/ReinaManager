@@ -67,6 +67,7 @@ export interface DroppedLocalPathResult {
 
 export interface SteamLaunchTarget {
 	steam_launch_id: string;
+	steam_app_id?: number;
 	name: string;
 	localpath?: string;
 	executable?: string;
@@ -88,6 +89,7 @@ export interface BulkImportPathCandidate {
 	selected_exe?: string;
 	launch_type?: "steam";
 	steam_launch_id?: string;
+	steam_app_id?: number;
 }
 
 export type BulkImportPathIssueCode =

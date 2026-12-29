@@ -71,6 +71,8 @@ reinacli metadata get --source kun --id 86 --expand --json > expanded.json
 
 顶层 `search` 按名称返回候选，带 `--source` 和 `--id` 时预览指定作品详情。两个入口分别复用 `metadata search` 和 `metadata get`，都走只读查询。
 
+两个搜索命令都支持 `--steam-app-id`，例如 `reinacli search "STEINS;GATE" --steam-app-id 412830 --sources hikarinagi,kun --json`。Hikarinagi 和 Kungal 优先按商店 AppID 查询，未命中时按名称搜索，其他来源只用名称。必须提供名称，不能同时指定 `--id`。`--limit` 仅限制名称结果。候选的 `steam_match` 为 `exact` 时表示唯一命中，为 `candidate` 时即使只剩一项也需核对版本，名称结果不含此字段。
+
 确认作品和版本后，按每个候选的来源决定是否补详情，Mixed 搜索也适用。
 
 - `bgm`、`vndb` 候选完整时可跳过详情请求。保存原始搜索 JSON 后，用 `reinacli metadata compose --file hits.json --pick bgm:13 --pick vndb:v4 --json` 离线生成新增对象。可重复传入 `--file` 组合详情草稿，按来源和 ID 选取主记录。更新时加 `--update` 保留展示模式，需要切换至多源展示再加 `--mixed`。组合命令不查库、不联网，写入前仍需确认版本和绑定。
@@ -211,10 +213,13 @@ reinacli games bindings vndb
 reinacli scan "D:\Games" --max-depth 3
 reinacli scan . --scan-mode first_level_directory --scan-executables
 reinacli steam --exclude-existing
+reinacli steam --shortcut "Game.url" --json
 reinacli savedata 123
 ```
 
 来源绑定返回本地游戏 ID 与来源作品 ID。目录扫描默认按可执行文件发现未入库游戏，相对路径按终端的当前目录解析。Steam 扫描可排除已入库游戏。存档命令只列出备份记录和数量。扫描不会自动导入或启动游戏。
+
+`steam --shortcut` 按当前目录解析相对路径，支持 `.url` 和 `.desktop`，需要在本机 Steam 库中找到对应启动项。它与全库扫描返回相同的 `targets` 和 `warnings` 结构，不能同时指定 `--exclude-existing`。用字符串 `steam_launch_id` 保存启动信息。仅商店游戏提供数值 `steam_app_id`，供搜索时使用，无需写入游戏库。
 
 ## Agent 和脚本
 

@@ -1,6 +1,8 @@
 use crate::database::repository::games_repository::GamesRepository;
 use crate::game::scan::{ImportPathIndex, scan_executable_candidates, trim_dirname_to_search_name};
-use crate::game::steam::{SteamLaunchTarget, resolve_steam_shortcut_files_blocking};
+use crate::game::steam::{
+    SteamLaunchTarget, is_steam_shortcut, resolve_steam_shortcut_files_blocking,
+};
 use sea_orm::DatabaseConnection;
 use serde::Serialize;
 use std::collections::HashSet;
@@ -18,6 +20,8 @@ pub struct BulkImportPathCandidate {
     pub selected_exe: Option<String>,
     pub launch_type: Option<String>,
     pub steam_launch_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steam_app_id: Option<u32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -100,6 +104,7 @@ fn local_candidate(path: &Path) -> Result<BulkImportPathCandidate, BulkImportPat
             executables,
             launch_type: None,
             steam_launch_id: None,
+            steam_app_id: None,
         });
     }
 
@@ -129,13 +134,14 @@ fn local_candidate(path: &Path) -> Result<BulkImportPathCandidate, BulkImportPat
             selected_exe: Some(executable),
             launch_type: None,
             steam_launch_id: None,
+            steam_app_id: None,
         });
     }
 
     Err(issue(
         path,
         BulkImportPathIssueCode::UnsupportedPath,
-        "仅支持文件夹、exe/bat/cmd 启动文件或 Steam .url 快捷方式",
+        "仅支持文件夹、exe/bat/cmd 启动文件或 Steam .url、.desktop 快捷方式",
     ))
 }
 
@@ -148,6 +154,7 @@ fn steam_candidate(target: SteamLaunchTarget) -> BulkImportPathCandidate {
         selected_exe: target.executable,
         launch_type: Some("steam".to_string()),
         steam_launch_id: Some(target.steam_launch_id),
+        steam_app_id: target.steam_app_id,
     }
 }
 
@@ -175,11 +182,7 @@ fn resolve_paths_blocking(
         .collect::<Vec<_>>();
     let shortcut_paths = path_bufs
         .iter()
-        .filter(|path| {
-            path.extension().is_some_and(|extension| {
-                extension.eq_ignore_ascii_case("url") || extension == "desktop"
-            })
-        })
+        .filter(|path| is_steam_shortcut(path))
         .map(PathBuf::as_path)
         .collect::<Vec<_>>();
     let mut shortcut_results = resolve_steam_shortcut_files_blocking(&shortcut_paths).into_iter();
@@ -189,10 +192,7 @@ fn resolve_paths_blocking(
     let mut candidates = Vec::new();
 
     for path in path_bufs {
-        let is_shortcut = path.extension().is_some_and(|extension| {
-            extension.eq_ignore_ascii_case("url") || extension == "desktop"
-        });
-        let candidate = if is_shortcut {
+        let candidate = if is_steam_shortcut(&path) {
             match shortcut_results
                 .next()
                 .expect("快捷方式解析结果数量必须一致")

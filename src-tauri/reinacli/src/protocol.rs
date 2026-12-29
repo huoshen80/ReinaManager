@@ -99,6 +99,8 @@ pub enum Request {
         scan_executables: bool,
     },
     Steam {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        shortcut: Option<PathBuf>,
         exclude_existing: bool,
     },
     Savedata {
@@ -187,6 +189,8 @@ pub enum Request {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MetadataOperation {
     Search {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        steam_app_id: Option<u32>,
         query: String,
         source: String,
         limit: u32,

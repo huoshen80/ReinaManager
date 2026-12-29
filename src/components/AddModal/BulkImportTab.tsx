@@ -47,7 +47,6 @@ import { useStore } from "@/store/appStore";
 import type { GameDirectoryScanMode, GameScanMode, SourceType } from "@/types";
 import { createAbortableRunner, isAbortError } from "@/utils/async";
 import { getUserErrorMessage, isApiRateLimitError } from "@/utils/errors";
-import { steamStoreAppId } from "@/utils/steam";
 import BulkImportResultTable, {
 	type BulkImportItem,
 	isBulkExpansionPending,
@@ -348,6 +347,7 @@ const BulkImportTab = ({
 						selectedExe: candidate.selected_exe,
 						launch_type: candidate.launch_type,
 						steam_launch_id: candidate.steam_launch_id,
+						steam_app_id: candidate.steam_app_id,
 						status: "pending",
 					};
 					const identities = getBulkItemIdentities(item);
@@ -438,6 +438,7 @@ const BulkImportTab = ({
 					selectedExe: target.executable,
 					launch_type: "steam",
 					steam_launch_id: target.steam_launch_id,
+					steam_app_id: target.steam_app_id,
 					status: "pending",
 				})),
 			);
@@ -543,7 +544,7 @@ const BulkImportTab = ({
 						.filter(
 							(item) => primaryKeys.has(item.key) && !item.searchNameEdited,
 						)
-						.map((item) => item.steam_launch_id),
+						.map((item) => item.steam_app_id),
 				),
 			);
 			for (let index = 0; index < nextItems.length; index++) {
@@ -555,9 +556,9 @@ const BulkImportTab = ({
 					continue;
 				}
 				const item = nextItems[index];
-				const launchId = item.steam_launch_id;
+				const appId = item.steam_app_id;
 				const match =
-					!item.searchNameEdited && launchId ? steamGames[launchId] : undefined;
+					!item.searchNameEdited && appId ? steamGames[appId] : undefined;
 				item.steamChoices = undefined;
 				try {
 					if (match?.ids.length && (match.incomplete || match.ids.length > 1)) {
@@ -874,9 +875,7 @@ const BulkImportTab = ({
 			await metadataSearchFlow.searchMetadata({
 				query,
 				steamCandidateIds,
-				steamAppId: steamCandidateIds
-					? undefined
-					: steamStoreAppId(steam?.steam_launch_id),
+				steamAppId: steamCandidateIds ? undefined : steam?.steam_app_id,
 				source,
 				withAbort,
 				signal: controller.signal,

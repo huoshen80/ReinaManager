@@ -157,7 +157,20 @@ pub(super) async fn execute_with_app(
                 .await?,
             )
         }
-        Request::Steam { exclude_existing } => {
+        Request::Steam {
+            shortcut: Some(path),
+            exclude_existing,
+        } => {
+            if exclude_existing {
+                return Err("解析快捷方式时不能排除已入库游戏".into());
+            }
+            let target = crate::game::steam::resolve_steam_shortcut(path).await?;
+            Ok(json!({"targets":[target],"warnings":[]}))
+        }
+        Request::Steam {
+            shortcut: None,
+            exclude_existing,
+        } => {
             encode(crate::game::steam::scan_steam_launch_targets_data(db, exclude_existing).await?)
         }
         Request::GamesBindings { source } => {
@@ -578,11 +591,12 @@ async fn metadata(
     tokio::time::timeout(timeout, async {
         match operation {
             MetadataOperation::Search {
+                steam_app_id,
                 source,
                 query,
                 limit,
                 ..
-            } => lookup::search(db, &preferences, &source, &query, limit).await,
+            } => lookup::search(db, &preferences, &source, &query, limit, steam_app_id).await,
             MetadataOperation::Get {
                 source,
                 external_id,

@@ -12,14 +12,23 @@ pub(crate) async fn search(
     source: &str,
     query: &str,
     limit: u32,
+    steam_app_id: Option<u32>,
 ) -> Result<Value> {
     let sources = if source == "mixed" {
         preferences.mixed_sources.clone()
     } else {
         vec![parse_source(source)?]
     };
-    let matches =
-        resolve::search(db, preferences, query, limit, &sources, None, Policy::Cli).await?;
+    let matches = resolve::search(
+        db,
+        preferences,
+        query,
+        limit,
+        &sources,
+        steam_app_id,
+        Policy::Cli,
+    )
+    .await?;
     Ok(candidates(matches, limit as usize))
 }
 
@@ -146,7 +155,7 @@ fn candidates(matches: resolve::Matches, limit: usize) -> Value {
         .filter_map(|draft| {
             let source = draft.id_type;
             let count = counts.entry(source).or_insert(0);
-            if *count >= limit {
+            if draft.steam_match.is_none() && *count >= limit {
                 return None;
             }
             *count += 1;
@@ -173,6 +182,9 @@ fn candidates(matches: resolve::Matches, limit: usize) -> Value {
             for key in defaults {
                 data.entry(*key).or_insert_with(|| json!([]));
             }
+            if let Some(kind) = draft.steam_match {
+                data.insert("steam_match".into(), json!(kind));
+            }
             data.insert("source".into(), json!(source));
             data.insert("external_id".into(), json!(record.external_id));
             Some(Value::Object(data))
@@ -189,6 +201,24 @@ mod tests {
         tests::{insert_data, setup_database},
     };
     use crate::metadata::provider::Draft;
+
+    #[test]
+    fn steam_ambiguity_survives_the_title_limit() {
+        let drafts = ["1400", "1401"].map(|id| {
+            let mut draft = Draft::new(Source::Hikarinagi, id.into(), serde_json::Map::new());
+            draft.steam_match = Some(crate::metadata::provider::SteamMatch::Candidate);
+            draft
+        });
+        let result = candidates(
+            resolve::Matches {
+                drafts: drafts.into(),
+                ..Default::default()
+            },
+            1,
+        );
+        assert_eq!(result["candidates"][1]["external_id"], "1401");
+        assert_eq!(result["candidates"][0]["steam_match"], "candidate");
+    }
 
     #[test]
     fn partial_search_keeps_candidates_and_reports_unavailable_sources() {

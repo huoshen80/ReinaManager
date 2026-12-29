@@ -123,8 +123,14 @@ pub fn formatter(request: &Request) -> fn(&Value) -> String {
         Request::Steam { .. } => |data| {
             let mut result = table(
                 &data["targets"],
-                "Steam 启动 ID    游戏名    目录    可执行文件",
-                &["steam_launch_id", "name", "localpath", "executable"],
+                "Steam 启动 ID    商店 AppID    游戏名    目录    可执行文件",
+                &[
+                    "steam_launch_id",
+                    "steam_app_id",
+                    "name",
+                    "localpath",
+                    "executable",
+                ],
             );
             if data["warnings"]
                 .as_array()
@@ -260,10 +266,15 @@ fn metadata_search(data: &Value) -> String {
             .filter(|value| value.as_str().is_some_and(|name| !name.is_empty()))
             .unwrap_or(&item["name"]);
         lines.push(format!(
-            "{:<13} {:<13} {}",
+            "{:<13} {:<13} {}{}",
             text(&item["source"]),
             text(&item["external_id"]),
             text(name),
+            match item["steam_match"].as_str() {
+                Some("exact") => " [Steam 精确匹配]",
+                Some("candidate") => " [Steam 候选]",
+                _ => "",
+            },
         ));
     }
     if lines.len() == 1 {

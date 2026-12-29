@@ -2,6 +2,8 @@
 
 `search` and `metadata search` perform the same name lookup. For a confirmed ID, `search --source vndb --id v4` previews the same draft as `metadata get --source vndb --id v4`. Both are read-only. A numeric name without `--id` is still a keyword.
 
+For Steam games use `reinacli search "STEINS;GATE" --steam-app-id 412830 --sources hikarinagi,kun --json`. Both search commands use the title for other providers and as a fallback on misses. Check each hit's `steam_match` field. Only `exact` indicates a unique match. For `candidate`, confirm the edition even if only one remains. Steam matches bypass the title limit. An absent field indicates a title match.
+
 Replace `<game-name>` with the title you want to search. The online examples use VNDB. Fill in ID placeholders with the IDs returned by your own queries.
 
 1. Run `reinacli games list --query "<game-name>" --json` to find a local game. Use the returned game ID. For a long list, keep the filters and follow `next_offset` with `--offset`.

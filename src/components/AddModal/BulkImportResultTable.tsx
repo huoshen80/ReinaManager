@@ -55,6 +55,7 @@ export interface BulkImportItem {
 	selectedExe?: string;
 	launch_type?: GameLaunchType;
 	steam_launch_id?: string;
+	steam_app_id?: number;
 	searchNameEdited?: boolean;
 	steamChoices?: { source: SourceType; ids: string[] };
 }

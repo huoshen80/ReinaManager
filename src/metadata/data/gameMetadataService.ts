@@ -5,7 +5,6 @@ import {
 } from "@/services/invoke/metadataService";
 import type { GameMetadataDraft, SourceType } from "@/types";
 import { AppError } from "@/utils/errors";
-import { steamStoreAppId } from "@/utils/steam";
 import {
 	assertSourceAvailable,
 	DEFAULT_METADATA_SEARCH_LIMIT,
@@ -118,14 +117,10 @@ export class GameMetadataSession {
 
 	async lookupSteamGames(
 		source: SourceType,
-		launchIds: (string | undefined)[],
+		appIds: (number | undefined)[],
 	): Promise<Record<string, SteamMatches>> {
 		if (!getRuntimeSourceAdapter(source).supportsSteamLookup) return {};
-		const ids = [
-			...new Set(
-				launchIds.map(steamStoreAppId).filter((id) => id !== undefined),
-			),
-		];
+		const ids = [...new Set(appIds.filter((id) => id !== undefined))];
 		if (!ids.length) return {};
 		return this.authenticatedLookup(source, (context, token) =>
 			metadataService.steamIds(source, ids, context, token),

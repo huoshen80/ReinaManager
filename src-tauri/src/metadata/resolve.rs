@@ -143,6 +143,9 @@ pub(super) async fn search(
     steam_app_id: Option<u32>,
     policy: Policy,
 ) -> Result<Matches> {
+    if steam_app_id == Some(0) {
+        return Err(Error::invalid_id());
+    }
     let query = query.trim();
     if query.is_empty() || query.chars().count() > 256 || query.contains('\0') {
         return Err(Error::new(
