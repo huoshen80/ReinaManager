@@ -10,6 +10,7 @@ export const hikarinagiAdapter: MetadataSourceAdapter<HikarinagiData> = {
 	label: "Hikarinagi",
 	iconUrl: "https://www.hikarinagi.org/brand/hikarinagi-icon.webp",
 	associatedSourceKeys: HIKARINAGI_ASSOCIATED_SOURCE_KEYS,
+	supportsSteamLookup: true,
 	validateId: (id) => /^\d+$/.test(id),
 	getExternalUrl: (id) => `https://www.hikarinagi.org/galgames/${id}`,
 	toDisplayFields: getHikarinagiDataDisplayFields,

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -41,11 +43,34 @@ impl Source {
 pub(crate) type Record = reina_metadata::Record<Source>;
 pub(crate) type TagOrigin = reina_metadata::tags::TagOrigin<Source>;
 
+#[derive(Debug, Default, Serialize)]
+pub(crate) struct SteamMatches {
+    pub ids: Vec<String>,
+    pub incomplete: bool,
+}
+
+impl SteamMatches {
+    pub fn add(&mut self, id: String) {
+        if !self.ids.contains(&id) {
+            self.ids.push(id);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SteamMatch {
+    Exact,
+    Candidate,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Draft {
     pub id_type: Source,
     pub sources: Vec<Record>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steam_match: Option<SteamMatch>,
     #[serde(default, skip_serializing)]
     pub tag_origins: Vec<TagOrigin>,
 }
@@ -54,6 +79,7 @@ impl Draft {
     pub fn new(source: Source, external_id: String, data: Map<String, Value>) -> Self {
         Self {
             id_type: source,
+            steam_match: None,
             tag_origins: Vec::new(),
             sources: vec![Record {
                 source,
@@ -103,6 +129,65 @@ impl Context<'_> {
 pub(crate) trait SearchProvider: Sync {
     async fn search(&self, context: &Context<'_>, query: &str, limit: u32) -> Result<Vec<Draft>>;
     async fn get(&self, context: &Context<'_>, id: &str) -> Result<Draft>;
+    async fn steam_ids(
+        &self,
+        _ctx: &Context<'_>,
+        _ids: &[u32],
+    ) -> Result<HashMap<u32, SteamMatches>> {
+        Ok(HashMap::new())
+    }
+
+    async fn steam_candidates(
+        &self,
+        ctx: &Context<'_>,
+        ids: &[String],
+        kind: SteamMatch,
+    ) -> Result<Vec<Draft>> {
+        let mut drafts = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for id in ids {
+            let mut draft = match self.get(ctx, id).await {
+                Ok(draft) => draft,
+                Err(e) if e.status == Some(404) || e.code == "metadata_not_found" => continue,
+                Err(e) => return Err(e),
+            };
+            // 旧 ID 可能已合并，按实际返回的作品去重。
+            if let Some(primary) = draft
+                .sources
+                .iter()
+                .find(|r| r.source == draft.id_type && r.data.is_object())
+                && seen.insert(primary.external_id.clone())
+            {
+                draft.steam_match = Some(kind);
+                drafts.push(draft);
+            }
+        }
+        Ok(drafts)
+    }
+
+    async fn search_with_steam(
+        &self,
+        ctx: &Context<'_>,
+        query: &str,
+        limit: u32,
+        app: Option<u32>,
+    ) -> Result<Vec<Draft>> {
+        if let Some(app) = app
+            && let Some(matches) = self.steam_ids(ctx, &[app]).await?.remove(&app)
+        {
+            let kind = if matches.ids.len() == 1 && !matches.incomplete {
+                SteamMatch::Exact
+            } else {
+                SteamMatch::Candidate
+            };
+            let drafts = self.steam_candidates(ctx, &matches.ids, kind).await?;
+            if !drafts.is_empty() {
+                return Ok(drafts);
+            }
+        }
+        self.search(ctx, query, limit).await
+    }
+
     async fn get_many(&self, _context: &Context<'_>, _ids: &[String]) -> Result<Vec<Draft>> {
         Err(Error::new(
             "metadata_operation_invalid",

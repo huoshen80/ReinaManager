@@ -55,6 +55,8 @@ export interface BulkImportItem {
 	selectedExe?: string;
 	launch_type?: GameLaunchType;
 	steam_launch_id?: string;
+	searchNameEdited?: boolean;
+	steamChoices?: { source: SourceType; ids: string[] };
 }
 
 export type VisibleBulkImportItem = BulkImportItem & {
@@ -67,6 +69,7 @@ interface BulkImportResultTableProps {
 	emptyMessage: string;
 	onDeleteItem: (key: string) => void;
 	onEditItem: (item: VisibleBulkImportItem) => void;
+	onChooseSteamGame: (item: VisibleBulkImportItem) => void;
 	onExecutableChange: (key: string, executable: string) => void;
 	onOpenDirectory: (path: string) => void;
 }
@@ -128,6 +131,8 @@ function getStatusLabel(item: VisibleBulkImportItem, t: TFunction): string {
 		return t("components.BulkImportModal.statusImportFailed", "导入失败");
 	if (item.importMode === "custom")
 		return t("components.BulkImportModal.statusCustom", "自定义");
+	if (item.steamChoices)
+		return t("components.BulkImportModal.statusChooseGame", "待选择");
 	if (item.pendingExpansionSource)
 		return t("components.BulkImportModal.statusExpansionPending", "待补全");
 	switch (item.status) {
@@ -199,7 +204,8 @@ function buildDisplayRows(items: VisibleBulkImportItem[]): BulkDisplayRow[] {
 				count: members.length,
 			});
 		for (const item of members) {
-			const target = isBulkExpansionPending(item) ? pendingRows : rows;
+			const target =
+				item.steamChoices || isBulkExpansionPending(item) ? pendingRows : rows;
 			target.push({ kind: "item", key: item.key, item, grouped });
 		}
 	}
@@ -229,6 +235,7 @@ export default memo(function BulkImportResultTable({
 	emptyMessage,
 	onDeleteItem,
 	onEditItem,
+	onChooseSteamGame,
 	onExecutableChange,
 	onOpenDirectory,
 }: BulkImportResultTableProps) {
@@ -244,7 +251,7 @@ export default memo(function BulkImportResultTable({
 			wasLoading.current &&
 			!loading &&
 			first?.kind === "item" &&
-			isBulkExpansionPending(first.item)
+			(first.item.steamChoices || isBulkExpansionPending(first.item))
 		)
 			listRef.current?.scrollToIndex(0);
 		wasLoading.current = loading;
@@ -409,9 +416,30 @@ export default memo(function BulkImportResultTable({
 											{item.name}
 										</Typography>
 									)}
-									<Typography variant="body2" sx={cellSx} title={matchedName}>
-										{matchedName ?? "-"}
-									</Typography>
+									{item.steamChoices ? (
+										<ButtonBase
+											disabled={loading}
+											onClick={() => onChooseSteamGame(item)}
+											className="justify-self-start max-w-full rounded px-1 py-1"
+											sx={{ color: "primary.main" }}
+										>
+											<Typography
+												variant="body2"
+												noWrap
+												sx={{ textDecoration: "underline" }}
+											>
+												{t(
+													"components.AddModal.selectSteamCandidate",
+													"选择游戏（{{count}}）",
+													{ count: item.steamChoices.ids.length },
+												)}
+											</Typography>
+										</ButtonBase>
+									) : (
+										<Typography variant="body2" sx={cellSx} title={matchedName}>
+											{matchedName ?? "-"}
+										</Typography>
+									)}
 									<Tooltip title={statusHint || statusLabel} arrow>
 										<Typography
 											variant="body2"
@@ -423,7 +451,9 @@ export default memo(function BulkImportResultTable({
 													: undefined
 											}
 											color={
-												item.duplicate || isExpansionPending
+												item.duplicate ||
+												item.steamChoices ||
+												isExpansionPending
 													? "warning.main"
 													: outcome?.kind === "error"
 														? "error.main"

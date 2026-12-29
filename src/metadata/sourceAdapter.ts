@@ -49,6 +49,7 @@ export interface MetadataSourceAdapter<TData = unknown> {
 	iconUrl: string;
 	/** 可由详情提供的关联身份，不保证每个作品都有；未声明时仍可补全已有 ID。 */
 	associatedSourceKeys?: readonly SourceType[];
+	supportsSteamLookup?: boolean;
 	validateId: (id: string) => boolean;
 	getExternalUrl(id: string): string;
 	toDisplayFields(data: TData): SourceDisplayFields;

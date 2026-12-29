@@ -28,8 +28,15 @@ export interface MetadataLookupContext extends NetworkRequestContext {
 	nextmoeUserId?: string;
 }
 
+export interface SteamMatches {
+	ids: string[];
+	incomplete: boolean;
+}
+
 type Operation =
 	| { action: "get"; external_id: string }
+	| { action: "steam_ids"; ids: number[] }
+	| { action: "steam_candidates"; ids: string[] }
 	| { action: "batch"; ids: readonly string[] }
 	| {
 			action: "account";
@@ -48,6 +55,7 @@ type ResolveRequest =
 	  }
 	| {
 			action: "search";
+			steam_app_id?: number;
 			query: string;
 			limit: number;
 			sources: readonly SourceType[];
@@ -197,6 +205,34 @@ class MetadataService extends BaseService {
 		return this.lookup(
 			source,
 			{ action: "get", external_id: externalId },
+			context,
+			token,
+		);
+	}
+
+	steamIds(
+		source: SourceType,
+		ids: number[],
+		context: MetadataLookupContext,
+		token?: string,
+	) {
+		return this.lookup<Record<string, SteamMatches>>(
+			source,
+			{ action: "steam_ids", ids },
+			context,
+			token,
+		);
+	}
+
+	steamCandidates(
+		source: SourceType,
+		ids: string[],
+		context: MetadataLookupContext,
+		token?: string,
+	) {
+		return this.lookup<(GameMetadataDraft & { id_type: SourceType })[]>(
+			source,
+			{ action: "steam_candidates", ids },
 			context,
 			token,
 		);

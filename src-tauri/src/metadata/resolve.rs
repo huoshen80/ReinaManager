@@ -16,6 +16,7 @@ pub(crate) enum ResolveRequest {
         expand: bool,
     },
     Search {
+        steam_app_id: Option<u32>,
         query: String,
         limit: u32,
         sources: Vec<Source>,
@@ -139,6 +140,7 @@ pub(super) async fn search(
     query: &str,
     limit: u32,
     sources: &[Source],
+    steam_app_id: Option<u32>,
     policy: Policy,
 ) -> Result<Matches> {
     let query = query.trim();
@@ -162,6 +164,7 @@ pub(super) async fn search(
                 source,
                 Operation::Search {
                     query: query.to_owned(),
+                    steam_app_id,
                     limit,
                 },
             )
@@ -331,7 +334,7 @@ async fn select(
         {
             return Err(Error::invalid_id());
         }
-        if matches!(source, Source::Bgm | Source::Vndb) {
+        if draft.steam_match.is_some() || matches!(source, Source::Bgm | Source::Vndb) {
             ready.push(draft);
         } else {
             ids.insert(source, primary.external_id.clone());
@@ -370,11 +373,21 @@ pub(super) async fn resolve(
             complete(db, preferences, draft, &sources, expand, false).await
         }
         ResolveRequest::Search {
+            steam_app_id,
             query,
             limit,
             sources,
         } => {
-            let matches = search(db, preferences, &query, limit, &sources, Policy::Mixed).await?;
+            let matches = search(
+                db,
+                preferences,
+                &query,
+                limit,
+                &sources,
+                steam_app_id,
+                Policy::Mixed,
+            )
+            .await?;
             let drafts = matches
                 .drafts
                 .into_iter()
@@ -438,6 +451,32 @@ mod tests {
             json!([
                 {"source":"bgm","external_id":"13","data":{"name":"作品"}},
                 {"source":"vndb","external_id":"v4","data":{"tags":["原文"]}}
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn mixed_steam_selection_keeps_both_choices_without_expanding_links() {
+        let request = serde_json::from_value(json!({
+            "action":"select","mixed":true,"sources":["kun","hikarinagi"],
+            "drafts":[
+                {"id_type":"kun","steam_match":"candidate","sources":[
+                    {"source":"kun","external_id":"12","data":{"name":"A"}},
+                    {"source":"bgm","external_id":"15","data":null}]},
+                {"id_type":"hikarinagi","steam_match":"candidate","sources":[
+                    {"source":"hikarinagi","external_id":"45","data":{"name":"B"}},
+                    {"source":"bgm","external_id":"16","data":null}]}
+            ]
+        }))
+        .unwrap();
+        let result = resolve(&setup_database().await, &Preferences::default(), request)
+            .await
+            .unwrap();
+        assert_eq!(
+            result["data"]["sources"],
+            json!([
+                {"source":"hikarinagi","external_id":"45","data":{"name":"B"}},
+                {"source":"kun","external_id":"12","data":{"name":"A"}}
             ])
         );
     }

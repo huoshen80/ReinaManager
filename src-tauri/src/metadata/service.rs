@@ -1,4 +1,4 @@
-use super::provider::{Context, Draft, Source, registry};
+use super::provider::{Context, Draft, Source, SteamMatch, registry};
 use super::providers::{bgm_account, hikarinagi_account, nextmoe_account, vndb_account};
 use super::transport::{Error, HttpTransport, Result};
 pub(crate) use crate::database::preferences::Preferences;
@@ -24,10 +24,26 @@ pub(crate) struct Options {
 #[derive(Clone, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub(crate) enum Operation {
-    Search { query: String, limit: u32 },
-    Get { external_id: String },
-    Batch { ids: Vec<String> },
-    Account { request: AccountAction },
+    Search {
+        query: String,
+        limit: u32,
+        steam_app_id: Option<u32>,
+    },
+    SteamCandidates {
+        ids: Vec<String>,
+    },
+    SteamIds {
+        ids: Vec<u32>,
+    },
+    Get {
+        external_id: String,
+    },
+    Batch {
+        ids: Vec<String>,
+    },
+    Account {
+        request: AccountAction,
+    },
 }
 
 #[derive(Clone, Deserialize)]
@@ -57,7 +73,7 @@ impl AccountAction {
 pub(crate) enum Reply {
     Candidates(Vec<Draft>),
     Detail(Draft),
-    Account(Value),
+    Json(Value),
 }
 
 pub(super) async fn execute(
@@ -88,15 +104,26 @@ pub(super) async fn execute(
     };
     let provider = registry(source);
     match operation {
-        Operation::Search { query, limit } => provider
-            .search(&context, query, *limit)
+        Operation::Search {
+            query,
+            limit,
+            steam_app_id,
+        } => provider
+            .search_with_steam(&context, query, *limit, *steam_app_id)
             .await
             .map(Reply::Candidates),
+        Operation::SteamCandidates { ids } => provider
+            .steam_candidates(&context, ids, SteamMatch::Candidate)
+            .await
+            .map(Reply::Candidates),
+        Operation::SteamIds { ids } => Ok(Reply::Json(serde_json::json!(
+            provider.steam_ids(&context, ids).await?
+        ))),
         Operation::Account { request } => request
             .clone()
             .execute(source, &context)
             .await
-            .map(Reply::Account),
+            .map(Reply::Json),
         Operation::Batch { ids } => provider
             .get_many(&context, ids)
             .await

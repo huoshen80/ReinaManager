@@ -18,7 +18,8 @@ pub(crate) async fn search(
     } else {
         vec![parse_source(source)?]
     };
-    let matches = resolve::search(db, preferences, query, limit, &sources, Policy::Cli).await?;
+    let matches =
+        resolve::search(db, preferences, query, limit, &sources, None, Policy::Cli).await?;
     Ok(candidates(matches, limit as usize))
 }
 

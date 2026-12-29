@@ -47,6 +47,7 @@ import { useStore } from "@/store/appStore";
 import type { GameDirectoryScanMode, GameScanMode, SourceType } from "@/types";
 import { createAbortableRunner, isAbortError } from "@/utils/async";
 import { getUserErrorMessage, isApiRateLimitError } from "@/utils/errors";
+import { steamStoreAppId } from "@/utils/steam";
 import BulkImportResultTable, {
 	type BulkImportItem,
 	isBulkExpansionPending,
@@ -225,6 +226,7 @@ const BulkImportTab = ({
 						...nextItems[itemIndex],
 						name: editName,
 						matchedData: result.data,
+						steamChoices: undefined,
 						failedSources: result.failedSources,
 						pendingExpansionSource: undefined,
 						status: "matched",
@@ -525,6 +527,7 @@ const BulkImportTab = ({
 					(item) =>
 						isVisibleBulkImportItem(item) &&
 						item.importMode !== "custom" &&
+						item.steamChoices?.source !== bulkApiSource &&
 						(item.status === "pending" || item.status === "not found"),
 				)
 				.map((item) => item.key),
@@ -533,6 +536,16 @@ const BulkImportTab = ({
 		setMatchProgress({ phase: "primary", completed, total: primaryKeys.size });
 
 		try {
+			const steamGames = await withAbort(
+				session.lookupSteamGames(
+					bulkApiSource,
+					nextItems
+						.filter(
+							(item) => primaryKeys.has(item.key) && !item.searchNameEdited,
+						)
+						.map((item) => item.steam_launch_id),
+				),
+			);
 			for (let index = 0; index < nextItems.length; index++) {
 				if (controller.signal.aborted) {
 					return;
@@ -541,26 +554,33 @@ const BulkImportTab = ({
 				if (!primaryKeys.has(nextItems[index].key)) {
 					continue;
 				}
-				nextItems[index] = { ...nextItems[index] };
-
+				const item = nextItems[index];
+				const launchId = item.steam_launch_id;
+				const match =
+					!item.searchNameEdited && launchId ? steamGames[launchId] : undefined;
+				item.steamChoices = undefined;
 				try {
-					const result = await withAbort(
-						session.searchBestMatchResult({
-							query: nextItems[index].name,
-							source: bulkApiSource,
-							expand: false,
-						}),
-					);
-
-					nextItems[index].matchedData = result?.data;
-					nextItems[index].failedSources = result?.failedSources;
-					nextItems[index].pendingExpansionSource =
-						result && shouldExpand ? bulkApiSource : undefined;
-					if (result) {
-						nextItems[index].status = "matched";
-						nextItems[index].importOutcome = undefined;
+					if (match?.ids.length && (match.incomplete || match.ids.length > 1)) {
+						item.steamChoices = { source: bulkApiSource, ids: match.ids };
+						item.status = "pending";
+						item.importOutcome = undefined;
 					} else {
-						nextItems[index].status = "not found";
+						const exactId = match?.ids[0];
+						const result = await withAbort(
+							exactId
+								? session.getGameByIdResult(exactId, bulkApiSource, false)
+								: session.searchBestMatchResult({
+										query: item.name,
+										source: bulkApiSource,
+										expand: false,
+									}),
+						);
+						item.matchedData = result?.data;
+						item.failedSources = result?.failedSources;
+						item.pendingExpansionSource =
+							result && shouldExpand ? bulkApiSource : undefined;
+						item.status = result ? "matched" : "not found";
+						if (result) item.importOutcome = undefined;
 					}
 				} catch (error) {
 					if (isAbortError(error)) {
@@ -650,6 +670,9 @@ const BulkImportTab = ({
 					total: expansionKeys.size,
 				});
 			}
+		} catch (error) {
+			if (!isAbortError(error) && !isHikarinagiAuthExpiredError(error))
+				snackbar.warning(getUserErrorMessage(error, t));
 		} finally {
 			if (matchAbortControllerRef.current === controller) {
 				matchAbortControllerRef.current = null;
@@ -705,6 +728,7 @@ const BulkImportTab = ({
 			.map((item) => ({
 				...item,
 				importMode: mode,
+				steamChoices: undefined,
 				pendingExpansionSource:
 					mode === "custom" ? undefined : item.pendingExpansionSource,
 				importOutcome: undefined,
@@ -818,8 +842,14 @@ const BulkImportTab = ({
 		return importBulkItems("custom");
 	};
 
-	const handleEditRowSearch = async () => {
-		if (!editName) return;
+	const handleEditRowSearch = async (choice?: VisibleBulkImportItem) => {
+		const query = choice?.name ?? editName;
+		if (!query) return;
+		if (choice?.steamChoices) {
+			setEditItemKey(choice.key);
+			setEditName(query);
+			setEditApiSource(choice.steamChoices.source);
+		}
 
 		if (editSearchAbortControllerRef.current) {
 			editSearchAbortControllerRef.current.abort();
@@ -829,9 +859,25 @@ const BulkImportTab = ({
 		editSearchAbortControllerRef.current = controller;
 
 		try {
+			const item = choice ?? items.find((item) => item.key === editItemKey);
+			const source =
+				choice?.steamChoices?.source ??
+				(editMatchMode === "single" ? editApiSource : "mixed");
+			const steam =
+				item && !item.searchNameEdited && item.name === query
+					? item
+					: undefined;
+			const steamCandidateIds =
+				steam?.steamChoices?.source === source
+					? steam.steamChoices.ids
+					: undefined;
 			await metadataSearchFlow.searchMetadata({
-				query: editName,
-				source: editMatchMode === "single" ? editApiSource : "mixed",
+				query,
+				steamCandidateIds,
+				steamAppId: steamCandidateIds
+					? undefined
+					: steamStoreAppId(steam?.steam_launch_id),
+				source,
 				withAbort,
 				signal: controller.signal,
 			});
@@ -886,6 +932,10 @@ const BulkImportTab = ({
 		const nextItems = items.map((item) => ({ ...item }));
 		const itemIndex = nextItems.findIndex((item) => item.key === editItemKey);
 		if (itemIndex !== -1) {
+			if (nextItems[itemIndex].name !== editName) {
+				nextItems[itemIndex].searchNameEdited = true;
+				nextItems[itemIndex].steamChoices = undefined;
+			}
 			nextItems[itemIndex].name = editName;
 			if (nextItems[itemIndex].status === "not found") {
 				nextItems[itemIndex].status = "pending";
@@ -1148,6 +1198,7 @@ const BulkImportTab = ({
 								emptyMessage={emptyMessage}
 								onDeleteItem={handleDeleteItem}
 								onEditItem={handleEditItem}
+								onChooseSteamGame={handleEditRowSearch}
 								onExecutableChange={handleExecutableChange}
 								onOpenDirectory={handleOpenDirectory}
 							/>
@@ -1364,7 +1415,7 @@ const BulkImportTab = ({
 								<SearchIcon />
 							)
 						}
-						onClick={handleEditRowSearch}
+						onClick={() => handleEditRowSearch()}
 						disabled={!editName || searchResultLoading}
 					>
 						{searchResultLoading

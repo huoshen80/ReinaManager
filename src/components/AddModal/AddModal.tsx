@@ -51,7 +51,7 @@ import { useStore } from "@/store/appStore";
 import type { GameMetadataDraft, InsertGameParams, SourceType } from "@/types";
 import { createAbortableRunner } from "@/utils/async";
 import { getUserErrorMessage } from "@/utils/errors";
-import { formatSteamAppIdWithPath } from "@/utils/steam";
+import { formatSteamAppIdWithPath, steamStoreAppId } from "@/utils/steam";
 import BulkImportTab, { type BulkDropBatch } from "./BulkImportTab";
 import CloudCollectionTab from "./CloudCollectionTab";
 import GameSelectDialog from "./GameSelectDialog";
@@ -381,8 +381,8 @@ const AddModal: React.FC = () => {
 	/**
 	 * 提交表单，处理添加游戏的逻辑。
 	 * - 自定义模式下直接添加本地游戏。
-	 * - mixed 或自动识别出的 ID 搜索使用预览确认弹窗。
-	 * - 单一数据源的名称搜索使用列表选择弹窗，并在选择后直接添加。
+	 * - Mixed 在预览弹窗中确认各来源。
+	 * - 单源指定 ID 或 Steam 唯一精确命中时直接添加，其他结果由用户选择。
 	 */
 	const handleSubmit = async () => {
 		if (isSourceUnavailable) return;
@@ -423,6 +423,11 @@ const AddModal: React.FC = () => {
 
 			await metadataSearchFlow.searchMetadata({
 				query: formText,
+				steamAppId:
+					launchSelection.kind === "steam" &&
+					launchSelection.target.name === formText
+						? steamStoreAppId(launchSelection.target.steam_launch_id)
+						: undefined,
 				source: addMode === "single" ? apiSource : "mixed",
 				signal: controller.signal,
 				withAbort,

@@ -181,6 +181,129 @@ fn test_context(replay: &Replay) -> Context<'_> {
 }
 
 #[tokio::test]
+async fn hikarinagi_steam_groups_versions_and_keeps_all_known_bundle_games() {
+    let provider = registry(Source::Hikarinagi);
+    let game = json!({"type":"GALGAME","id":17});
+    let release = json!({"type":"RELEASE","id":999,"parents":[game]});
+    let replay = Replay {
+        steps: Mutex::new(VecDeque::from([(
+            requested(
+                "GET",
+                "https://api.hikarinagi.org/v4/lookup?site=STEAM&type=RELEASE&values=1%2C2%2C3%2C4%2C5%2C6%2C7",
+                Value::Null,
+                true,
+            ),
+            json!({"data":{"items":[
+                {"value":"1","matches":[release]},
+                {"value":"2","matches":[release,{"type":"RELEASE","id":1000,"parents":[game]}]},
+                {"value":"3","matches":[{"type":"RELEASE","parents":[game,{"type":"GALGAME","id":18}]}]},
+                {"value":"4","matches":[]},
+                {"value":"5","matches":[{"type":"RELEASE","parents":[{"type":"MANGA","id":19}]}]},
+                {"value":"6","matches":[release,{"type":"RELEASE","id":1001,"parents":[{"type":"GALGAME","id":18}]}]},
+                {"value":"7","matches":[release,{"type":"RELEASE","id":1002,"parents":[]}]}
+            ]}}),
+        )])),
+    };
+    let matches = provider
+        .steam_ids(&test_context(&replay), &[1, 2, 3, 4, 5, 6, 7])
+        .await
+        .unwrap();
+    assert_eq!(
+        json!(matches),
+        json!({
+            "1":{"ids":["17"],"incomplete":false},
+            "2":{"ids":["17"],"incomplete":false},
+            "3":{"ids":["17","18"],"incomplete":false},
+            "6":{"ids":["17","18"],"incomplete":false},
+            "7":{"ids":["17"],"incomplete":true}
+        })
+    );
+}
+
+#[tokio::test]
+async fn steam_search_keeps_candidates_instead_of_taking_the_first_game() {
+    let lookup = requested(
+        "GET",
+        "https://api.hikarinagi.org/v4/lookup?site=STEAM&type=RELEASE&values=12",
+        Value::Null,
+        true,
+    );
+    let get = |id| {
+        requested(
+            "GET",
+            &format!("https://api.hikarinagi.org/v4/galgames/{id}"),
+            Value::Null,
+            true,
+        )
+    };
+    let replay = Replay {
+        steps: Mutex::new(VecDeque::from([
+            (
+                lookup,
+                json!({"data":{"items":[{"value":"12","matches":[
+                    {"type":"RELEASE","parents":[{"type":"GALGAME","id":8},{"type":"GALGAME","id":9},{"type":"GALGAME","id":10}]}
+                ]}]}}),
+            ),
+            (get(8), json!({"data":{"id":8,"title":{"original":"A"}}})),
+            (get(9), json!({"$status":404})),
+            (get(10), json!({"data":{"id":10,"title":{"original":"B"}}})),
+        ])),
+    };
+    let drafts = registry(Source::Hikarinagi)
+        .search_with_steam(&test_context(&replay), "Bundle", 1, Some(12))
+        .await
+        .unwrap();
+    assert_eq!(drafts.len(), 2);
+    assert_eq!(drafts[0].sources[0].external_id, "8");
+    assert_eq!(drafts[1].sources[0].external_id, "10");
+    assert!(
+        drafts
+            .iter()
+            .all(|draft| json!(draft)["steam_match"] == "candidate")
+    );
+}
+
+#[tokio::test]
+async fn hikarinagi_steam_lookup_batches_and_propagates_auth_failures() {
+    let provider = registry(Source::Hikarinagi);
+    let lookup = |codes: &str| {
+        requested(
+            "GET",
+            &format!("https://api.hikarinagi.org/v4/lookup?site=STEAM&type=RELEASE&values={codes}"),
+            Value::Null,
+            true,
+        )
+    };
+    let ids: Vec<u32> = (1..=51).collect();
+    let first = ids[..50]
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join("%2C");
+    let replay = Replay {
+        steps: Mutex::new(VecDeque::from([
+            (lookup(&first), json!({"$status":503})),
+            (
+                lookup("51"),
+                json!({"data":{"items":[{"value":"51","matches":[
+                    {"type":"RELEASE","parents":[{"type":"GALGAME","id":87}]}
+                ]}]}}),
+            ),
+            (lookup("1"), json!({"$status":401})),
+        ])),
+    };
+    let ctx = test_context(&replay);
+    assert_eq!(
+        provider.steam_ids(&ctx, &ids).await.unwrap()[&51].ids,
+        ["87"]
+    );
+    assert_eq!(
+        provider.steam_ids(&ctx, &[1]).await.unwrap_err().status,
+        Some(401)
+    );
+}
+
+#[tokio::test]
 async fn hikarinagi_v4_follows_merges_and_drops_conflicting_links() {
     let detail = |id| {
         requested(
@@ -368,6 +491,130 @@ async fn bgm_collections_distinguish_missing_scopes_from_other_failures() {
         assert_eq!(error.status, Some(403));
     }
     assert_eq!(single.execute(&ctx).await.unwrap(), Value::Null);
+}
+
+fn kun_steam_request(ids: &[u32], authenticated: bool) -> Value {
+    let refs = ids
+        .iter()
+        .map(|id| format!("steam%3A{id}"))
+        .collect::<Vec<_>>()
+        .join("%2C");
+    requested(
+        "GET",
+        &format!(
+            "https://api.nextmoe.dev/v2/catalog/works?fields=medium%2Crefs&include=refs&nsfw=true&refs={refs}"
+        ),
+        Value::Null,
+        authenticated,
+    )
+}
+
+#[tokio::test]
+async fn kun_steam_keeps_distinct_candidates_for_requested_apps_in_batches_of_100() {
+    let ids: Vec<u32> = (1..=101).collect();
+    let replay = Replay {
+        steps: Mutex::new(VecDeque::from([
+            (
+                kun_steam_request(&ids[..100], false),
+                json!({"items":[
+            {"id":"12","medium":"galgame","refs":[
+                {"source":"steam","external_id":"3"},{"source":"steam","external_id":"2"},
+                {"source":"steam","external_id":"3"},{"source":"steam","external_id":"4"},
+                {"source":"steam","external_id":"102"},{"source":"bangumi","external_id":"5"}]},
+            {"id":"86","medium":"doujin_game","refs":[
+                {"source":"steam","external_id":"1"},{"source":"steam","external_id":"4"}]},
+            {"id":"87","medium":"manga","refs":[{"source":"steam","external_id":"6"}]}
+        ],"missing":["steam:7"]}),
+            ),
+            (
+                kun_steam_request(&[101], false),
+                json!({"items":[
+                    {"id":"90","medium":"galgame","refs":[{"source":"steam","external_id":"101"}]}
+                ]}),
+            ),
+        ])),
+    };
+    let ctx = Context {
+        token: None,
+        ..test_context(&replay)
+    };
+    let matches = registry(Source::Kun).steam_ids(&ctx, &ids).await.unwrap();
+    assert_eq!(
+        json!(matches),
+        json!({
+            "1":{"ids":["86"],"incomplete":false},
+            "2":{"ids":["12"],"incomplete":false},
+            "3":{"ids":["12"],"incomplete":false},
+            "4":{"ids":["12","86"],"incomplete":false},
+            "101":{"ids":["90"],"incomplete":false}
+        })
+    );
+}
+
+#[tokio::test]
+async fn steam_search_uses_the_selected_provider_and_falls_back_to_its_own_name_search() {
+    let baseline: Value = serde_json::from_str(BASELINE).unwrap();
+    let case = |source: &str, operation: &str| {
+        let fixture = baseline["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["source"] == source && c["operation"] == operation)
+            .unwrap();
+        (
+            fixture["requests"][0].clone(),
+            fixture["responses"][0].clone(),
+        )
+    };
+    let replay = Replay {
+        steps: Mutex::new(VecDeque::from([
+            (
+                kun_steam_request(&[123], true),
+                json!({"items":[{"id":"40","medium":"galgame",
+            "refs":[{"source":"steam","external_id":"123"}]}]}),
+            ),
+            case("kun", "get"),
+            (
+                kun_steam_request(&[456], true),
+                json!({"items":[],"missing":["steam:456"]}),
+            ),
+            case("kun", "search"),
+            (kun_steam_request(&[789], true), json!({"$status":429})),
+            case("kun", "search"),
+        ])),
+    };
+    let ctx = test_context(&replay);
+    let kun = registry(Source::Kun);
+    let exact = kun
+        .search_with_steam(&ctx, "Other", 3, Some(123))
+        .await
+        .unwrap();
+    assert_eq!(exact[0].sources[0].external_id, "40");
+    assert_eq!(json!(exact[0])["steam_match"], "exact");
+    let by_name = kun
+        .search_with_steam(&ctx, "Fixture", 3, Some(456))
+        .await
+        .unwrap();
+    assert!(by_name[0].steam_match.is_none());
+    assert_eq!(by_name[0].sources[0].data["name"], "Fixture");
+    assert_eq!(
+        kun.search_with_steam(&ctx, "Fixture", 3, Some(789))
+            .await
+            .unwrap_err()
+            .status,
+        Some(429)
+    );
+    kun.search_with_steam(&ctx, "Fixture", 3, None)
+        .await
+        .unwrap();
+    assert!(
+        registry(Source::Bgm)
+            .steam_ids(&ctx, &[123])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(replay.steps.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

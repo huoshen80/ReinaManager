@@ -1,6 +1,11 @@
-import { metadataService } from "@/services/invoke/metadataService";
+import {
+	type MetadataLookupContext,
+	metadataService,
+	type SteamMatches,
+} from "@/services/invoke/metadataService";
 import type { GameMetadataDraft, SourceType } from "@/types";
 import { AppError } from "@/utils/errors";
+import { steamStoreAppId } from "@/utils/steam";
 import {
 	assertSourceAvailable,
 	DEFAULT_METADATA_SEARCH_LIMIT,
@@ -91,18 +96,75 @@ export class GameMetadataSession {
 		};
 	}
 
+	private authenticatedLookup<T>(
+		source: SourceType,
+		request: (context: MetadataLookupContext, token?: string) => Promise<T>,
+	) {
+		const fetch = (tokens: MetadataRequestContext) =>
+			request(
+				{ signal: this.context.signal, nextmoeUserId: tokens.nextmoeUserId },
+				source === "kun"
+					? tokens.nextmoeToken
+					: source === "bgm"
+						? tokens.bgmToken
+						: source === "hikarinagi"
+							? tokens.hikarinagiToken
+							: undefined,
+			);
+		return (
+			this.context.authenticateSource?.(source, fetch) ?? fetch(this.context)
+		);
+	}
+
+	async lookupSteamGames(
+		source: SourceType,
+		launchIds: (string | undefined)[],
+	): Promise<Record<string, SteamMatches>> {
+		if (!getRuntimeSourceAdapter(source).supportsSteamLookup) return {};
+		const ids = [
+			...new Set(
+				launchIds.map(steamStoreAppId).filter((id) => id !== undefined),
+			),
+		];
+		if (!ids.length) return {};
+		return this.authenticatedLookup(source, (context, token) =>
+			metadataService.steamIds(source, ids, context, token),
+		);
+	}
+
 	async searchByName({
+		steamCandidateIds,
+		steamAppId,
 		query,
 		source,
 		limit = DEFAULT_METADATA_SEARCH_LIMIT,
 	}: {
+		steamCandidateIds?: string[];
+		steamAppId?: number;
 		query: string;
 		source: SourceType;
 		limit?: number;
 	}) {
 		assertSourceAvailable(source);
+		if (steamCandidateIds?.length) {
+			const drafts = await this.authenticatedLookup(source, (context, token) =>
+				metadataService.steamCandidates(
+					source,
+					steamCandidateIds,
+					context,
+					token,
+				),
+			);
+			if (drafts.length) return drafts.map(candidate);
+		}
 		const result = await metadataService.resolve(
-			{ action: "search", query, sources: [source], limit },
+			{
+				action: "search",
+				query,
+				sources: [source],
+				limit,
+				steam_app_id: steamAppId,
+			},
 			this.context.signal,
 		);
 		return result.drafts.map(candidate);
@@ -132,15 +194,18 @@ export class GameMetadataSession {
 	}
 
 	async searchMixedSourceCandidates({
+		steamAppId,
 		query,
 		mixedEnabledSources = this.sources,
 	}: {
+		steamAppId?: number;
 		query: string;
 		mixedEnabledSources?: readonly SourceType[];
 	}) {
 		const result = await metadataService.resolve(
 			{
 				action: "search",
+				steam_app_id: steamAppId,
 				query,
 				sources: MIXED_SOURCE_KEYS.filter((source) =>
 					mixedEnabledSources.includes(source),
@@ -157,7 +222,7 @@ export class GameMetadataSession {
 		return { candidates, failedSources: result.failed_sources };
 	}
 
-	async getGameByIdResult(id: string, source: SourceType) {
+	async getGameByIdResult(id: string, source: SourceType, expand = true) {
 		assertSourceAvailable(source);
 		const { data, failed_sources } = await metadataService.resolve(
 			{
@@ -165,7 +230,7 @@ export class GameMetadataSession {
 				id,
 				source,
 				sources: this.sources,
-				expand: !!this.context.autoExpandSources?.includes(source),
+				expand: expand && !!this.context.autoExpandSources?.includes(source),
 			},
 			this.context.signal,
 		);
@@ -179,25 +244,14 @@ export class GameMetadataSession {
 		options?: { referencesOnly?: boolean },
 	) {
 		assertSourceAvailable(source);
-		const fetch = (tokens: MetadataRequestContext) =>
+		const draft = await this.authenticatedLookup(source, (context, token) =>
 			metadataService.get(
 				source,
 				id,
-				{
-					signal: this.context.signal,
-					referencesOnly: options?.referencesOnly,
-					nextmoeUserId: tokens.nextmoeUserId,
-				},
-				source === "kun"
-					? tokens.nextmoeToken
-					: source === "bgm"
-						? tokens.bgmToken
-						: source === "hikarinagi"
-							? tokens.hikarinagiToken
-							: undefined,
-			);
-		const draft = await (this.context.authenticateSource?.(source, fetch) ??
-			fetch(this.context));
+				{ ...context, referencesOnly: options?.referencesOnly },
+				token,
+			),
+		);
 		return this.filterSingleSourceDraft(draft, source);
 	}
 

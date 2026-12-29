@@ -358,6 +358,8 @@ export interface FullGameData extends GameRuntimePayload {
 export interface GameMetadataDraft extends GameCustomPayload {
 	id_type?: IdType | string;
 	sources: SourceCandidateRecord[];
+	/** Steam 反查结果已包含完整详情，单源仅对 exact 跳过选择。 */
+	steam_match?: "exact" | "candidate";
 	/** 仅供分阶段增强使用，最终采用来源时由后端清洗，不写入游戏。 */
 	tag_origins?: { source: SourceType | null; name: string }[];
 	tag_refs?: SourceCandidateRecord[];

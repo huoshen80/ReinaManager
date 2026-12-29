@@ -1,9 +1,10 @@
 use async_trait::async_trait;
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 
 use crate::metadata::provider::{
-    Context, Draft, SearchProvider, Source, field, numeric_id, required_id, trimmed, unique_names,
-    values,
+    Context, Draft, SearchProvider, Source, SteamMatches, field, numeric_id, required_id, trimmed,
+    unique_names, values,
 };
 use crate::metadata::transport::{Error, Request, Result};
 
@@ -84,6 +85,26 @@ fn add_references(draft: &mut Draft, ids: &Value) {
     }
 }
 
+// 合集可能有多个父作品。缺失归属时保留可用候选，但不自动匹配。
+fn add_steam_games(games: &mut SteamMatches, item: &Value) {
+    for release in values(&item["matches"]) {
+        let parents = values(&release["parents"]);
+        if release["type"] != "RELEASE" || parents.is_empty() {
+            games.incomplete = true;
+            continue;
+        }
+        for parent in parents {
+            if parent["type"] == "GALGAME"
+                && let Some(id) = parent["id"].as_u64().filter(|id| *id != 0)
+            {
+                games.add(id.to_string());
+            } else {
+                games.incomplete = true;
+            }
+        }
+    }
+}
+
 fn merged_id(error: &Error) -> Option<String> {
     let detail = &error.body.as_deref()?["error"];
     if error.status != Some(404) || detail["code"] != "WIKI_RESOURCE_MERGED" {
@@ -96,6 +117,48 @@ fn merged_id(error: &Error) -> Option<String> {
 
 #[async_trait]
 impl SearchProvider for Hikarinagi {
+    async fn steam_ids(
+        &self,
+        ctx: &Context<'_>,
+        ids: &[u32],
+    ) -> Result<HashMap<u32, SteamMatches>> {
+        if ids.contains(&0) {
+            return Err(Error::invalid_id());
+        }
+        let mut result = HashMap::new();
+        for batch in ids.chunks(50) {
+            let codes = batch
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            let reply = match request(
+                ctx,
+                Request::get(format!("{BASE}/lookup"))?.params(&[
+                    ("site", "STEAM"),
+                    ("values", &codes),
+                    ("type", "RELEASE"),
+                ]),
+            )
+            .await
+            {
+                Ok(reply) => reply,
+                // 反查端点暂不可用时，仍允许按原名称搜索；鉴权和限流错误交给上层处理。
+                Err(error) if matches!(error.status, Some(404 | 500..=599)) => continue,
+                Err(error) => return Err(error),
+            };
+            for item in values(&reply["items"]) {
+                if let Some(app) = trimmed(&item["value"]).and_then(|id| id.parse::<u32>().ok())
+                    && batch.contains(&app)
+                {
+                    add_steam_games(result.entry(app).or_default(), item);
+                }
+            }
+        }
+        result.retain(|_, games| !games.ids.is_empty());
+        Ok(result)
+    }
+
     async fn search(&self, context: &Context<'_>, query: &str, limit: u32) -> Result<Vec<Draft>> {
         let result = request(
             context,

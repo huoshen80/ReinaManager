@@ -32,6 +32,8 @@ interface MixedCandidateState {
 }
 
 interface SearchMetadataParams {
+	steamAppId?: number;
+	steamCandidateIds?: string[];
 	query: string;
 	source: apiSourceType;
 	withAbort?: <T>(promise: Promise<T>) => Promise<T>;
@@ -121,20 +123,26 @@ export function useMetadataSearchFlow({
 	}, [closeMixedCandidates, closeSearchResult]);
 
 	const searchMetadata = useCallback(
-		async ({ query, source, withAbort, signal }: SearchMetadataParams) => {
+		async ({
+			query,
+			source,
+			steamAppId,
+			steamCandidateIds,
+			withAbort = (request) => request,
+			signal,
+		}: SearchMetadataParams) => {
 			setIsSearching(true);
 
 			try {
+				const session = createMetadataSession({ signal });
 				if (source === "mixed") {
-					const searchMixedCandidates = () => {
-						const session = createMetadataSession({ signal });
-						const candidatesPromise = session.searchMixedSourceCandidates({
+					const result = await withAbort(
+						session.searchMixedSourceCandidates({
+							steamAppId,
 							query,
 							mixedEnabledSources,
-						});
-						return withAbort ? withAbort(candidatesPromise) : candidatesPromise;
-					};
-					const result = await searchMixedCandidates();
+						}),
+					);
 
 					if (!hasAnyMixedCandidate(result.candidates)) {
 						throw new Error(getNoResultsText(source));
@@ -148,29 +156,37 @@ export function useMetadataSearchFlow({
 					return;
 				}
 
-				if (getRuntimeSourceAdapter(source).validateId(query.trim())) {
-					const request = createMetadataSession({ signal }).getGameByIdResult(
-						query,
-						source,
+				const adapter = getRuntimeSourceAdapter(source);
+				if (
+					!steamCandidateIds &&
+					!(adapter.supportsSteamLookup && steamAppId) &&
+					adapter.validateId(query.trim())
+				) {
+					const result = await withAbort(
+						session.getGameByIdResult(query, source),
 					);
-					const result = await (withAbort ? withAbort(request) : request);
 					await onResolved(result);
 					return;
 				}
 
-				const searchCandidates = () => {
-					const searchPromise = createMetadataSession({
-						signal,
-					}).searchByName({
+				const results = await withAbort(
+					session.searchByName({
+						steamCandidateIds,
+						steamAppId,
 						query,
 						source,
-					});
-					return withAbort ? withAbort(searchPromise) : searchPromise;
-				};
-				const results = await searchCandidates();
+					}),
+				);
 
 				if (results.length === 0) {
 					throw new Error(getNoResultsText(source));
+				}
+				if (results.length === 1 && results[0].draft.steam_match === "exact") {
+					const result = await withAbort(
+						session.resolveSourceCandidateSelection({ candidate: results[0] }),
+					);
+					await onResolved(result);
+					return;
 				}
 
 				setSearchResultState({

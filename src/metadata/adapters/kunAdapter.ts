@@ -8,6 +8,7 @@ export const kunAdapter: MetadataSourceAdapter<KunData> = {
 	label: "Kungal",
 	iconUrl: "https://www.kungal.com/favicon.ico",
 	associatedSourceKeys: NEXTMOE_ASSOCIATED_SOURCE_KEYS,
+	supportsSteamLookup: true,
 	validateId: (id) => /^\d+$/.test(id),
 	getExternalUrl: (id) => `https://www.kungal.com/galgame/${id}`,
 	toDisplayFields: (data): SourceDisplayFields => ({

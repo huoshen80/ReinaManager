@@ -119,7 +119,7 @@ pub(crate) async fn metadata_lookup(
             Ok(Value::Array(values))
         }
         Reply::Detail(draft) => with_tag_origins(draft),
-        Reply::Account(value) => Ok(value),
+        Reply::Json(value) => Ok(value),
     }
 }
 

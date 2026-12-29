@@ -1,11 +1,13 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use serde_json::{Map, Value};
 
 use super::dlsite::normalize_id as dlsite_id;
 use crate::metadata::provider::{
-    Context, Draft, SearchProvider, Source, TagOrigin, field, numeric_id, required_id,
-    round_decimal, trimmed, unique_names, values,
+    Context, Draft, SearchProvider, Source, SteamMatches, TagOrigin, field, numeric_id,
+    required_id, round_decimal, trimmed, unique_names, values,
 };
 use crate::metadata::transport::{Error, Request, Result};
 
@@ -256,6 +258,7 @@ fn draft(work: &Value, spoiler: u8, references_only: bool) -> Result<Draft> {
     let mut draft = if references_only {
         let mut draft = Draft {
             id_type: SOURCE,
+            steam_match: None,
             sources: Vec::new(),
             tag_origins: Vec::new(),
         };
@@ -282,6 +285,54 @@ fn merged_id(error: &Error) -> Option<&str> {
 
 #[async_trait]
 impl SearchProvider for NextMoe {
+    async fn steam_ids(
+        &self,
+        ctx: &Context<'_>,
+        ids: &[u32],
+    ) -> Result<HashMap<u32, SteamMatches>> {
+        if ids.contains(&0) {
+            return Err(Error::invalid_id());
+        }
+        let mut matches = HashMap::<u32, SteamMatches>::new();
+        for batch in ids.chunks(100) {
+            let refs = batch
+                .iter()
+                .map(|id| format!("steam:{id}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            let request = Request::get(BASE)?
+                .params(&[
+                    ("refs", &refs),
+                    ("nsfw", "true"),
+                    ("include", "refs"),
+                    ("fields", "medium,refs"),
+                ])
+                .bearer(ctx.token);
+            let reply = match ctx.json(request).await {
+                Ok(reply) => reply,
+                Err(error) if matches!(error.status, Some(404 | 500..=599)) => continue,
+                Err(error) => return Err(error),
+            };
+            // 同一作品可对应多个 AppID，返回顺序与请求无关；多部作品共用的编号保留全部候选。
+            for work in values(&reply["items"]).iter().filter(|work| is_game(work)) {
+                let Some(id) = trimmed(&work["id"])
+                    .filter(|id| !id.starts_with('0') && numeric_id(id).is_ok())
+                else {
+                    continue;
+                };
+                for app in values(&work["refs"])
+                    .iter()
+                    .filter(|r| r["source"] == "steam")
+                    .filter_map(|r| trimmed(&r["external_id"])?.parse::<u32>().ok())
+                    .filter(|app| batch.contains(app))
+                {
+                    matches.entry(app).or_default().add(id.to_owned());
+                }
+            }
+        }
+        Ok(matches)
+    }
+
     async fn search(&self, context: &Context<'_>, query: &str, limit: u32) -> Result<Vec<Draft>> {
         let query = query.trim();
         if query.is_empty() {
