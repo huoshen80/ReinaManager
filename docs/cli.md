@@ -89,6 +89,19 @@ reinacli metadata get --source kun --id 86 --expand --json > expanded.json
 旧版仅保存在 WebView 中的设置需打开一次 GUI 才能迁移。迁移完成前，后台优先采用已有的有效原生设置，缺失时使用内存默认值。没有已保存的语言时，后台使用简体中文，GUI 首启会检测系统语言。CLI 不保存这些默认偏好，但 Store 在进程正常退出时仍可能写入设置文件。后台仍由 ReinaManager 的 Tauri 进程托管，运行环境要求与该进程一致。
 
 
+### 根据已有作品 ID 反查来源
+
+```powershell
+reinacli metadata lookup --source bgm --id 3154 --json
+reinacli metadata lookup --source vndb --id v2002 --json
+```
+
+`lookup` 接受 Bangumi 条目 ID 或带 v 前缀的 VNDB 作品 ID，直接查询 Hikarinagi 和 Kungal，不受 Mixed 来源选择限制。它只读编号，不按名称回退，不递归扩展，不写入游戏库。Hikarinagi 需要登录，Kungal 支持匿名查询。
+
+`matches` 按来源返回去重后的作品 ID 数组，空数组表示未命中。查询失败的来源只列在 `failed_sources` 中。全部失败时命令以非零状态退出。多个候选可能对应不同版本，不能直接取第一条。
+
+从 `games get` 取得已有 ID 后可先反查，再用 `metadata get` 获取候选详情核对版本。若还需要其他关联来源，可对确认的单个作品使用 `--expand`。核对 `games bindings` 后，用 `metadata compose --update` 只选取缺失来源，再通过 `games update` 应用补丁。反查结果本身不能直接写入。
+
 ### Agent 元数据工作流
 
 操作已有游戏前，用 `games get <游戏ID> --json` 读取原始 `sources`，并用 `games bindings <来源> --json` 查重。同一来源已绑定不同 ID、目标 ID 属于另一款游戏或作品版本不明确时，跳过并报告。耗时查询结束后，写入前再核对一次。

@@ -129,6 +129,17 @@ impl Context<'_> {
 pub(crate) trait SearchProvider: Sync {
     async fn search(&self, context: &Context<'_>, query: &str, limit: u32) -> Result<Vec<Draft>>;
     async fn get(&self, context: &Context<'_>, id: &str) -> Result<Draft>;
+    async fn lookup_ids(
+        &self,
+        _ctx: &Context<'_>,
+        _source: Source,
+        _id: &str,
+    ) -> Result<Vec<String>> {
+        Err(Error::new(
+            "metadata_operation_invalid",
+            "来源不支持外部作品编号反查",
+        ))
+    }
     async fn steam_ids(
         &self,
         _ctx: &Context<'_>,

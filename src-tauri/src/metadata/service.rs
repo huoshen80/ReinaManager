@@ -24,6 +24,11 @@ pub(crate) struct Options {
 #[derive(Clone, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub(crate) enum Operation {
+    #[serde(skip)]
+    Lookup {
+        source: Source,
+        external_id: String,
+    },
     Search {
         query: String,
         limit: u32,
@@ -71,6 +76,7 @@ impl AccountAction {
 }
 
 pub(crate) enum Reply {
+    Ids(Vec<String>),
     Candidates(Vec<Draft>),
     Detail(Draft),
     Json(Value),
@@ -104,6 +110,13 @@ pub(super) async fn execute(
     };
     let provider = registry(source);
     match operation {
+        Operation::Lookup {
+            source,
+            external_id,
+        } => provider
+            .lookup_ids(&context, *source, external_id)
+            .await
+            .map(Reply::Ids),
         Operation::Search {
             query,
             limit,

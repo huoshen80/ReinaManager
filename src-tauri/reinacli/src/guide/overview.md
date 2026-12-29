@@ -5,7 +5,7 @@ Run `reinacli help <command> [subcommand]` for exact syntax. Replace example IDs
 | Command | What it covers |
 | --- | --- |
 | `reinacli guide games` | Search the library, filter, sort, edit status and ratings, JSON fields, delete |
-| `reinacli guide metadata` | Search providers, reuse candidates, match editions, expand linked IDs, combine or refresh sources |
+| `reinacli guide metadata` | Search providers, look up external IDs, match editions, expand linked IDs, combine or refresh sources |
 | `reinacli guide import` | Scan folders or Steam, deduplicate, create and batch import, recover partial results |
 | `reinacli guide collections` | Create, rename, move or delete categories, change membership and order |
 | `reinacli guide stats` | Analyze playtime and correct sessions |

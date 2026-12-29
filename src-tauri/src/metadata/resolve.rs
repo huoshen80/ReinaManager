@@ -51,6 +51,7 @@ pub(super) fn with_tag_origins(draft: Draft) -> Result<Value> {
 
 #[derive(Default, Debug)]
 pub(super) struct Matches {
+    pub ids: HashMap<Source, Vec<String>>,
     pub drafts: Vec<Draft>,
     pub failed_sources: Vec<Source>,
 }
@@ -125,6 +126,9 @@ fn collect(mut replies: HashMap<Source, Result<Reply>>, policy: Policy) -> Resul
     let mut matches = Matches::default();
     for source in Source::ALL {
         match replies.remove(&source) {
+            Some(Ok(Reply::Ids(ids))) => {
+                matches.ids.insert(source, ids);
+            }
             Some(Ok(Reply::Candidates(drafts))) => matches.drafts.extend(drafts),
             Some(Ok(Reply::Detail(draft))) => matches.drafts.push(draft),
             Some(Err(_)) => matches.failed_sources.push(source),
@@ -132,6 +136,42 @@ fn collect(mut replies: HashMap<Source, Result<Reply>>, policy: Policy) -> Resul
         }
     }
     Ok(matches)
+}
+
+pub(crate) async fn lookup(
+    db: &DatabaseConnection,
+    preferences: &Preferences,
+    source: Source,
+    external_id: &str,
+) -> Result<Value> {
+    let id = external_id.trim().to_ascii_lowercase();
+    let number = match source {
+        Source::Bgm => id.as_str(),
+        Source::Vndb => id.strip_prefix('v').ok_or_else(Error::invalid_id)?,
+        _ => return Err(Error::invalid_id()),
+    };
+    if number.starts_with('0')
+        || !number.bytes().all(|c| c.is_ascii_digit())
+        || number.parse::<u64>().is_err()
+    {
+        return Err(Error::invalid_id());
+    }
+    let operations = [Source::Hikarinagi, Source::Kun]
+        .into_iter()
+        .map(|target| {
+            (
+                target,
+                Operation::Lookup {
+                    source,
+                    external_id: id.clone(),
+                },
+            )
+        })
+        .collect();
+    let result = request(db, preferences, operations, Policy::Cli).await?;
+    Ok(
+        json!({"source":source,"external_id":id,"matches":result.ids,"failed_sources":result.failed_sources}),
+    )
 }
 
 pub(super) async fn search(
@@ -501,6 +541,18 @@ mod tests {
         assert_eq!(result["data"]["sources"].as_array().unwrap().len(), 2);
         assert_eq!(result["data"]["sources"][0]["data"]["summary"], "已有");
         assert_eq!(result["failed_sources"], json!([]));
+    }
+
+    #[test]
+    fn lookup_distinguishes_a_miss_from_a_failed_provider() {
+        let replies = HashMap::from([
+            (Source::Hikarinagi, Err(Error::invalid_id())),
+            (Source::Kun, Ok(Reply::Ids(vec![]))),
+        ]);
+        let hits = collect(replies, Policy::Cli).unwrap();
+        assert!(hits.ids[&Source::Kun].is_empty());
+        assert!(!hits.ids.contains_key(&Source::Hikarinagi));
+        assert_eq!(hits.failed_sources, [Source::Hikarinagi]);
     }
 
     #[test]

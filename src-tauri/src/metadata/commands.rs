@@ -119,6 +119,7 @@ pub(crate) async fn metadata_lookup(
             Ok(Value::Array(values))
         }
         Reply::Detail(draft) => with_tag_origins(draft),
+        Reply::Ids(ids) => Ok(serde_json::json!(ids)),
         Reply::Json(value) => Ok(value),
     }
 }

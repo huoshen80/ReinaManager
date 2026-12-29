@@ -597,6 +597,18 @@ async fn metadata(
                 limit,
                 ..
             } => lookup::search(db, &preferences, &source, &query, limit, steam_app_id).await,
+            MetadataOperation::Lookup {
+                source,
+                external_id,
+            } => {
+                crate::metadata::resolve::lookup(
+                    db,
+                    &preferences,
+                    lookup::parse_source(&source)?,
+                    &external_id,
+                )
+                .await
+            }
             MetadataOperation::Get {
                 source,
                 external_id,

@@ -283,8 +283,53 @@ fn merged_id(error: &Error) -> Option<&str> {
     (!id.starts_with('0') && numeric_id(id).ok() == Some(id)).then_some(id)
 }
 
+async fn lookup_refs(ctx: &Context<'_>, refs: &str) -> Result<Value> {
+    ctx.json(
+        Request::get(BASE)?
+            .params(&[
+                ("refs", refs),
+                ("nsfw", "true"),
+                ("include", "refs"),
+                ("fields", "medium,refs"),
+            ])
+            .bearer(ctx.token),
+    )
+    .await
+}
+
+fn work_id(work: &Value) -> Option<&str> {
+    trimmed(&work["id"]).filter(|id| !id.starts_with('0') && numeric_id(id).is_ok())
+}
+
 #[async_trait]
 impl SearchProvider for NextMoe {
+    async fn lookup_ids(&self, ctx: &Context<'_>, source: Source, id: &str) -> Result<Vec<String>> {
+        let site = match source {
+            Source::Bgm => "bangumi",
+            Source::Vndb => "vndb",
+            _ => return Err(Error::invalid_id()),
+        };
+        let reply = lookup_refs(ctx, &format!("{site}:{id}")).await?;
+        let items = reply["items"]
+            .as_array()
+            .ok_or_else(|| Error::parse("Kungal 响应缺少 items"))?;
+        let mut ids = Vec::new();
+        for work in items.iter().filter(|work| is_game(work)) {
+            if values(&work["refs"])
+                .iter()
+                .any(|r| r["source"] == site && r["external_id"] == id)
+            {
+                let value = work_id(work)
+                    .ok_or_else(|| Error::parse("Kungal 返回了无效的作品编号"))?
+                    .to_owned();
+                if !ids.contains(&value) {
+                    ids.push(value);
+                }
+            }
+        }
+        Ok(ids)
+    }
+
     async fn steam_ids(
         &self,
         ctx: &Context<'_>,
@@ -300,24 +345,14 @@ impl SearchProvider for NextMoe {
                 .map(|id| format!("steam:{id}"))
                 .collect::<Vec<_>>()
                 .join(",");
-            let request = Request::get(BASE)?
-                .params(&[
-                    ("refs", &refs),
-                    ("nsfw", "true"),
-                    ("include", "refs"),
-                    ("fields", "medium,refs"),
-                ])
-                .bearer(ctx.token);
-            let reply = match ctx.json(request).await {
+            let reply = match lookup_refs(ctx, &refs).await {
                 Ok(reply) => reply,
                 Err(error) if matches!(error.status, Some(404 | 500..=599)) => continue,
                 Err(error) => return Err(error),
             };
             // 同一作品可对应多个 AppID，返回顺序与请求无关；多部作品共用的编号保留全部候选。
             for work in values(&reply["items"]).iter().filter(|work| is_game(work)) {
-                let Some(id) = trimmed(&work["id"])
-                    .filter(|id| !id.starts_with('0') && numeric_id(id).is_ok())
-                else {
+                let Some(id) = work_id(work) else {
                     continue;
                 };
                 for app in values(&work["refs"])

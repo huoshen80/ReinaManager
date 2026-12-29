@@ -188,6 +188,10 @@ pub enum Request {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MetadataOperation {
+    Lookup {
+        source: String,
+        external_id: String,
+    },
     Search {
         #[serde(skip_serializing_if = "Option::is_none")]
         steam_app_id: Option<u32>,

@@ -12,6 +12,17 @@ Replace `<game-name>` with the title you want to search. The online examples use
 3. Confirm the work and edition before selecting a candidate. Keep its `source` and `external_id` together. Local game IDs identify different records. For Mixed results, decide separately for each selected source.
    - For `bgm` and `vndb`, save the raw search JSON and reuse the selected candidates if complete. For `hikarinagi`, `ymgal`, `kun`, `dlsite`, `erogamescape` or missing fields, fetch the selected detail once with `reinacli metadata get --source <source> --id <external-id> --json`. Repeat any language or spoiler overrides.
 
+### Find missing sources by an existing work ID
+
+```text
+reinacli metadata lookup --source bgm --id 3154 --json
+reinacli metadata lookup --source vndb --id v2002 --json
+```
+
+This read-only command checks Hikarinagi and Kun directly, independently of Mixed preferences. Use a Bangumi subject ID or a VNDB work ID with the v prefix. No title search or recursive expansion is performed. Each successful provider has an array of distinct work IDs under `matches`. An empty array means no visible match. A provider in `failed_sources` could not be checked. Hikarinagi requires login. All providers failing gives a nonzero exit.
+
+Start with the stored IDs from `games get`. Check the edition before choosing, especially when several IDs match or two lookups disagree. Fetch the chosen IDs with `metadata get`. To discover further linked IDs use `--expand` on a single confirmed result. Check `games bindings` for conflicts. Compose only missing records with `metadata compose --update` and apply the patch with `games update` when requested. Never pass the lookup response itself to a write command.
+
 ### Fetch confirmed IDs or expand one work
 
 Use one of these read-only requests when details are missing. Do not repeat a successful detail request for composition.

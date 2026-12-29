@@ -441,6 +441,19 @@ enum Collections {
 #[derive(Subcommand)]
 enum Metadata {
     #[command(
+        about = "Look up Hikarinagi and Kun work IDs by Bangumi or VNDB ID without changing the library",
+        after_help = "Examples\n  reinacli metadata lookup --source bgm --id 3154 --json\n  reinacli metadata lookup --source vndb --id v2002 --json"
+    )]
+    Lookup {
+        #[arg(long, value_parser = ["bgm", "vndb"])]
+        source: String,
+        #[arg(
+            long = "id",
+            help = "Bangumi subject ID or VNDB work ID, e.g. 3154 or v2002"
+        )]
+        external_id: String,
+    },
+    #[command(
         about = "Compose create JSON or an update patch offline from saved search results and details",
         after_help = "Example\n  reinacli metadata compose --file hits.json --pick bgm:13 --pick vndb:v4\nSee reinacli guide metadata. No network calls or writes."
     )]
@@ -606,6 +619,13 @@ impl Arguments {
             },
             Command::Metadata { command, options } => Request::Metadata {
                 operation: match command {
+                    Metadata::Lookup {
+                        source,
+                        external_id,
+                    } => MetadataOperation::Lookup {
+                        source,
+                        external_id,
+                    },
                     Metadata::Compose {
                         file,
                         pick,
@@ -881,6 +901,19 @@ mod tests {
         );
         assert!(parse(&["metadata", "get", "--pick", "kun:86", "--expand"]).is_err());
         assert!(parse(&["metadata", "get", "--source", "kun"]).is_err());
+    }
+
+    #[test]
+    fn lookup_is_read_only_and_requires_a_supported_source() {
+        let req = request(&[
+            "reinacli", "metadata", "lookup", "--source", "bgm", "--id", "3154",
+        ]);
+        assert!(req.change().is_none());
+        assert!(
+            matches!(req, Request::Metadata {operation: MetadataOperation::Lookup{source, external_id}, ..} if source=="bgm" && external_id=="3154")
+        );
+        assert!(parse(&["metadata", "lookup", "--source", "kun", "--id", "60"]).is_err());
+        assert!(parse(&["metadata", "lookup", "--source", "vndb"]).is_err());
     }
 
     #[test]

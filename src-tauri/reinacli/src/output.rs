@@ -58,7 +58,9 @@ pub fn formatter(request: &Request) -> fn(&Value) -> String {
         },
         Request::Metadata { operation, .. } => match operation {
             MetadataOperation::Search { .. } => metadata_search,
-            MetadataOperation::Get { .. } | MetadataOperation::Resolve { .. } => details,
+            MetadataOperation::Lookup { .. }
+            | MetadataOperation::Get { .. }
+            | MetadataOperation::Resolve { .. } => details,
         },
         Request::GamesList { .. } => games,
         Request::StatsSummary => |data| {

@@ -181,6 +181,60 @@ fn test_context(replay: &Replay) -> Context<'_> {
 }
 
 #[tokio::test]
+async fn external_lookup_checks_identity_and_keeps_distinct_game_ids() {
+    let replay = Replay {
+        steps: Mutex::new(VecDeque::from([
+            (
+                requested(
+                    "GET",
+                    "https://api.hikarinagi.org/v4/lookup?site=VNDB&type=GALGAME&values=v2002",
+                    Value::Null,
+                    true,
+                ),
+                json!({"data":{"items":[
+                    {"value":"v1","matches":[{"type":"GALGAME","id":1}]},
+                    {"value":"v2002","matches":[
+                        {"type":"GALGAME","id":626},{"type":"GALGAME","id":1479},
+                        {"type":"GALGAME","id":626},{"type":"CHARACTER","id":123}
+                    ]}
+                ]}}),
+            ),
+            (
+                requested(
+                    "GET",
+                    "https://api.nextmoe.dev/v2/catalog/works?fields=medium%2Crefs&include=refs&nsfw=true&refs=bangumi%3A3154",
+                    Value::Null,
+                    false,
+                ),
+                json!({"items":[
+                    {"id":"60","medium":"galgame","refs":[{"source":"bangumi","external_id":"3154"}]},
+                    {"id":"61","medium":"galgame","refs":[{"source":"anime","external_id":"3154"}]},
+                    {"id":"62","medium":"manga","refs":[{"source":"bangumi","external_id":"3154"}]},
+                    {"id":"63","medium":"doujin_game","refs":[{"source":"bangumi","external_id":"3154"}]}
+                ]}),
+            ),
+        ])),
+    };
+    let ctx = test_context(&replay);
+    assert_eq!(
+        registry(Source::Hikarinagi)
+            .lookup_ids(&ctx, Source::Vndb, "v2002")
+            .await
+            .unwrap(),
+        ["626", "1479"]
+    );
+    let anonymous = Context { token: None, ..ctx };
+    assert_eq!(
+        registry(Source::Kun)
+            .lookup_ids(&anonymous, Source::Bgm, "3154")
+            .await
+            .unwrap(),
+        ["60", "63"]
+    );
+    assert!(replay.steps.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn hikarinagi_steam_groups_versions_and_keeps_all_known_bundle_games() {
     let provider = registry(Source::Hikarinagi);
     let game = json!({"type":"GALGAME","id":17});

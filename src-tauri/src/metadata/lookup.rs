@@ -228,6 +228,7 @@ mod tests {
             resolve::Matches {
                 drafts: drafts.into(),
                 failed_sources: vec![Source::Bgm],
+                ..Default::default()
             },
             1,
         );
