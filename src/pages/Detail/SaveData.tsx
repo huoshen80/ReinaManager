@@ -402,7 +402,7 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 							<Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
 								<Tooltip
 									title={
-										globalAutoBackupOnGameExit
+										saveDataPath && globalAutoBackupOnGameExit
 											? t(
 													"pages.Detail.Backup.controlledByGlobalAutoSave",
 													"已由全局设置统一开启",
@@ -413,7 +413,10 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 									<FormControlLabel
 										control={
 											<Switch
-												checked={globalAutoBackupOnGameExit || autoSaveEnabled}
+												checked={
+													Boolean(saveDataPath) &&
+													(globalAutoBackupOnGameExit || autoSaveEnabled)
+												}
 												onChange={(e) => setAutoSaveEnabled(e.target.checked)}
 												disabled={!saveDataPath || globalAutoBackupOnGameExit}
 											/>

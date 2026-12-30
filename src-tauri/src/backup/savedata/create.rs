@@ -37,13 +37,14 @@ pub async fn create_savedata_backup(
     let source_path = resolve_game_save_path_for_id(&db, game_id, &source_path)
         .await
         .map_err(|error| format!("存档路径解析失败: {error}"))?;
-    create_savedata_backup_unlocked(&db, game_id, &source_path).await
+    create_savedata_backup_unlocked(&db, game_id, &source_path, None).await
 }
 
 pub(super) async fn create_savedata_backup_unlocked(
     db: &DatabaseConnection,
     game_id: i32,
     source_path: &Path,
+    extra_protected_backup_id: Option<i32>,
 ) -> Result<BackupInfo, String> {
     let source_for_check = source_path.to_path_buf();
     tokio::task::spawn_blocking(move || fs::symlink_metadata(&source_for_check))
@@ -159,7 +160,13 @@ pub(super) async fn create_savedata_backup_unlocked(
     };
 
     // 新归档已登记后再清理历史记录；清理失败不应把有效的新备份报告为失败。
-    if let Err(error) = cleanup_old_backups(db, &game_backup_dir, game_id, backup_id).await {
+    let mut protected_ids = vec![backup_id];
+    if let Some(extra_id) = extra_protected_backup_id
+        && extra_id != backup_id
+    {
+        protected_ids.push(extra_id);
+    }
+    if let Err(error) = cleanup_old_backups(db, &game_backup_dir, game_id, &protected_ids).await {
         log::warn!("新备份已创建，但清理旧备份失败 game_id={game_id}: {error}");
     }
     log::info!(

@@ -153,6 +153,9 @@ const SAVE_NAME_HINTS: &[&str] = &[
 
 const APPDATA_STRONG_DIR_HINTS: &[&str] = &["save", "savedata", "saves", "userdata", "セーブ"];
 
+// 强存档扩展名：sav/save（通用/Ren'Py）、ksd（吉里吉里/KAG）、rsv（Artemis）、
+// rpgsave/rvdata/rvdata2/rxdata（RPG Maker MV/MZ/VX/XP）、slot/gsv/qsv（Galgame 槽位）、
+// ks/sl/dat（脚本/通用二进制存档）。
 const STRONG_SAVE_EXTS: &[&str] = &[
     "sav", "save", "ksd", "rsv", "rpgsave", "rvdata", "rvdata2", "rxdata", "slot", "gsv", "qsv",
     "ks", "sl", "dat",
@@ -160,6 +163,11 @@ const STRONG_SAVE_EXTS: &[&str] = &[
 
 const WEAK_CONFIG_EXTS: &[&str] = &["json", "ini", "cfg", "xml", "bin"];
 
+// 常见游戏与视觉小说引擎位于安装目录内的存档子目录：
+// - savedata / save / saves / save_data / userdata / sav：吉里吉里、Artemis、BGI/Ethornell、QLIE、Siglus、Yuris、CatSystem2 等
+// - data/savedata / data/save：部分自研/BGI/CatSystem2 变体结构
+// - www/save：RPG Maker MV/MZ 部署结构
+// - game/saves：Ren'Py 本地存档结构
 const COMMON_ENGINE_SAVE_SUBDIRS: &[&str] = &[
     "savedata",
     "save",
@@ -348,6 +356,7 @@ fn detect_engine_candidates(
     let game_dir_str = game_dir.to_string_lossy().into_owned();
     let overrides = [("GAMEDIR", game_dir_str.as_str())];
 
+    // Unity 引擎：通过 *_Data/app.info 读取公司名与产品名，定位 LocalLow（Linux 为 ~/.config/unity3d）存档目录。
     if let Some(unity_root) = locallow_root
         && let Ok(entries) = fs::read_dir(game_dir)
     {
@@ -380,6 +389,7 @@ fn detect_engine_candidates(
         }
     }
 
+    // 游戏目录内常见存档子目录（吉里吉里、Artemis、BGI、QLIE、Siglus、Yuris、CatSystem2、RPG Maker、Ren'Py 等）。
     for rel in COMMON_ENGINE_SAVE_SUBDIRS {
         if let Some(candidate_dir) = find_subdir_case_insensitive(game_dir, rel)
             && let Some(candidate) = build_engine_candidate(&candidate_dir, 95, &overrides)
@@ -388,6 +398,7 @@ fn detect_engine_candidates(
         }
     }
 
+    // Ren'Py 全局存档目录：Windows 为 %APPDATA%\RenPy，Linux 为 ~/.renpy。
     if game_dir.join("renpy").is_dir()
         && let Some(root) = appdata_root
     {

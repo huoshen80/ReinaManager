@@ -49,7 +49,10 @@ pub async fn restore_savedata_backup(
         .map_err(|error| format!("恢复目标路径解析失败: {error}"))?;
     let should_backup = should_create_pre_restore_backup(&target_path).await?;
     let pre_restore_backup_created = if should_backup {
-        let info = create_savedata_backup_unlocked(&db, record.game_id, &target_path).await?;
+        // 保护当前正在恢复的目标备份，避免达到 maxbackups 上限时在解压前被清理删除。
+        let info =
+            create_savedata_backup_unlocked(&db, record.game_id, &target_path, Some(record.id))
+                .await?;
         !info.skipped
     } else {
         false

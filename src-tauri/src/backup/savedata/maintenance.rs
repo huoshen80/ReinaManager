@@ -1602,7 +1602,7 @@ pub(super) async fn cleanup_old_backups(
     db: &DatabaseConnection,
     backup_dir: &Path,
     game_id: i32,
-    protected_backup_id: i32,
+    protected_backup_ids: &[i32],
 ) -> Result<(), String> {
     let game = GamesRepository::find_by_id(db, game_id)
         .await
@@ -1620,11 +1620,13 @@ pub(super) async fn cleanup_old_backups(
     if records.len() <= max_backups {
         return Ok(());
     }
-    let delete_count = records.len() - max_backups;
-    records.retain(|record| record.id != protected_backup_id);
+    let excess = records.len() - max_backups;
+    records.retain(|record| !protected_backup_ids.contains(&record.id));
     records.sort_by_key(|record| (record.backup_time, record.id));
+    // 同时保护新建备份和正在恢复的备份时，可删记录可能少于 excess。
+    let to_delete = excess.min(records.len());
     let mut errors = Vec::new();
-    for record in &records[..delete_count] {
+    for record in &records[..to_delete] {
         let backup_file_path = backup_dir.join(&record.file);
         if let Some(error) = delete_backup_record(db, &backup_file_path, record.id).await {
             errors.push(error);
@@ -1651,6 +1653,60 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cleanup_protects_restore_target_and_handles_max_backups_one() {
+        use sea_orm::ConnectionTrait;
+
+        let db = crate::database::repository::games_repository::tests::setup_database().await;
+        db.execute_unprepared(
+            "INSERT INTO games(id, id_type, maxbackups) VALUES (1, 'custom', 1);
+             INSERT INTO savedata VALUES (1, 1, 'target.7z', 1, 1), (2, 1, 'pre_restore.7z', 2, 1);",
+        )
+        .await
+        .unwrap();
+        let dir = test_directory();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("target.7z"), b"target").unwrap();
+        fs::write(dir.join("pre_restore.7z"), b"new").unwrap();
+        cleanup_old_backups(&db, &dir, 1, &[2, 1]).await.unwrap();
+        assert!(dir.join("target.7z").is_file());
+        assert!(dir.join("pre_restore.7z").is_file());
+        assert_eq!(
+            GamesRepository::get_savedata_records(&db, 1)
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
+
+        let db2 = crate::database::repository::games_repository::tests::setup_database().await;
+        db2.execute_unprepared(
+            "INSERT INTO games(id, id_type, maxbackups) VALUES (1, 'custom', 2);
+             INSERT INTO savedata VALUES (1, 1, 'oldest_target.7z', 1, 1), (2, 1, 'middle.7z', 2, 1), (3, 1, 'newest.7z', 3, 1);",
+        )
+        .await
+        .unwrap();
+        let dir2 = test_directory();
+        fs::create_dir_all(&dir2).unwrap();
+        fs::write(dir2.join("oldest_target.7z"), b"target").unwrap();
+        fs::write(dir2.join("middle.7z"), b"middle").unwrap();
+        fs::write(dir2.join("newest.7z"), b"newest").unwrap();
+        cleanup_old_backups(&db2, &dir2, 1, &[3, 1]).await.unwrap();
+        let remaining_ids = GamesRepository::get_savedata_records(&db2, 1)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| r.id)
+            .collect::<Vec<_>>();
+        assert_eq!(remaining_ids, vec![3, 1]);
+        assert!(dir2.join("oldest_target.7z").is_file());
+        assert!(!dir2.join("middle.7z").exists());
+        assert!(dir2.join("newest.7z").is_file());
+
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(dir2).unwrap();
+    }
+
+    #[tokio::test]
     async fn invalid_legacy_retention_preserves_previous_backups() {
         use sea_orm::ConnectionTrait;
         let db = crate::database::repository::games_repository::tests::setup_database().await;
@@ -1663,7 +1719,7 @@ mod tests {
         let dir = test_directory();
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("old.7z"), b"old").unwrap();
-        assert!(cleanup_old_backups(&db, &dir, 1, 2).await.is_err());
+        assert!(cleanup_old_backups(&db, &dir, 1, &[2]).await.is_err());
         assert_eq!(fs::read(dir.join("old.7z")).unwrap(), b"old");
         assert_eq!(
             GamesRepository::get_savedata_records(&db, 1)
