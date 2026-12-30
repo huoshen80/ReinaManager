@@ -57,6 +57,7 @@ export interface SavedataCandidate {
 	changed_file_count: number;
 	latest_mtime: number;
 	sample_files: string[];
+	match_source: "engine_match" | "session_write";
 }
 
 class SavedataService extends BaseService {

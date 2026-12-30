@@ -1,3 +1,4 @@
+import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
 import BackupIcon from "@mui/icons-material/Backup";
 import ClearIcon from "@mui/icons-material/Clear";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -37,7 +38,7 @@ import {
 	openGameBackupFolder,
 	openGameSaveDataFolder,
 } from "@/services/fs/savedataBackup";
-import { fileService } from "@/services/invoke";
+import { fileService, savedataService } from "@/services/invoke";
 import type { GameData, SavedataRecord } from "@/types";
 import { getUserErrorMessage } from "@/utils/errors";
 import { formatFileSize } from "@/utils/fileSize";
@@ -90,6 +91,7 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 	const [saveDataPath, setSaveDataPath] = useState("");
 	const [autoSaveEnabled, setAutoSaveEnabled] = useState(false);
 	const [maxBackups, setMaxBackups] = useState(20);
+	const [isDetecting, setIsDetecting] = useState(false);
 
 	// 对话框状态
 	const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -186,6 +188,34 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 				selectedGame.localpath,
 			);
 			setSaveDataPath(folded);
+		}
+	};
+
+	const handleDetectSaveDataPath = async () => {
+		setIsDetecting(true);
+		try {
+			const candidates = await savedataService.scanCandidates(gameId, 0);
+			if (candidates.length === 0) {
+				snackbar.info(
+					t(
+						"pages.Detail.Backup.detectSavePathNotFound",
+						"未通过引擎特征检测到存档路径，请手动选择或运行游戏后检测",
+					),
+				);
+				return;
+			}
+			setSaveDataPath(candidates[0].path);
+			snackbar.success(
+				t(
+					"pages.Detail.Backup.detectSavePathFound",
+					"已检测到存档路径：{{path}}",
+					{ path: candidates[0].path },
+				),
+			);
+		} catch (error) {
+			snackbar.error(getUserErrorMessage(error, t));
+		} finally {
+			setIsDetecting(false);
 		}
 	};
 
@@ -421,6 +451,31 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 								endAdornment={
 									<InputAdornment position="end">
 										<Stack direction="row" spacing={0.25}>
+											<Tooltip
+												title={t(
+													"pages.Detail.Backup.detectSavePath",
+													"自动检测存档路径",
+												)}
+											>
+												<span>
+													<IconButton
+														onClick={() => void handleDetectSaveDataPath()}
+														disabled={isSaving || isDetecting}
+														aria-label={t(
+															"pages.Detail.Backup.detectSavePath",
+															"自动检测存档路径",
+														)}
+														edge="end"
+														size="small"
+													>
+														{isDetecting ? (
+															<CircularProgress size={16} />
+														) : (
+															<AutoFixHighIcon />
+														)}
+													</IconButton>
+												</span>
+											</Tooltip>
 											<Tooltip
 												title={t(
 													"pages.Detail.Backup.selectSaveDataDirectory",

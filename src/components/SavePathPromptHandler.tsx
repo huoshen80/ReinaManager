@@ -227,14 +227,24 @@ export function SavePathPromptHandler() {
 								>
 									<ListItemText
 										primary={candidate.path}
-										secondary={t(
-											"components.SavePathPrompt.candidateMeta",
-											"变更 {{count}} 个文件 · {{files}}",
-											{
-												count: candidate.changed_file_count,
-												files: candidate.sample_files.join(", "),
-											},
-										)}
+										secondary={
+											candidate.match_source === "engine_match"
+												? t(
+														"components.SavePathPrompt.engineMatchMeta",
+														"引擎特征匹配 · {{files}}",
+														{
+															files: candidate.sample_files.join(", "),
+														},
+													)
+												: t(
+														"components.SavePathPrompt.candidateMeta",
+														"变更 {{count}} 个文件 · {{files}}",
+														{
+															count: candidate.changed_file_count,
+															files: candidate.sample_files.join(", "),
+														},
+													)
+										}
 										primaryTypographyProps={{
 											className: "truncate text-sm",
 										}}

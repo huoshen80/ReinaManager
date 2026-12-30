@@ -15,6 +15,9 @@ const MAX_SCAN_DURATION: Duration = Duration::from_secs(3);
 const MAX_CANDIDATES: usize = 6;
 const MTIME_TOLERANCE_SECS: i64 = 2;
 
+const MATCH_SOURCE_ENGINE: &str = "engine_match";
+const MATCH_SOURCE_SESSION: &str = "session_write";
+
 const EXCLUDED_DIRS: &[&str] = &[
     "google",
     "microsoft",
@@ -34,13 +37,18 @@ const EXCLUDED_DIRS: &[&str] = &[
     "antigravity",
     "cursor",
     "steam",
+    "steamwebhelper",
     "nvidia",
+    "nvidia corporation",
     "amd",
     "intel",
     "directx",
     "d3dscache",
     "glcache",
     "vkcache",
+    "vulkan",
+    "mesa",
+    "fontconfig",
     "shader",
     "shadercache",
     "temp",
@@ -51,6 +59,7 @@ const EXCLUDED_DIRS: &[&str] = &[
     "code cache",
     "crashdumps",
     "crashpad",
+    "crashreports",
     "logs",
     "log",
     "packages",
@@ -71,7 +80,72 @@ const EXCLUDED_DIRS: &[&str] = &[
     "telegram desktop",
     "reinamanager",
     ".git",
+    "git",
+    "github",
+    "github desktop",
     "node_modules",
+    "notion",
+    "obsidian",
+    "spotify",
+    "adobe",
+    "epicgameslauncher",
+    "battlenet",
+    "origin",
+    "ubisoft",
+    "riot games",
+    "roblox",
+    "minecraft",
+    "curseforge",
+    "overwolf",
+    "razer",
+    "logitech",
+    "corsair",
+    "steelseries",
+    "asus",
+    "msi",
+    "gigabyte",
+    "onedrive",
+    "dropbox",
+    "icloud",
+    "baidunetdisk",
+    "quark",
+    "aliyun",
+    "115",
+    "bilibili",
+    "netease",
+    "kugou",
+    "clash",
+    "v2ray",
+    "mihomo",
+    "flclash",
+    "nekoray",
+    "wallpaper_engine",
+    "sandboxie",
+    "vmware",
+    "virtualbox",
+    "docker",
+    "wsl",
+    "python",
+    "anaconda",
+    "miniconda",
+    "uv",
+    "gradle",
+    "maven",
+    "dotnet",
+    "nuget",
+    "composer",
+    "scoop",
+    "chocolatey",
+    "winget",
+];
+
+const EXCLUDED_DIR_SUBSTRINGS: &[&str] = &[
+    "cache",
+    "crash",
+    "updater",
+    "telemetry",
+    "analytics",
+    "webview",
 ];
 
 const EXCLUDED_EXTS: &[&str] = &[
@@ -91,9 +165,26 @@ const SAVE_NAME_HINTS: &[&str] = &[
     "セーブ",
 ];
 
-const SAVE_EXT_HINTS: &[&str] = &[
-    "sav", "save", "dat", "bin", "ksd", "rsv", "rpgsave", "json", "ini", "cfg", "xml", "slot",
-    "gsv", "arc",
+const APPDATA_STRONG_DIR_HINTS: &[&str] = &["save", "savedata", "saves", "userdata", "セーブ"];
+
+const STRONG_SAVE_EXTS: &[&str] = &[
+    "sav", "save", "ksd", "rsv", "rpgsave", "rvdata", "rvdata2", "rxdata", "slot", "gsv", "qsv",
+    "ks", "sl", "dat",
+];
+
+const WEAK_CONFIG_EXTS: &[&str] = &["json", "ini", "cfg", "xml", "bin"];
+
+const COMMON_ENGINE_SAVE_SUBDIRS: &[&str] = &[
+    "savedata",
+    "save",
+    "saves",
+    "save_data",
+    "userdata",
+    "sav",
+    "data/savedata",
+    "data/save",
+    "www/save",
+    "game/saves",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,13 +208,15 @@ pub struct SavedataCandidate {
     pub changed_file_count: usize,
     pub latest_mtime: i64,
     pub sample_files: Vec<String>,
+    pub match_source: String,
 }
 
 struct CandidateBucket {
     kind: ScanRootKind,
     changed_file_count: usize,
     latest_mtime: i64,
-    has_save_ext: bool,
+    has_strong_save_ext: bool,
+    has_weak_config_ext: bool,
     sample_files: Vec<String>,
 }
 
@@ -169,18 +262,227 @@ pub async fn scan_savedata_candidates(
     }
 
     let roots = collect_scan_roots(game_dir.as_deref());
-    let game_dir_for_task = game_dir.clone();
+    let (locallow_root, appdata_root) = collect_engine_roots();
     tokio::task::spawn_blocking(move || {
-        scan_candidates_in_roots(
-            &roots,
-            game_dir_for_task.as_deref(),
-            &excluded_roots,
-            &keywords,
-            session_start_time,
-        )
+        let mut merged: HashMap<String, SavedataCandidate> = HashMap::new();
+        if let Some(dir) = game_dir.as_deref() {
+            for candidate in detect_engine_candidates(
+                dir,
+                locallow_root.as_deref(),
+                appdata_root.as_deref(),
+                &keywords,
+            ) {
+                merge_candidate(&mut merged, candidate);
+            }
+        }
+        if session_start_time > 0 {
+            for candidate in scan_candidates_in_roots(
+                &roots,
+                game_dir.as_deref(),
+                &excluded_roots,
+                &keywords,
+                session_start_time,
+            ) {
+                merge_candidate(&mut merged, candidate);
+            }
+        }
+        let mut candidates = merged.into_values().collect::<Vec<_>>();
+        candidates.sort_by(|a, b| {
+            b.score
+                .cmp(&a.score)
+                .then_with(|| b.latest_mtime.cmp(&a.latest_mtime))
+        });
+        candidates.truncate(MAX_CANDIDATES);
+        candidates
     })
     .await
     .map_err(|error| format!("扫描候选存档路径任务失败: {error}"))
+}
+
+fn merge_candidate(map: &mut HashMap<String, SavedataCandidate>, incoming: SavedataCandidate) {
+    let key = candidate_key(&incoming.resolved_path);
+    match map.get_mut(&key) {
+        Some(existing) => {
+            if incoming.score > existing.score {
+                let keep_engine = existing.match_source == MATCH_SOURCE_ENGINE
+                    || incoming.match_source == MATCH_SOURCE_ENGINE;
+                *existing = incoming;
+                if keep_engine {
+                    existing.match_source = MATCH_SOURCE_ENGINE.to_string();
+                }
+            } else if incoming.match_source == MATCH_SOURCE_ENGINE {
+                existing.match_source = MATCH_SOURCE_ENGINE.to_string();
+            }
+        }
+        None => {
+            map.insert(key, incoming);
+        }
+    }
+}
+
+fn candidate_key(path: &str) -> String {
+    #[cfg(windows)]
+    {
+        path.to_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        path.to_string()
+    }
+}
+
+fn collect_engine_roots() -> (Option<PathBuf>, Option<PathBuf>) {
+    #[cfg(target_os = "windows")]
+    {
+        let locallow = std::env::var("USERPROFILE")
+            .ok()
+            .map(|p| PathBuf::from(p).join("AppData").join("LocalLow"));
+        let appdata = std::env::var("APPDATA").ok().map(PathBuf::from);
+        (locallow, appdata)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let home = std::env::var("HOME").ok().map(PathBuf::from);
+        let unity = home.as_ref().map(|h| h.join(".config").join("unity3d"));
+        let renpy = home.map(|h| h.join(".renpy"));
+        (unity, renpy)
+    }
+}
+
+fn detect_engine_candidates(
+    game_dir: &Path,
+    locallow_root: Option<&Path>,
+    appdata_root: Option<&Path>,
+    keywords: &[String],
+) -> Vec<SavedataCandidate> {
+    let mut results = Vec::new();
+    if !game_dir.is_dir() {
+        return results;
+    }
+    let game_dir_str = game_dir.to_string_lossy().into_owned();
+    let overrides = [("GAMEDIR", game_dir_str.as_str())];
+
+    if let Some(unity_root) = locallow_root
+        && let Ok(entries) = fs::read_dir(game_dir)
+    {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let name = entry.file_name();
+            let Some(name_str) = name.to_str() else {
+                continue;
+            };
+            if !name_str.ends_with("_Data") {
+                continue;
+            }
+            let app_info = path.join("app.info");
+            let Ok(content) = fs::read_to_string(&app_info) else {
+                continue;
+            };
+            let mut lines = content
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty());
+            if let (Some(company), Some(product)) = (lines.next(), lines.next()) {
+                let candidate_dir = unity_root.join(company).join(product);
+                if let Some(candidate) = build_engine_candidate(&candidate_dir, 120, &overrides) {
+                    results.push(candidate);
+                }
+            }
+        }
+    }
+
+    for rel in COMMON_ENGINE_SAVE_SUBDIRS {
+        let candidate_dir = game_dir.join(rel);
+        if let Some(candidate) = build_engine_candidate(&candidate_dir, 95, &overrides) {
+            results.push(candidate);
+        }
+    }
+
+    if game_dir.join("renpy").is_dir()
+        && let Some(root) = appdata_root
+    {
+        #[cfg(target_os = "windows")]
+        let renpy_dir = root.join("RenPy");
+        #[cfg(not(target_os = "windows"))]
+        let renpy_dir = root.to_path_buf();
+        if let Ok(entries) = fs::read_dir(renpy_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                let lower = name.to_lowercase();
+                if keywords.iter().any(|kw| lower.contains(kw))
+                    && let Some(candidate) = build_engine_candidate(&path, 100, &overrides)
+                {
+                    results.push(candidate);
+                }
+            }
+        }
+    }
+
+    results
+}
+
+fn build_engine_candidate(
+    dir: &Path,
+    score: i32,
+    overrides: &[(&str, &str)],
+) -> Option<SavedataCandidate> {
+    let metadata = fs::symlink_metadata(dir).ok()?;
+    if !metadata.is_dir() || reject_path_redirector(&metadata, dir).is_err() {
+        return None;
+    }
+    let mut count = 0usize;
+    let mut latest_mtime = 0i64;
+    let mut sample_files = Vec::new();
+    let entries = fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(str::to_lowercase)
+            .unwrap_or_default();
+        if EXCLUDED_EXTS.iter().any(|blocked| *blocked == ext) {
+            continue;
+        }
+        count += 1;
+        if let Some(mtime) = meta.modified().ok().and_then(system_time_to_unix_secs) {
+            latest_mtime = latest_mtime.max(mtime);
+        }
+        if sample_files.len() < 3
+            && let Some(name) = path.file_name().and_then(|s| s.to_str())
+        {
+            sample_files.push(name.to_string());
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    let resolved_path = dir.to_string_lossy().into_owned();
+    let folded = reina_path::fold_user_path(&resolved_path, overrides);
+    Some(SavedataCandidate {
+        path: folded,
+        resolved_path,
+        score,
+        changed_file_count: count,
+        latest_mtime,
+        sample_files,
+        match_source: MATCH_SOURCE_ENGINE.to_string(),
+    })
 }
 
 fn collect_scan_roots(game_dir: Option<&Path>) -> Vec<ScanRoot> {
@@ -325,7 +627,7 @@ fn scan_candidates_in_roots(
             if is_dangerous_path(&path, &dangerous_roots) {
                 return None;
             }
-            let score = score_candidate(&path, &bucket, keywords);
+            let score = score_candidate(&path, &bucket, keywords)?;
             if score <= 0 {
                 return None;
             }
@@ -338,6 +640,7 @@ fn scan_candidates_in_roots(
                 changed_file_count: bucket.changed_file_count,
                 latest_mtime: bucket.latest_mtime,
                 sample_files: bucket.sample_files,
+                match_source: MATCH_SOURCE_SESSION.to_string(),
             })
         })
         .collect::<Vec<_>>();
@@ -386,7 +689,11 @@ fn walk_root(
         if metadata.is_dir() {
             if let Some(name) = path.file_name().and_then(|s| s.to_str()) {
                 let lower = name.to_lowercase();
-                if EXCLUDED_DIRS.iter().any(|blocked| *blocked == lower) {
+                if EXCLUDED_DIRS.iter().any(|blocked| *blocked == lower)
+                    || EXCLUDED_DIR_SUBSTRINGS
+                        .iter()
+                        .any(|needle| lower.contains(needle))
+                {
                     continue;
                 }
             }
@@ -410,7 +717,7 @@ fn walk_root(
         let ext = path
             .extension()
             .and_then(|s| s.to_str())
-            .map(|s| s.to_lowercase())
+            .map(str::to_lowercase)
             .unwrap_or_default();
         if EXCLUDED_EXTS.iter().any(|blocked| *blocked == ext) {
             continue;
@@ -427,17 +734,20 @@ fn walk_root(
         } else {
             current.to_path_buf()
         };
-        let has_save_ext = SAVE_EXT_HINTS.iter().any(|hint| *hint == ext);
+        let is_strong = is_strong_save_ext(&ext);
+        let is_weak = WEAK_CONFIG_EXTS.iter().any(|hint| *hint == ext);
         let bucket = buckets.entry(target).or_insert_with(|| CandidateBucket {
             kind: root.kind,
             changed_file_count: 0,
             latest_mtime: mtime,
-            has_save_ext: false,
+            has_strong_save_ext: false,
+            has_weak_config_ext: false,
             sample_files: Vec::new(),
         });
         bucket.changed_file_count += 1;
         bucket.latest_mtime = bucket.latest_mtime.max(mtime);
-        bucket.has_save_ext |= has_save_ext;
+        bucket.has_strong_save_ext |= is_strong;
+        bucket.has_weak_config_ext |= is_weak;
         if bucket.sample_files.len() < 3
             && !bucket.sample_files.iter().any(|item| item == file_name)
         {
@@ -446,13 +756,19 @@ fn walk_root(
     }
 }
 
-fn score_candidate(path: &Path, bucket: &CandidateBucket, keywords: &[String]) -> i32 {
-    let mut score = match bucket.kind {
-        ScanRootKind::GameDir => 35,
-        ScanRootKind::DocumentsOrSavedGames => 15,
-        ScanRootKind::AppData => 10,
-    };
+fn is_strong_save_ext(ext: &str) -> bool {
+    if STRONG_SAVE_EXTS.contains(&ext) {
+        return true;
+    }
+    // 兼容 s00-s99、q00-q99 等数字存档槽位扩展名。
+    let bytes = ext.as_bytes();
+    bytes.len() == 3
+        && matches!(bytes[0], b's' | b'q')
+        && bytes[1].is_ascii_digit()
+        && bytes[2].is_ascii_digit()
+}
 
+fn score_candidate(path: &Path, bucket: &CandidateBucket, keywords: &[String]) -> Option<i32> {
     let components_lower = path
         .components()
         .filter_map(|component| match component {
@@ -466,6 +782,29 @@ fn score_candidate(path: &Path, bucket: &CandidateBucket, keywords: &[String]) -
         .map(str::to_lowercase)
         .unwrap_or_default();
 
+    let matches_keyword = keywords.iter().any(|keyword| {
+        components_lower
+            .iter()
+            .any(|component| component.contains(keyword))
+    });
+    let tail_matches_strong_save = APPDATA_STRONG_DIR_HINTS
+        .iter()
+        .any(|hint| tail_lower.contains(hint));
+
+    // AppData 下后台常驻软件写入频繁，未命中游戏关键词且非典型强存档目录时直接丢弃。
+    if bucket.kind == ScanRootKind::AppData
+        && !matches_keyword
+        && !(tail_matches_strong_save && bucket.has_strong_save_ext)
+    {
+        return None;
+    }
+
+    let mut score = match bucket.kind {
+        ScanRootKind::GameDir => 35,
+        ScanRootKind::DocumentsOrSavedGames => 15,
+        ScanRootKind::AppData => 10,
+    };
+
     let name_matches_save_hint = SAVE_NAME_HINTS.iter().any(|hint| {
         tail_lower.contains(hint)
             || bucket
@@ -477,17 +816,14 @@ fn score_candidate(path: &Path, bucket: &CandidateBucket, keywords: &[String]) -
         score += 30;
     }
 
-    let matches_keyword = keywords.iter().any(|keyword| {
-        components_lower
-            .iter()
-            .any(|component| component.contains(keyword))
-    });
     if matches_keyword {
         score += 40;
     }
 
-    if bucket.has_save_ext {
+    if bucket.has_strong_save_ext {
         score += 25;
+    } else if bucket.has_weak_config_ext {
+        score += 5;
     }
 
     if (1..=30).contains(&bucket.changed_file_count) {
@@ -496,7 +832,7 @@ fn score_candidate(path: &Path, bucket: &CandidateBucket, keywords: &[String]) -
         score -= 30;
     }
 
-    score
+    Some(score)
 }
 
 fn is_dangerous_path(path: &Path, dangerous_roots: &[PathBuf]) -> bool {
@@ -579,7 +915,7 @@ mod tests {
     }
 
     #[test]
-    fn ranks_matching_save_dirs_and_filters_noise() {
+    fn ranks_matching_save_dirs_and_filters_desktop_noise() {
         let root = temp_root("rank");
         let game_dir = root.join("MyGame");
         let appdata = root.join("AppData");
@@ -594,6 +930,21 @@ mod tests {
             &appdata.join("CoolStudio/MyGame/save01.dat"),
             b"save",
             (start + 12) as u64,
+        );
+        write_with_mtime(
+            &appdata.join("GitHub Desktop/config.json"),
+            b"{}",
+            (start + 14) as u64,
+        );
+        write_with_mtime(
+            &appdata.join("Notion/state.json"),
+            b"{}",
+            (start + 14) as u64,
+        );
+        write_with_mtime(
+            &appdata.join("RandomUnknownApp/settings.json"),
+            b"{}",
+            (start + 14) as u64,
         );
         write_with_mtime(
             &appdata.join("Google/Chrome/data.dat"),
@@ -621,11 +972,13 @@ mod tests {
         let candidates = scan_candidates_in_roots(&roots, Some(&game_dir), &[], &keywords, start);
 
         assert_eq!(candidates.len(), 2);
-        assert!(
-            candidates
-                .iter()
-                .all(|c| !c.resolved_path.contains("Chrome") && !c.resolved_path.ends_with(".log"))
-        );
+        assert!(candidates.iter().all(|c| {
+            !c.resolved_path.contains("Chrome")
+                && !c.resolved_path.contains("GitHub Desktop")
+                && !c.resolved_path.contains("Notion")
+                && !c.resolved_path.contains("RandomUnknownApp")
+                && !c.resolved_path.ends_with(".log")
+        }));
         assert!(
             candidates
                 .iter()
@@ -636,6 +989,37 @@ mod tests {
                 .iter()
                 .any(|c| c.resolved_path.contains("CoolStudio"))
         );
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn detects_unity_and_common_engine_save_dirs_without_session_writes() {
+        let root = temp_root("engine");
+        let game_dir = root.join("UnityNovel");
+        let locallow = root.join("LocalLow");
+
+        let app_info = game_dir.join("UnityNovel_Data/app.info");
+        fs::create_dir_all(app_info.parent().unwrap()).unwrap();
+        fs::write(&app_info, "TestStudio\nTestProduct\n").unwrap();
+
+        let unity_save = locallow.join("TestStudio/TestProduct/save01.dat");
+        fs::create_dir_all(unity_save.parent().unwrap()).unwrap();
+        fs::write(&unity_save, b"unity").unwrap();
+
+        let rpg_save = game_dir.join("www/save/file1.rpgsave");
+        fs::create_dir_all(rpg_save.parent().unwrap()).unwrap();
+        fs::write(&rpg_save, b"rpg").unwrap();
+
+        let candidates = detect_engine_candidates(&game_dir, Some(&locallow), None, &[]);
+        assert!(candidates.iter().any(|c| {
+            c.resolved_path.contains("TestProduct") && c.match_source == MATCH_SOURCE_ENGINE
+        }));
+        assert!(candidates.iter().any(|c| {
+            c.resolved_path.ends_with("save")
+                && c.path.contains("GAMEDIR")
+                && c.match_source == MATCH_SOURCE_ENGINE
+        }));
 
         fs::remove_dir_all(root).unwrap();
     }
