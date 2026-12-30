@@ -385,10 +385,15 @@
 			"startGame": "Start Game"
 		},
 		"SavePathPrompt": {
+			"candidateMeta_one": "{{count}} changed file · {{files}}",
+			"candidateMeta_other": "{{count}} changed files · {{files}}",
+			"candidatesTitle": "Detected likely save paths (click to fill):",
 			"description": "\"{{name}}\" does not have a save path configured yet. Select and save it now?",
+			"noCandidates": "No likely save write paths were detected automatically. Please select one manually.",
 			"save": "Save",
 			"saved": "Save path saved",
 			"saveFailed": "Failed to save path",
+			"scanning": "Scanning likely save paths modified during this session…",
 			"skip": "Not now",
 			"title": "Set Game Save Path"
 		},

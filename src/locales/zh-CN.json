@@ -372,10 +372,14 @@
 			"startGame": "启动游戏"
 		},
 		"SavePathPrompt": {
+			"candidateMeta_other": "变更 {{count}} 个文件 · {{files}}",
+			"candidatesTitle": "检测到以下疑似存档路径（点击填入）：",
 			"description": "「{{name}}」尚未设置存档路径，是否现在选择并保存？",
+			"noCandidates": "未自动检测到明显的存档写入路径，请手动选择。",
 			"save": "保存",
 			"saved": "存档路径已保存",
 			"saveFailed": "存档路径保存失败",
+			"scanning": "正在筛选本次运行修改过的疑似存档路径…",
 			"skip": "暂不设置",
 			"title": "设置游戏存档路径"
 		},

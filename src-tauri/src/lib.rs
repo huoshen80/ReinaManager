@@ -15,7 +15,7 @@ use backup::database::{backup_database, import_database, open_database_backup_fo
 use backup::savedata::{
     change_savedata_backup_root, check_savedata_before_launch, create_savedata_backup,
     delete_savedata_backup, delete_savedata_backup_record, open_savedata_backup_folder,
-    restore_savedata_backup,
+    restore_savedata_backup, scan_savedata_candidates,
 };
 use database::*;
 use game::cover::assets::clean_unused_covers;
@@ -142,6 +142,7 @@ pub fn run() {
             fail_game_install_metadata,
             change_savedata_backup_root,
             check_savedata_before_launch,
+            scan_savedata_candidates,
             copy_file,
             create_savedata_backup,
             delete_savedata_backup,

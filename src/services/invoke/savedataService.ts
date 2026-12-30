@@ -50,6 +50,15 @@ export interface PreLaunchSavedataCheckResult {
 	local_mtime: number | null;
 }
 
+export interface SavedataCandidate {
+	path: string;
+	resolved_path: string;
+	score: number;
+	changed_file_count: number;
+	latest_mtime: number;
+	sample_files: string[];
+}
+
 class SavedataService extends BaseService {
 	/**
 	 * 创建存档备份
@@ -132,6 +141,16 @@ class SavedataService extends BaseService {
 				lastSyncedBackupId: lastSyncedBackupId ?? undefined,
 			},
 		);
+	}
+
+	async scanCandidates(
+		gameId: number,
+		sessionStartTime: number,
+	): Promise<SavedataCandidate[]> {
+		return this.invoke<SavedataCandidate[]>("scan_savedata_candidates", {
+			gameId,
+			sessionStartTime,
+		});
 	}
 }
 

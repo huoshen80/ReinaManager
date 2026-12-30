@@ -372,10 +372,14 @@
 			"startGame": "啟動遊戲"
 		},
 		"SavePathPrompt": {
+			"candidateMeta_other": "變更 {{count}} 個檔案 · {{files}}",
+			"candidatesTitle": "偵測到以下疑似存檔路徑（點擊填入）：",
 			"description": "「{{name}}」尚未設定存檔路徑，是否現在選擇並保存？",
+			"noCandidates": "未自動偵測到明顯的存檔寫入路徑，請手動選擇。",
 			"save": "保存",
 			"saved": "存檔路徑已保存",
 			"saveFailed": "存檔路徑保存失敗",
+			"scanning": "正在篩選本次執行修改過的疑似存檔路徑…",
 			"skip": "暫不設定",
 			"title": "設定遊戲存檔路徑"
 		},

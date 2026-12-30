@@ -121,7 +121,10 @@ export interface AppState {
 	autoBackupLastError: string | null;
 	autoBackupSavedataOnGameExit: boolean;
 	promptSavePathOnGameExit: boolean;
-	pendingSavePathPromptGameId: number | null;
+	pendingSavePathPrompt: {
+		gameId: number;
+		sessionStartTime: number;
+	} | null;
 	setScheduledBackupEnabled: (enabled: boolean) => void;
 	setScheduledBackupIntervalHours: (hours: number) => void;
 	setAutoBackupOnExit: (enabled: boolean) => void;
@@ -134,7 +137,9 @@ export interface AppState {
 	) => void;
 	setAutoBackupSavedataOnGameExit: (enabled: boolean) => void;
 	setPromptSavePathOnGameExit: (enabled: boolean) => void;
-	setPendingSavePathPromptGameId: (gameId: number | null) => void;
+	setPendingSavePathPrompt: (
+		prompt: { gameId: number; sessionStartTime: number } | null,
+	) => void;
 
 	// UI 操作方法
 	setSelectedGameId: (id: number | null) => void;
@@ -384,7 +389,7 @@ export const useStore = create<AppState>()(
 			autoBackupRetentionCount: 7,
 			autoBackupSavedataOnGameExit: false,
 			promptSavePathOnGameExit: false,
-			pendingSavePathPromptGameId: null,
+			pendingSavePathPrompt: null,
 			autoBackupLastSuccessAt: null,
 			autoBackupLastScheduledAttemptAt: null,
 			autoBackupLastError: null,
@@ -402,8 +407,8 @@ export const useStore = create<AppState>()(
 				set({ autoBackupSavedataOnGameExit: enabled }),
 			setPromptSavePathOnGameExit: (enabled: boolean) =>
 				set({ promptSavePathOnGameExit: enabled }),
-			setPendingSavePathPromptGameId: (gameId: number | null) =>
-				set({ pendingSavePathPromptGameId: gameId }),
+			setPendingSavePathPrompt: (prompt) =>
+				set({ pendingSavePathPrompt: prompt }),
 			setExitBackupMinIntervalHours: (hours: number) => {
 				const nextHours = Number.isFinite(hours) ? hours : 0;
 				set({

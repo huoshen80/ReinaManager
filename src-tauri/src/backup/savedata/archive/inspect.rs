@@ -267,7 +267,7 @@ fn file_crc32(path: &Path) -> Result<u64, String> {
     Ok(u64::from(hasher.finalize()))
 }
 
-fn system_time_to_unix_secs(time: SystemTime) -> Option<i64> {
+pub(in crate::backup::savedata) fn system_time_to_unix_secs(time: SystemTime) -> Option<i64> {
     match time.duration_since(UNIX_EPOCH) {
         Ok(dur) => i64::try_from(dur.as_secs()).ok(),
         Err(err) => i64::try_from(err.duration().as_secs())

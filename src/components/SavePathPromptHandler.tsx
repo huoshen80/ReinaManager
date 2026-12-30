@@ -1,6 +1,7 @@
 import FolderOpenIcon from "@mui/icons-material/FolderOpen";
 import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import {
+	Box,
 	Button,
 	CircularProgress,
 	Dialog,
@@ -9,6 +10,9 @@ import {
 	DialogTitle,
 	IconButton,
 	InputAdornment,
+	List,
+	ListItemButton,
+	ListItemText,
 	Stack,
 	Tooltip,
 	Typography,
@@ -19,56 +23,94 @@ import { useShallow } from "zustand/react/shallow";
 import { PathInput } from "@/components/PathInput";
 import { gameKeys } from "@/hooks/queries/useGames";
 import { createBackupAndSync } from "@/hooks/queries/useSavedata";
+import { getDisplayGameData } from "@/metadata/data/dataTransform";
 import { queryClient } from "@/providers/queryClient";
 import { snackbar } from "@/providers/snackBar";
 import { handleFolder, handleSaveDataFile } from "@/services/fs/fileDialog";
-import { fileService, gameService } from "@/services/invoke";
+import { fileService, gameService, savedataService } from "@/services/invoke";
+import type { SavedataCandidate } from "@/services/invoke/savedataService";
 import { useStore } from "@/store/appStore";
 import type { FullGameData } from "@/types";
 import { getUserErrorMessage } from "@/utils/errors";
+import { getGameDisplayName } from "@/utils/game";
+
+function resolvePromptGameName(game: FullGameData | null): string {
+	if (!game) return "";
+	const displayName = getGameDisplayName(getDisplayGameData(game)).trim();
+	if (displayName) return displayName;
+	const folderName = game.localpath
+		?.replace(/[\\/]+$/, "")
+		.split(/[\\/]/)
+		.pop();
+	return folderName || `#${game.id}`;
+}
 
 export function SavePathPromptHandler() {
 	const { t } = useTranslation();
-	const { pendingGameId, setPendingGameId } = useStore(
+	const { pendingPrompt, setPendingPrompt } = useStore(
 		useShallow((s) => ({
-			pendingGameId: s.pendingSavePathPromptGameId,
-			setPendingGameId: s.setPendingSavePathPromptGameId,
+			pendingPrompt: s.pendingSavePathPrompt,
+			setPendingPrompt: s.setPendingSavePathPrompt,
 		})),
 	);
 	const [game, setGame] = useState<FullGameData | null>(null);
 	const [savePath, setSavePath] = useState("");
 	const [saving, setSaving] = useState(false);
+	const [candidates, setCandidates] = useState<SavedataCandidate[]>([]);
+	const [scanning, setScanning] = useState(false);
 
 	useEffect(() => {
-		if (!pendingGameId) {
+		if (!pendingPrompt) {
 			setGame(null);
 			setSavePath("");
+			setCandidates([]);
+			setScanning(false);
 			return;
 		}
 		let cancelled = false;
+		setCandidates([]);
+		setScanning(true);
 		void gameService
-			.getGameById(pendingGameId)
-			.then((fetched) => {
+			.getGameById(pendingPrompt.gameId)
+			.then(async (fetched) => {
 				if (cancelled) return;
 				if (!fetched || fetched.savepath?.trim()) {
-					setPendingGameId(null);
+					setPendingPrompt(null);
 					return;
 				}
 				setGame(fetched);
 				setSavePath("");
+				try {
+					const found = await savedataService.scanCandidates(
+						pendingPrompt.gameId,
+						pendingPrompt.sessionStartTime,
+					);
+					if (!cancelled) {
+						setCandidates(found);
+					}
+				} catch (error) {
+					console.warn("扫描候选存档路径失败:", error);
+				} finally {
+					if (!cancelled) {
+						setScanning(false);
+					}
+				}
 			})
 			.catch((error) => {
 				console.error("获取游戏信息失败:", error);
-				if (!cancelled) setPendingGameId(null);
+				if (!cancelled) {
+					setScanning(false);
+					setPendingPrompt(null);
+				}
 			});
 		return () => {
 			cancelled = true;
 		};
-	}, [pendingGameId, setPendingGameId]);
+	}, [pendingPrompt, setPendingPrompt]);
 
 	const handleClose = () => {
 		if (saving) return;
-		setPendingGameId(null);
+		setPendingPrompt(null);
 	};
 
 	const handlePickDirectory = async () => {
@@ -124,7 +166,7 @@ export function SavePathPromptHandler() {
 					);
 				}
 			}
-			setPendingGameId(null);
+			setPendingPrompt(null);
 		} catch (error) {
 			snackbar.error(
 				`${t("components.SavePathPrompt.saveFailed", "存档路径保存失败")}: ${getUserErrorMessage(error, t)}`,
@@ -134,7 +176,7 @@ export function SavePathPromptHandler() {
 		}
 	};
 
-	const displayName = game?.name_cn || game?.name || "";
+	const displayName = resolvePromptGameName(game);
 
 	return (
 		<Dialog open={Boolean(game)} onClose={handleClose} maxWidth="sm" fullWidth>
@@ -149,6 +191,74 @@ export function SavePathPromptHandler() {
 						{ name: displayName },
 					)}
 				</Typography>
+
+				{scanning ? (
+					<Box className="mb-3 flex items-center gap-2 text-sm opacity-80">
+						<CircularProgress size={16} />
+						<span>
+							{t(
+								"components.SavePathPrompt.scanning",
+								"正在筛选本次运行修改过的疑似存档路径…",
+							)}
+						</span>
+					</Box>
+				) : candidates.length > 0 ? (
+					<Box className="mb-3">
+						<Typography
+							variant="caption"
+							color="text.secondary"
+							className="mb-1 block"
+						>
+							{t(
+								"components.SavePathPrompt.candidatesTitle",
+								"检测到以下疑似存档路径（点击填入）：",
+							)}
+						</Typography>
+						<List
+							dense
+							disablePadding
+							className="max-h-48 overflow-y-auto rounded border border-white/10"
+						>
+							{candidates.map((candidate) => (
+								<ListItemButton
+									key={candidate.resolved_path}
+									selected={savePath.trim() === candidate.path}
+									onClick={() => setSavePath(candidate.path)}
+								>
+									<ListItemText
+										primary={candidate.path}
+										secondary={t(
+											"components.SavePathPrompt.candidateMeta",
+											"变更 {{count}} 个文件 · {{files}}",
+											{
+												count: candidate.changed_file_count,
+												files: candidate.sample_files.join(", "),
+											},
+										)}
+										primaryTypographyProps={{
+											className: "truncate text-sm",
+										}}
+										secondaryTypographyProps={{
+											className: "truncate text-xs",
+										}}
+									/>
+								</ListItemButton>
+							))}
+						</List>
+					</Box>
+				) : (
+					<Typography
+						variant="caption"
+						color="text.secondary"
+						className="mb-3 block"
+					>
+						{t(
+							"components.SavePathPrompt.noCandidates",
+							"未自动检测到明显的存档写入路径，请手动选择。",
+						)}
+					</Typography>
+				)}
+
 				<PathInput
 					pathType="file-or-directory"
 					gameDir={game?.localpath}

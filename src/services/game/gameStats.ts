@@ -186,7 +186,8 @@ export async function initGameTimeTracking(
 		recordError: string | null;
 	}>("game-session-ended", async (event) => {
 		void refresh();
-		const { gameId, recorded, durationMinutes, recordError } = event.payload;
+		const { gameId, recorded, durationMinutes, recordError, startTime } =
+			event.payload;
 
 		try {
 			console.log("收到游戏会话结束事件:", event.payload);
@@ -217,7 +218,7 @@ export async function initGameTimeTracking(
 			const {
 				autoBackupSavedataOnGameExit,
 				promptSavePathOnGameExit,
-				setPendingSavePathPromptGameId,
+				setPendingSavePathPrompt,
 			} = useStore.getState();
 
 			void (async () => {
@@ -230,7 +231,10 @@ export async function initGameTimeTracking(
 					const savePath = fullgame.savepath?.trim();
 					if (!savePath) {
 						if (promptSavePathOnGameExit) {
-							setPendingSavePathPromptGameId(gameId);
+							setPendingSavePathPrompt({
+								gameId,
+								sessionStartTime: startTime,
+							});
 						}
 						return;
 					}
