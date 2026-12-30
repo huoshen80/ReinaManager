@@ -85,8 +85,11 @@ class SavedataService extends BaseService {
 	}
 
 	/** 打开存档位置；文件打开其父目录，目录打开自身。 */
-	async openLocation(savePath: string): Promise<void> {
-		return this.invoke<void>("open_savedata_location", { savePath });
+	async openLocation(savePath: string, gameDir?: string | null): Promise<void> {
+		return this.invoke<void>("open_savedata_location", {
+			savePath,
+			gameDir: gameDir || undefined,
+		});
 	}
 
 	/**

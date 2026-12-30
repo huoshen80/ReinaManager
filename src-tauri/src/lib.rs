@@ -39,8 +39,8 @@ use oauth::commands::{
 };
 use utils::{
     fs::{
-        copy_file, delete_file, inspect_user_path, is_portable_mode, open_directory,
-        open_savedata_location, resolve_dropped_local_path, save_export_file,
+        copy_file, delete_file, fold_savedata_path, inspect_user_path, is_portable_mode,
+        open_directory, open_savedata_location, resolve_dropped_local_path, save_export_file,
     },
     image::register_image_proxy_protocol,
     logs::{get_reina_log_level, set_reina_log_level},
@@ -119,6 +119,7 @@ pub fn run() {
             open_directory,
             save_export_file,
             open_savedata_location,
+            fold_savedata_path,
             inspect_user_path,
             resolve_dropped_local_path,
             resolve_bulk_import_paths,

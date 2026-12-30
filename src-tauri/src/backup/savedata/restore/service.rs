@@ -6,6 +6,7 @@ use crate::backup::savedata::maintenance::{
     acquire_savedata_backup_operation_lock, resolve_savedata_backup_root,
 };
 use crate::database::repository::games_repository::GamesRepository;
+use crate::utils::fs::resolve_game_save_path;
 use sea_orm::DatabaseConnection;
 use sevenz_rust2::{ArchiveReader, Password};
 use std::fs;
@@ -43,7 +44,12 @@ pub async fn restore_savedata_backup(
     if !backup_exists {
         return Err("备份文件不存在".to_string());
     }
-    let target_path = reina_path::resolve_user_path(&target_path)
+    let game_dir = GamesRepository::find_by_id(&db, record.game_id)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|game| game.localpath);
+    let target_path = resolve_game_save_path(&target_path, game_dir.as_deref())
         .map_err(|error| format!("恢复目标路径解析失败: {error}"))?;
     let should_backup = should_create_pre_restore_backup(&target_path).await?;
     let pre_restore_backup_created = if should_backup {

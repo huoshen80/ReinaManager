@@ -22,11 +22,12 @@ export async function openGameBackupFolder(gameId: number): Promise<void> {
 
 export async function openGameSaveDataFolder(
 	saveDataPath: string,
+	gameDir?: string | null,
 ): Promise<void> {
 	if (!saveDataPath) {
 		throw new Error("存档路径不能为空");
 	}
-	await savedataService.openLocation(saveDataPath);
+	await savedataService.openLocation(saveDataPath, gameDir);
 }
 
 export async function openDatabaseBackupFolder(): Promise<void> {

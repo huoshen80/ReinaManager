@@ -295,9 +295,11 @@
 		"PathInput": {
 			"available": "路径可用",
 			"inspecting": "正在检查路径…",
+			"linuxGameSaveHint": "路径开头可以使用 $GAMEDIR、$HOME 或 ~，例如 $GAMEDIR/save",
 			"linuxHint": "路径开头可以使用 $HOME、${HOME} 或 ~，例如 $HOME/Games",
 			"missing": "当前路径不存在",
 			"resolvedPath": "实际位置：{{path}}",
+			"windowsGameSaveHint": "路径开头可以使用 %GAMEDIR%、%APPDATA%、%USERPROFILE% 等变量，例如 %GAMEDIR%\\save",
 			"windowsHint": "路径开头可以使用 %USERPROFILE% 等环境变量，例如 %USERPROFILE%\\Games",
 			"wrongType": "路径类型不符合当前字段要求"
 		},

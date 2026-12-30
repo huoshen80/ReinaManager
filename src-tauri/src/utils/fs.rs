@@ -76,9 +76,42 @@ pub fn validate_configured_user_path(value: &str) -> Result<(), String> {
     }
 }
 
+/// 解析游戏存档路径，支持在提供游戏目录时展开 `%GAMEDIR%` / `$GAMEDIR`。
+pub fn resolve_game_save_path(
+    save_path: &str,
+    game_dir: Option<&str>,
+) -> Result<PathBuf, reina_path::PathResolveError> {
+    let resolved_game_dir = game_dir
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .and_then(|value| reina_path::resolve_user_path(value).ok())
+        .map(|path| path.to_string_lossy().into_owned());
+    match resolved_game_dir.as_deref() {
+        Some(dir) => reina_path::resolve_user_path_with_overrides(save_path, &[("GAMEDIR", dir)]),
+        None => reina_path::resolve_user_path(save_path),
+    }
+}
+
 #[command]
-pub async fn inspect_user_path(path: String) -> Result<UserPathInspection, UserPathCommandError> {
-    let resolved = reina_path::resolve_user_path(&path)?;
+pub async fn fold_savedata_path(path: String, game_dir: Option<String>) -> String {
+    let resolved_game_dir = game_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .and_then(|value| reina_path::resolve_user_path(value).ok())
+        .map(|dir| dir.to_string_lossy().into_owned());
+    match resolved_game_dir.as_deref() {
+        Some(dir) => reina_path::fold_user_path(&path, &[("GAMEDIR", dir)]),
+        None => reina_path::fold_user_path(&path, &[]),
+    }
+}
+
+#[command]
+pub async fn inspect_user_path(
+    path: String,
+    game_dir: Option<String>,
+) -> Result<UserPathInspection, UserPathCommandError> {
+    let resolved = resolve_game_save_path(&path, game_dir.as_deref())?;
     let resolved_path = resolved.to_string_lossy().into_owned();
     let error_path = resolved_path.clone();
     let kind = tokio::task::spawn_blocking(move || match fs::metadata(&resolved) {
@@ -205,8 +238,12 @@ pub async fn open_directory(dir_path: String) -> Result<(), String> {
 
 /// 单文件存档打开其所在目录；存档已丢失时仍允许用户查看父目录。
 #[command]
-pub async fn open_savedata_location(save_path: String) -> Result<(), String> {
-    let path = reina_path::resolve_user_path(&save_path).map_err(|error| error.to_string())?;
+pub async fn open_savedata_location(
+    save_path: String,
+    game_dir: Option<String>,
+) -> Result<(), String> {
+    let path = resolve_game_save_path(&save_path, game_dir.as_deref())
+        .map_err(|error| error.to_string())?;
     let location = match fs::metadata(&path) {
         Ok(metadata) if metadata.is_dir() => path.as_path(),
         Ok(metadata) if metadata.is_file() => path

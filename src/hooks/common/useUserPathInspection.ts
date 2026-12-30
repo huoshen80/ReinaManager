@@ -25,12 +25,13 @@ const EMPTY_STATE: UserPathInspectionState = {
 export function useUserPathInspection(
 	value: string,
 	enabled = true,
+	gameDir?: string | null,
 ): UserPathInspectionControls {
 	const requestIdRef = useRef(0);
-	const previousValueRef = useRef<string>();
+	const previousKeyRef = useRef<string>();
 	const expectedEditedValueRef = useRef<string | null>(null);
 	const inFlightRequestRef = useRef<{
-		value: string;
+		key: string;
 		promise: Promise<void>;
 	} | null>(null);
 	const [state, setState] = useState<UserPathInspectionState>(EMPTY_STATE);
@@ -45,8 +46,9 @@ export function useUserPathInspection(
 				return;
 			}
 
+			const requestKey = `${gameDir ?? ""}\0${inspectedValue}`;
 			const inFlightRequest = inFlightRequestRef.current;
-			if (inFlightRequest?.value === inspectedValue) {
+			if (inFlightRequest?.key === requestKey) {
 				await inFlightRequest.promise;
 				return;
 			}
@@ -60,7 +62,10 @@ export function useUserPathInspection(
 			});
 			const promise = (async () => {
 				try {
-					const inspection = await fileService.inspectUserPath(inspectedValue);
+					const inspection = await fileService.inspectUserPath(
+						inspectedValue,
+						gameDir,
+					);
 					if (requestId === requestIdRef.current) {
 						setState({
 							inspection,
@@ -80,13 +85,13 @@ export function useUserPathInspection(
 					}
 				}
 			})();
-			inFlightRequestRef.current = { value: inspectedValue, promise };
+			inFlightRequestRef.current = { key: requestKey, promise };
 			await promise;
 			if (inFlightRequestRef.current?.promise === promise) {
 				inFlightRequestRef.current = null;
 			}
 		},
-		[enabled, value],
+		[enabled, gameDir, value],
 	);
 
 	const markEditing = useCallback((nextValue: string) => {
@@ -101,8 +106,9 @@ export function useUserPathInspection(
 
 	useEffect(() => {
 		const nextValue = value.trim();
-		const previousValue = previousValueRef.current;
-		previousValueRef.current = nextValue;
+		const nextKey = `${gameDir ?? ""}\0${nextValue}`;
+		const previousKey = previousKeyRef.current;
+		previousKeyRef.current = nextKey;
 
 		if (!enabled || !nextValue) {
 			expectedEditedValueRef.current = null;
@@ -115,10 +121,10 @@ export function useUserPathInspection(
 			expectedEditedValueRef.current = null;
 			return;
 		}
-		if (previousValue === nextValue && previousValue !== undefined) return;
+		if (previousKey === nextKey && previousKey !== undefined) return;
 		expectedEditedValueRef.current = null;
 		void inspect(nextValue);
-	}, [enabled, inspect, value]);
+	}, [enabled, gameDir, inspect, value]);
 
 	return { ...state, inspect, markEditing };
 }

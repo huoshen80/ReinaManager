@@ -37,6 +37,7 @@ import {
 	openGameBackupFolder,
 	openGameSaveDataFolder,
 } from "@/services/fs/savedataBackup";
+import { fileService } from "@/services/invoke";
 import type { GameData, SavedataRecord } from "@/types";
 import { getUserErrorMessage } from "@/utils/errors";
 import { formatFileSize } from "@/utils/fileSize";
@@ -168,7 +169,11 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 	const handleSelectSaveDataPath = async () => {
 		const selectedPath = await handleFolder(selectedGame.localpath ?? "");
 		if (selectedPath) {
-			setSaveDataPath(selectedPath);
+			const folded = await fileService.foldSavedataPath(
+				selectedPath,
+				selectedGame.localpath,
+			);
+			setSaveDataPath(folded);
 		}
 	};
 
@@ -176,7 +181,11 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 	const handleSelectSaveDataFilePath = async () => {
 		const selectedPath = await handleSaveDataFile(selectedGame.localpath ?? "");
 		if (selectedPath) {
-			setSaveDataPath(selectedPath);
+			const folded = await fileService.foldSavedataPath(
+				selectedPath,
+				selectedGame.localpath,
+			);
+			setSaveDataPath(folded);
 		}
 	};
 
@@ -230,7 +239,10 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 		}
 
 		try {
-			await openGameSaveDataFolder(originalSaveDataPath);
+			await openGameSaveDataFolder(
+				originalSaveDataPath,
+				selectedGame.localpath,
+			);
 		} catch (error) {
 			snackbar.error(
 				`${t("pages.Detail.Backup.openSaveDataFolderFailed", "打开存档位置失败")}: ${getUserErrorMessage(error, t)}`,
@@ -397,6 +409,7 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 
 							<PathInput
 								pathType="file-or-directory"
+								gameDir={selectedGame.localpath}
 								fullWidth
 								value={saveDataPath}
 								onChange={setSaveDataPath}

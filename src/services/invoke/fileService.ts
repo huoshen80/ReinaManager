@@ -120,8 +120,25 @@ class FileService extends BaseService {
 	}
 
 	/** 解析用户配置路径并读取当前文件系统状态。 */
-	async inspectUserPath(path: string): Promise<UserPathInspection> {
-		return this.invoke<UserPathInspection>("inspect_user_path", { path });
+	async inspectUserPath(
+		path: string,
+		gameDir?: string | null,
+	): Promise<UserPathInspection> {
+		return this.invoke<UserPathInspection>("inspect_user_path", {
+			path,
+			gameDir: gameDir || undefined,
+		});
+	}
+
+	/** 将绝对存档路径折叠为优先使用 `%GAMEDIR%` 或系统环境变量的表达式。 */
+	async foldSavedataPath(
+		path: string,
+		gameDir?: string | null,
+	): Promise<string> {
+		return this.invoke<string>("fold_savedata_path", {
+			path,
+			gameDir: gameDir || undefined,
+		});
 	}
 	/** 扫描本机可用的 Steam 启动目标。 */
 	async scanSteamLaunchTargets(

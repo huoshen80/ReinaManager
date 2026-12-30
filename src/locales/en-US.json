@@ -307,9 +307,11 @@
 		"PathInput": {
 			"available": "Path is available",
 			"inspecting": "Checking path…",
+			"linuxGameSaveHint": "At the start, you can use $GAMEDIR, $HOME, or ~, for example $GAMEDIR/save",
 			"linuxHint": "At the start, you can use $HOME, ${HOME}, or ~, for example $HOME/Games",
 			"missing": "The path does not currently exist",
 			"resolvedPath": "Resolved location: {{path}}",
+			"windowsGameSaveHint": "At the start, you can use variables such as %GAMEDIR%, %APPDATA%, or %USERPROFILE%, for example %GAMEDIR%\\save",
 			"windowsHint": "At the start, you can use environment variables such as %USERPROFILE%, for example %USERPROFILE%\\Games",
 			"wrongType": "The path type does not match this field"
 		},

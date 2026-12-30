@@ -1,6 +1,6 @@
 use std::env::VarError;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 const MAX_EXPANSION_DEPTH: usize = 16;
 
@@ -63,11 +63,143 @@ enum LookupError {
 /// Windows 仅识别路径开头的 `%VAR%`；Linux 识别开头的 `$VAR`、`${VAR}`、
 /// `~` 与 `~/`。解析只负责环境变量展开和绝对路径保证，不访问文件系统。
 pub fn resolve_user_path(path: &str) -> Result<PathBuf, PathResolveError> {
-    resolve_user_path_with(path, |name| match std::env::var(name) {
-        Ok(value) => Ok(value),
-        Err(VarError::NotPresent) => Err(LookupError::Undefined),
-        Err(VarError::NotUnicode(_)) => Err(LookupError::NonUnicode),
+    resolve_user_path_with_overrides(path, &[])
+}
+
+pub fn resolve_user_path_with_overrides(
+    path: &str,
+    overrides: &[(&str, &str)],
+) -> Result<PathBuf, PathResolveError> {
+    resolve_user_path_with(path, |name| {
+        if let Some((_, value)) = overrides
+            .iter()
+            .find(|(key, _)| variable_names_equal(key, name))
+        {
+            return Ok((*value).to_string());
+        }
+        match std::env::var(name) {
+            Ok(value) => Ok(value),
+            Err(VarError::NotPresent) => Err(LookupError::Undefined),
+            Err(VarError::NotUnicode(_)) => Err(LookupError::NonUnicode),
+        }
     })
+}
+
+pub fn fold_user_path(path: &str, overrides: &[(&str, &str)]) -> String {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return path.to_string();
+    }
+    if matches!(parse_variable_prefix(trimmed), Ok(Some(_))) {
+        return trimmed.to_string();
+    }
+    let env_candidates = default_fold_env_vars()
+        .iter()
+        .filter_map(|var| std::env::var(var).ok().map(|val| (*var, val)))
+        .collect::<Vec<_>>();
+    let all_candidates = overrides
+        .iter()
+        .map(|(k, v)| (*k, (*v).to_string()))
+        .chain(env_candidates)
+        .collect::<Vec<_>>();
+    fold_user_path_with_candidates(trimmed, &all_candidates)
+}
+
+#[cfg(target_os = "windows")]
+fn default_fold_env_vars() -> &'static [&'static str] {
+    &["APPDATA", "LOCALAPPDATA", "USERPROFILE"]
+}
+
+#[cfg(not(target_os = "windows"))]
+fn default_fold_env_vars() -> &'static [&'static str] {
+    &["XDG_DATA_HOME", "XDG_CONFIG_HOME", "HOME"]
+}
+
+fn fold_user_path_with_candidates(path: &str, candidates: &[(&str, String)]) -> String {
+    let target = Path::new(path);
+    if !target.is_absolute() {
+        return path.to_string();
+    }
+    let mut ranked = candidates
+        .iter()
+        .filter_map(|(var, raw)| {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            let prefix = PathBuf::from(trimmed);
+            if !prefix.is_absolute() {
+                return None;
+            }
+            let count = prefix.components().count();
+            Some((*var, prefix, count, trimmed.len()))
+        })
+        .collect::<Vec<_>>();
+    ranked.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| b.3.cmp(&a.3)));
+
+    let target_components = target.components().collect::<Vec<_>>();
+    for (var, prefix, _, _) in ranked {
+        let prefix_components = prefix.components().collect::<Vec<_>>();
+        if prefix_components.is_empty() || target_components.len() < prefix_components.len() {
+            continue;
+        }
+        let matches = prefix_components
+            .iter()
+            .zip(target_components.iter())
+            .all(|(p, t)| components_equal(*p, *t));
+        if !matches {
+            continue;
+        }
+        let rest_parts = target_components[prefix_components.len()..]
+            .iter()
+            .filter_map(|part| match part {
+                Component::Normal(s) => s.to_str(),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        return format_folded_path(var, &rest_parts);
+    }
+    path.to_string()
+}
+
+fn components_equal(left: Component<'_>, right: Component<'_>) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        match (left, right) {
+            (Component::Prefix(l), Component::Prefix(r)) => l
+                .as_os_str()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&r.as_os_str().to_string_lossy()),
+            (Component::RootDir, Component::RootDir) => true,
+            (Component::Normal(l), Component::Normal(r)) => l
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&r.to_string_lossy()),
+            _ => left == right,
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        left == right
+    }
+}
+
+fn format_folded_path(var: &str, rest: &[&str]) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        if rest.is_empty() {
+            format!("%{var}%")
+        } else {
+            format!("%{var}%\\{}", rest.join("\\"))
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if rest.is_empty() {
+            format!("${var}")
+        } else {
+            format!("${var}/{}", rest.join("/"))
+        }
+    }
 }
 
 fn resolve_user_path_with<F>(path: &str, lookup: F) -> Result<PathBuf, PathResolveError>
@@ -298,6 +430,74 @@ mod tests {
             resolve_with_values(absolute, &[]).unwrap(),
             PathBuf::from(absolute)
         );
+    }
+
+    #[test]
+    fn folds_longest_matching_prefix_with_component_boundaries() {
+        #[cfg(target_os = "windows")]
+        {
+            let candidates = [
+                ("USERPROFILE", r"C:\Users\Alice".to_string()),
+                ("APPDATA", r"C:\Users\Alice\AppData\Roaming".to_string()),
+                ("GAMEDIR", r"D:\Games\MyGame".to_string()),
+            ];
+            assert_eq!(
+                fold_user_path_with_candidates(
+                    r"C:\Users\Alice\AppData\Roaming\Studio\Save",
+                    &candidates
+                ),
+                r"%APPDATA%\Studio\Save"
+            );
+            assert_eq!(
+                fold_user_path_with_candidates(r"D:\Games\MyGame\save", &candidates),
+                r"%GAMEDIR%\save"
+            );
+            assert_eq!(
+                fold_user_path_with_candidates(r"C:\Users\Alice2\save", &candidates),
+                r"C:\Users\Alice2\save"
+            );
+            assert_eq!(
+                fold_user_path(r"%APPDATA%\Studio\Save", &[]),
+                r"%APPDATA%\Studio\Save"
+            );
+            assert_eq!(
+                resolve_user_path_with_overrides(
+                    r"%GAMEDIR%\save",
+                    &[("GAMEDIR", r"D:\Games\MyGame")]
+                )
+                .unwrap(),
+                PathBuf::from(r"D:\Games\MyGame\save")
+            );
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let candidates = [
+                ("HOME", "/home/alice".to_string()),
+                ("XDG_DATA_HOME", "/home/alice/.local/share".to_string()),
+                ("GAMEDIR", "/games/mygame".to_string()),
+            ];
+            assert_eq!(
+                fold_user_path_with_candidates("/home/alice/.local/share/studio/save", &candidates),
+                "$XDG_DATA_HOME/studio/save"
+            );
+            assert_eq!(
+                fold_user_path_with_candidates("/games/mygame/save", &candidates),
+                "$GAMEDIR/save"
+            );
+            assert_eq!(
+                fold_user_path_with_candidates("/home/alice2/save", &candidates),
+                "/home/alice2/save"
+            );
+            assert_eq!(
+                fold_user_path("$HOME/save", &[]),
+                "$HOME/save"
+            );
+            assert_eq!(
+                resolve_user_path_with_overrides("$GAMEDIR/save", &[("GAMEDIR", "/games/mygame")])
+                    .unwrap(),
+                PathBuf::from("/games/mygame/save")
+            );
+        }
     }
 
     #[test]
