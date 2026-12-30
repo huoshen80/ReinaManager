@@ -8,10 +8,12 @@ import { BaseService } from "./base";
 
 /** 备份信息 */
 export interface BackupInfo {
+	backup_id: number;
 	folder_name: string;
 	backup_time: number;
 	file_size: number;
 	backup_path: string;
+	skipped: boolean;
 }
 
 /** 恢复存档的结果。路径可能是当前路径，也可能是按备份原名恢复的并存路径。 */
@@ -19,6 +21,7 @@ export interface RestoreBackupResult {
 	restored_path: string;
 	replaced_existing: boolean;
 	restored_to_alternate: boolean;
+	pre_restore_backup_created: boolean;
 	cleanup_warning: string | null;
 }
 

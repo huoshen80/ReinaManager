@@ -188,11 +188,22 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 		}
 
 		try {
-			await createBackupMutation.mutateAsync({
+			const backupInfo = await createBackupMutation.mutateAsync({
 				gameId,
 				savePath: originalSaveDataPath,
 			});
-			snackbar.success(t("pages.Detail.Backup.backupSuccess", "备份创建成功"));
+			if (backupInfo.skipped) {
+				snackbar.info(
+					t(
+						"pages.Detail.Backup.backupSkippedNoChanges",
+						"存档内容无变化，已跳过备份",
+					),
+				);
+			} else {
+				snackbar.success(
+					t("pages.Detail.Backup.backupSuccess", "备份创建成功"),
+				);
+			}
 		} catch (error) {
 			snackbar.error(
 				`${t("pages.Detail.Backup.backupFailed", "备份失败")}: ${getUserErrorMessage(error, t)}`,

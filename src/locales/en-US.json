@@ -767,6 +767,7 @@
 				"autoSave": "Auto Backup",
 				"backupFailed": "Backup failed",
 				"backupHistory": "Backup History",
+				"backupSkippedNoChanges": "Save data unchanged, backup skipped",
 				"backupSuccess": "Backup created successfully",
 				"backupTime": "Backup Time",
 				"cleanupWarning": "Backup cleanup warning",

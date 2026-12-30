@@ -64,6 +64,7 @@ pub(super) fn restore<R: Read + Seek>(
         restored_path: target_path.to_string_lossy().into_owned(),
         replaced_existing: plan.replace_existing,
         restored_to_alternate: false,
+        pre_restore_backup_created: false,
         cleanup_warning,
     })
 }

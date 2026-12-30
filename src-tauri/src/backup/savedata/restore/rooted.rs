@@ -56,6 +56,7 @@ pub(super) fn restore<R: Read + Seek>(
         restored_path: plan.final_path.to_string_lossy().into_owned(),
         replaced_existing: plan.replace_existing,
         restored_to_alternate: plan.restored_to_alternate,
+        pre_restore_backup_created: false,
         cleanup_warning,
     })
 }
@@ -223,6 +224,32 @@ mod tests {
         fs::write(&archive, bytes).unwrap();
         assert!(restore_for_test(&archive, &target).is_err());
         assert_eq!(fs::read(&target).unwrap(), b"keep");
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn restore_preserves_original_mtime() {
+        let root = root("mtime");
+        let source = root.join("source/save.dat");
+        let target = root.join("game/save.dat");
+        let archive = root.join("savedata_v2_mtime.7z");
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(&source, b"historic").unwrap();
+        let expected_mtime = UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        fs::File::options()
+            .write(true)
+            .open(&source)
+            .unwrap()
+            .set_modified(expected_mtime)
+            .unwrap();
+        create_savedata_archive(&source, &archive).unwrap();
+        restore_for_test(&archive, &target).unwrap();
+        let restored_mtime = fs::metadata(&target).unwrap().modified().unwrap();
+        let diff = restored_mtime
+            .duration_since(expected_mtime)
+            .or_else(|_| expected_mtime.duration_since(restored_mtime))
+            .unwrap();
+        assert!(diff.as_secs() <= 2);
         fs::remove_dir_all(root).unwrap();
     }
 }

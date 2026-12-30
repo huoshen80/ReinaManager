@@ -12,6 +12,7 @@ pub struct RestoreSavedataResult {
     pub restored_path: String,
     pub replaced_existing: bool,
     pub restored_to_alternate: bool,
+    pub pre_restore_backup_created: bool,
     pub cleanup_warning: Option<String>,
 }
 
@@ -177,6 +178,12 @@ pub(in crate::backup) fn extract_archive<R: Read + Seek>(
         }
         file.flush().map_err(sevenz_rust2::Error::from)?;
         file.sync_all().map_err(sevenz_rust2::Error::from)?;
+        if entry.has_last_modified_date {
+            let mtime = SystemTime::from(entry.last_modified_date);
+            if let Err(error) = file.set_modified(mtime) {
+                log::warn!("还原存档文件修改时间失败 {}: {error}", output.display());
+            }
+        }
         Ok(true)
     })
 }

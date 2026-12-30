@@ -740,6 +740,7 @@
 				"autoSave": "自動バックアップ",
 				"backupFailed": "バックアップに失敗しました",
 				"backupHistory": "バックアップ履歴",
+				"backupSkippedNoChanges": "セーブデータに変更がないため、バックアップをスキップしました",
 				"backupSuccess": "バックアップが正常に作成されました",
 				"backupTime": "バックアップ時刻",
 				"cleanupWarning": "バックアップのクリーンアップに関する警告",

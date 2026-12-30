@@ -152,10 +152,22 @@ function useDeleteBackupRecord() {
  * 恢复备份
  */
 function useRestoreBackup() {
+	const queryClient = useQueryClient();
+
 	return useMutation({
 		mutationFn: async ({ backup, savePath }: RestoreBackupParams) => {
 			// 恢复备份，并将后端确定的实际恢复路径返回给页面
 			return savedataService.restoreBackup(backup.id, savePath);
+		},
+		onSuccess: (result, variables) => {
+			if (result.pre_restore_backup_created) {
+				queryClient.invalidateQueries({
+					queryKey: saveDataKeys.backups(variables.backup.game_id),
+				});
+				queryClient.invalidateQueries({
+					queryKey: saveDataKeys.backupCount(variables.backup.game_id),
+				});
+			}
 		},
 	});
 }

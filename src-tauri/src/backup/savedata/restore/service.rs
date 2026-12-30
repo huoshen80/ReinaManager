@@ -1,5 +1,7 @@
 use super::common::RestoreSavedataResult;
 use super::{legacy, rooted};
+use crate::backup::savedata::archive::is_rooted_v2_filename;
+use crate::backup::savedata::create::create_savedata_backup_unlocked;
 use crate::backup::savedata::maintenance::{
     acquire_savedata_backup_operation_lock, resolve_savedata_backup_root,
 };
@@ -43,9 +45,45 @@ pub async fn restore_savedata_backup(
     }
     let target_path = reina_path::resolve_user_path(&target_path)
         .map_err(|error| format!("恢复目标路径解析失败: {error}"))?;
-    tokio::task::spawn_blocking(move || restore_sync(&backup_file_path, &target_path))
-        .await
-        .map_err(|error| format!("恢复任务异常退出: {error}"))?
+    let should_backup = should_create_pre_restore_backup(&target_path).await?;
+    let pre_restore_backup_created = if should_backup {
+        let info = create_savedata_backup_unlocked(&db, record.game_id, &target_path).await?;
+        !info.skipped
+    } else {
+        false
+    };
+    let mut result =
+        tokio::task::spawn_blocking(move || restore_sync(&backup_file_path, &target_path))
+            .await
+            .map_err(|error| format!("恢复任务异常退出: {error}"))??;
+    result.pre_restore_backup_created = pre_restore_backup_created;
+    Ok(result)
+}
+
+async fn should_create_pre_restore_backup(target_path: &Path) -> Result<bool, String> {
+    let target = target_path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let metadata = match fs::symlink_metadata(&target) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(format!("检查当前存档路径失败: {error}")),
+        };
+        if metadata.is_file() {
+            return Ok(true);
+        }
+        if metadata.is_dir() {
+            let mut entries =
+                fs::read_dir(&target).map_err(|error| format!("读取当前存档目录失败: {error}"))?;
+            return Ok(entries
+                .next()
+                .transpose()
+                .map_err(|e| e.to_string())?
+                .is_some());
+        }
+        Ok(false)
+    })
+    .await
+    .map_err(|error| format!("检查当前存档任务失败: {error}"))?
 }
 
 fn restore_sync(
@@ -76,7 +114,7 @@ fn detect_backup_format(path: &Path) -> SaveBackupFormat {
     if path
         .file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with("savedata_v2_") && name.ends_with(".7z"))
+        .is_some_and(is_rooted_v2_filename)
     {
         SaveBackupFormat::RootedV2
     } else {

@@ -1,9 +1,13 @@
-import { fileService, savedataService } from "@/services/invoke";
+import {
+	type BackupInfo,
+	fileService,
+	savedataService,
+} from "@/services/invoke";
 
 export async function createGameSavedataBackup(
 	gameId: number,
 	saveDataPath: string,
-): Promise<{ folder_name: string; backup_time: number; file_size: number }> {
+): Promise<BackupInfo> {
 	try {
 		return await savedataService.createBackup(gameId, saveDataPath);
 	} catch (error) {

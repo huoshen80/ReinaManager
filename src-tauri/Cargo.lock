@@ -11,6 +11,7 @@ dependencies = [
  "base64 0.23.1",
  "blake3",
  "chrono",
+ "crc32fast",
  "dotenvy",
  "getrandom 0.4.3",
  "hickory-proto",

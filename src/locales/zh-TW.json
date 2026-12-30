@@ -740,6 +740,7 @@
 				"autoSave": "自動備份",
 				"backupFailed": "備份失敗",
 				"backupHistory": "備份歷史",
+				"backupSkippedNoChanges": "存檔內容無變化，已跳過備份",
 				"backupSuccess": "備份建立成功",
 				"backupTime": "備份時間",
 				"cleanupWarning": "備份清理提示",
