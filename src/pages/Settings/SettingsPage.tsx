@@ -30,6 +30,7 @@ import {
 import {
 	CoverCleanupSettings,
 	DatabaseBackupSettings,
+	GameSavedataSettings,
 } from "./MaintenanceSettings";
 import { SettingsDivider, SettingsGroup } from "./SettingsLayout";
 import {
@@ -240,6 +241,8 @@ export const Settings: React.FC = () => {
 								{t("pages.Settings.pathSettings.openModal", "打开路径设置")}
 							</Button>
 						</SettingsGroup>
+						<SettingsDivider />
+						<GameSavedataSettings />
 						<SettingsDivider />
 						<DatabaseBackupSettings />
 					</>

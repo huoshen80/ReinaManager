@@ -371,6 +371,14 @@
 			"openGameFolder": "ゲームフォルダを開く",
 			"startGame": "ゲームを起動"
 		},
+		"SavePathPrompt": {
+			"description": "「{{name}}」にはセーブパスがまだ設定されていません。今すぐ選択して保存しますか？",
+			"save": "保存",
+			"saved": "セーブパスを保存しました",
+			"saveFailed": "セーブパスの保存に失敗しました",
+			"skip": "今はしない",
+			"title": "ゲームのセーブパスを設定"
+		},
 		"SearchBox": {
 			"search": "検索"
 		},
@@ -1140,6 +1148,13 @@
 				"summary": "あらすじのソース順序",
 				"title": "タイトルのソース順序",
 				"titleHint": "原題と中国語タイトルをそれぞれこの順序で選択し、ない場合は次のソースを使用します。"
+			},
+			"gameSavedata": {
+				"autoBackupOnGameExit": "ゲーム終了時にセーブデータを自動バックアップ",
+				"autoBackupOnGameExitDescription": "ゲーム終了後にプレイ時間が記録されたとき、セーブパス設定済みのゲームを自動でバックアップします（変更がない場合はスキップ）。",
+				"promptSavePathOnGameExit": "ゲーム終了時にセーブパスを自動で確認",
+				"promptSavePathOnGameExitDescription": "セーブパス未設定のゲームが終了したとき、自動で選択・保存のダイアログを表示します。",
+				"title": "ゲームセーブバックアップ"
 			},
 			"getToken": "トークンを取得",
 			"hikarinagiAuth": {

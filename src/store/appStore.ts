@@ -119,6 +119,9 @@ export interface AppState {
 	autoBackupLastSuccessAt: number | null;
 	autoBackupLastScheduledAttemptAt: number | null;
 	autoBackupLastError: string | null;
+	autoBackupSavedataOnGameExit: boolean;
+	promptSavePathOnGameExit: boolean;
+	pendingSavePathPromptGameId: number | null;
 	setScheduledBackupEnabled: (enabled: boolean) => void;
 	setScheduledBackupIntervalHours: (hours: number) => void;
 	setAutoBackupOnExit: (enabled: boolean) => void;
@@ -129,6 +132,9 @@ export interface AppState {
 		successAt: number | null,
 		error: string | null,
 	) => void;
+	setAutoBackupSavedataOnGameExit: (enabled: boolean) => void;
+	setPromptSavePathOnGameExit: (enabled: boolean) => void;
+	setPendingSavePathPromptGameId: (gameId: number | null) => void;
 
 	// UI 操作方法
 	setSelectedGameId: (id: number | null) => void;
@@ -376,6 +382,9 @@ export const useStore = create<AppState>()(
 			autoBackupOnExit: false,
 			exitBackupMinIntervalHours: 6,
 			autoBackupRetentionCount: 7,
+			autoBackupSavedataOnGameExit: false,
+			promptSavePathOnGameExit: false,
+			pendingSavePathPromptGameId: null,
 			autoBackupLastSuccessAt: null,
 			autoBackupLastScheduledAttemptAt: null,
 			autoBackupLastError: null,
@@ -389,6 +398,12 @@ export const useStore = create<AppState>()(
 			},
 			setAutoBackupOnExit: (enabled: boolean) =>
 				set({ autoBackupOnExit: enabled }),
+			setAutoBackupSavedataOnGameExit: (enabled: boolean) =>
+				set({ autoBackupSavedataOnGameExit: enabled }),
+			setPromptSavePathOnGameExit: (enabled: boolean) =>
+				set({ promptSavePathOnGameExit: enabled }),
+			setPendingSavePathPromptGameId: (gameId: number | null) =>
+				set({ pendingSavePathPromptGameId: gameId }),
 			setExitBackupMinIntervalHours: (hours: number) => {
 				const nextHours = Number.isFinite(hours) ? hours : 0;
 				set({
@@ -742,6 +757,8 @@ export const useStore = create<AppState>()(
 				skipCloseRemind: state.skipCloseRemind,
 				defaultCloseAction: state.defaultCloseAction,
 				autoBackupOnExit: state.autoBackupOnExit,
+				autoBackupSavedataOnGameExit: state.autoBackupSavedataOnGameExit,
+				promptSavePathOnGameExit: state.promptSavePathOnGameExit,
 				scheduledBackupEnabled: state.scheduledBackupEnabled,
 				scheduledBackupIntervalHours: state.scheduledBackupIntervalHours,
 				exitBackupMinIntervalHours: state.exitBackupMinIntervalHours,

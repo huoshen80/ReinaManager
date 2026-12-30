@@ -371,6 +371,14 @@
 			"openGameFolder": "開啟遊戲目錄",
 			"startGame": "啟動遊戲"
 		},
+		"SavePathPrompt": {
+			"description": "「{{name}}」尚未設定存檔路徑，是否現在選擇並保存？",
+			"save": "保存",
+			"saved": "存檔路徑已保存",
+			"saveFailed": "存檔路徑保存失敗",
+			"skip": "暫不設定",
+			"title": "設定遊戲存檔路徑"
+		},
 		"SearchBox": {
 			"search": "搜尋"
 		},
@@ -1140,6 +1148,13 @@
 				"summary": "簡介來源順序",
 				"title": "名稱來源順序",
 				"titleHint": "原名與中文名分別依此順序選取，缺少時使用下一來源。"
+			},
+			"gameSavedata": {
+				"autoBackupOnGameExit": "遊戲關閉時自動備份存檔",
+				"autoBackupOnGameExitDescription": "遊戲關閉並記錄遊玩時長後，自動備份已設定存檔路徑的遊戲；內容無變化時自動跳過。",
+				"promptSavePathOnGameExit": "遊戲關閉時自動詢問存檔路徑",
+				"promptSavePathOnGameExitDescription": "遊戲關閉時若尚未設定存檔路徑，自動彈窗提示選擇並保存。",
+				"title": "遊戲存檔備份"
 			},
 			"getToken": "獲取令牌",
 			"hikarinagiAuth": {

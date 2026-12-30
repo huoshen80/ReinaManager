@@ -384,6 +384,14 @@
 			"openGameFolder": "Open Game Folder",
 			"startGame": "Start Game"
 		},
+		"SavePathPrompt": {
+			"description": "\"{{name}}\" does not have a save path configured yet. Select and save it now?",
+			"save": "Save",
+			"saved": "Save path saved",
+			"saveFailed": "Failed to save path",
+			"skip": "Not now",
+			"title": "Set Game Save Path"
+		},
 		"SearchBox": {
 			"search": "Search"
 		},
@@ -1169,6 +1177,13 @@
 				"summary": "Description source order",
 				"title": "Title source order",
 				"titleHint": "Original and Chinese titles are selected independently in this order, falling back to the next source when missing."
+			},
+			"gameSavedata": {
+				"autoBackupOnGameExit": "Auto-backup save data on game exit",
+				"autoBackupOnGameExitDescription": "Automatically back up games with a configured save path after the game exits and playtime is recorded; unchanged saves are skipped.",
+				"promptSavePathOnGameExit": "Prompt for save path on game exit",
+				"promptSavePathOnGameExitDescription": "Automatically prompt to select and save the save path when a game exits without one configured.",
+				"title": "Game Save Backup"
 			},
 			"getToken": "Get Token",
 			"hikarinagiAuth": {
