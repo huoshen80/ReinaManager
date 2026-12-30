@@ -284,6 +284,16 @@
 			"pathSaveFailed": "保存路径失败",
 			"repairPathHint": "请选择当前的游戏启动文件，保存后将继续启动游戏。",
 			"reselectAndLaunch": "重新选择并启动",
+			"savedataCheck": {
+				"backupFile": "备份文件：{{file}}",
+				"cancel": "取消",
+				"keepLocalAndLaunch": "保留本地并启动",
+				"localMissing": "本地存档目录不存在或为空，但检测到可用备份：{{file}}。",
+				"localOlder": "本地存档时间（{{localTime}}）早于备份存档时间（{{backupTime}}），是否先恢复备份？",
+				"restoreAndLaunch": "恢复备份并启动",
+				"title": "启动前存档检查",
+				"unsyncedDiff": "本机尚无与最新备份（{{file}}）的同步记录，且本地存档内容与备份不同。本地时间：{{localTime}}，备份时间：{{backupTime}}。"
+			},
 			"selectExecutableFailed": "选择可执行文件失败",
 			"steamLaunchTargetMissing": "Steam 启动项无效，请重新关联",
 			"steamMonitorPathMissing": "Steam 游戏监控目录缺失，请重新关联",

@@ -284,6 +284,16 @@
 			"pathSaveFailed": "保存路徑失敗",
 			"repairPathHint": "請選擇目前的遊戲啟動檔案，儲存後將繼續啟動遊戲。",
 			"reselectAndLaunch": "重新選擇並啟動",
+			"savedataCheck": {
+				"backupFile": "備份檔案：{{file}}",
+				"cancel": "取消",
+				"keepLocalAndLaunch": "保留本地並啟動",
+				"localMissing": "本地存檔目錄不存在或為空，但偵測到可用備份：{{file}}。",
+				"localOlder": "本地存檔時間（{{localTime}}）早於備份存檔時間（{{backupTime}}），是否先還原備份？",
+				"restoreAndLaunch": "還原備份並啟動",
+				"title": "啟動前存檔檢查",
+				"unsyncedDiff": "本機尚無與最新備份（{{file}}）的同步記錄，且本地存檔內容與備份不同。本地時間：{{localTime}}，備份時間：{{backupTime}}。"
+			},
 			"selectExecutableFailed": "選擇可執行文件失敗",
 			"steamLaunchTargetMissing": "Steam 啟動項目無效，請重新關聯",
 			"steamMonitorPathMissing": "Steam 遊戲監控目錄缺失，請重新關聯",

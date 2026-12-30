@@ -16,6 +16,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { createGameSavedataBackup } from "@/services/fs/savedataBackup";
+import { setLastSyncedBackupId } from "@/services/fs/savedataSyncState";
 import { savedataService } from "@/services/invoke";
 import type { SavedataRecord } from "@/types";
 
@@ -160,6 +161,7 @@ function useRestoreBackup() {
 			return savedataService.restoreBackup(backup.id, savePath);
 		},
 		onSuccess: (result, variables) => {
+			setLastSyncedBackupId(variables.backup.game_id, variables.backup.id);
 			if (result.pre_restore_backup_created) {
 				queryClient.invalidateQueries({
 					queryKey: saveDataKeys.backups(variables.backup.game_id),

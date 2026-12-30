@@ -30,7 +30,6 @@ pub(in crate::backup::savedata) struct LegacyArchiveInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::backup::savedata) struct ArchiveContentSnapshot {
     pub root_kind: SaveEntryKind,
-    #[allow(dead_code)]
     pub latest_mtime: Option<i64>,
     pub files: BTreeMap<String, (u64, Option<u64>)>,
     pub dirs: BTreeSet<String>,
@@ -150,7 +149,6 @@ pub(in crate::backup::savedata) fn local_matches_snapshot(
     }
 }
 
-#[allow(dead_code)]
 pub(in crate::backup::savedata) fn local_latest_mtime(
     source_path: &Path,
 ) -> Result<Option<i64>, String> {
@@ -169,7 +167,6 @@ pub(in crate::backup::savedata) fn local_latest_mtime(
     Ok(latest_file.or(latest_dir))
 }
 
-#[allow(dead_code)]
 fn collect_latest_mtime(
     dir: &Path,
     latest_file: &mut Option<i64>,

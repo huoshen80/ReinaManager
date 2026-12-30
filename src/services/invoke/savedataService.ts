@@ -35,6 +35,21 @@ export interface SavedataBackupDeleteResult {
 	message: string | null;
 }
 
+export type PreLaunchSavedataCheckStatus =
+	| "ok"
+	| "local_missing"
+	| "local_older"
+	| "unsynced_diff";
+
+export interface PreLaunchSavedataCheckResult {
+	status: PreLaunchSavedataCheckStatus;
+	backup_id: number | null;
+	backup_file: string | null;
+	backup_time: number | null;
+	backup_content_mtime: number | null;
+	local_mtime: number | null;
+}
+
 class SavedataService extends BaseService {
 	/**
 	 * 创建存档备份
@@ -104,6 +119,19 @@ class SavedataService extends BaseService {
 	 */
 	async getSavedataRecords(gameId: number): Promise<SavedataRecord[]> {
 		return this.invoke<SavedataRecord[]>("get_savedata_records", { gameId });
+	}
+
+	async checkBeforeLaunch(
+		gameId: number,
+		lastSyncedBackupId?: number | null,
+	): Promise<PreLaunchSavedataCheckResult> {
+		return this.invoke<PreLaunchSavedataCheckResult>(
+			"check_savedata_before_launch",
+			{
+				gameId,
+				lastSyncedBackupId: lastSyncedBackupId ?? undefined,
+			},
+		);
 	}
 }
 

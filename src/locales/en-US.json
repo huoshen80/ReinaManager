@@ -296,6 +296,16 @@
 			"pathSaveFailed": "Failed to save path",
 			"repairPathHint": "Select the current game launch file. The game will launch after the path is saved.",
 			"reselectAndLaunch": "Select file and launch",
+			"savedataCheck": {
+				"backupFile": "Backup file: {{file}}",
+				"cancel": "Cancel",
+				"keepLocalAndLaunch": "Keep local and launch",
+				"localMissing": "Local save data is missing or empty, and an available backup was found: {{file}}.",
+				"localOlder": "Local save data ({{localTime}}) is older than the backup ({{backupTime}}). Restore the backup first?",
+				"restoreAndLaunch": "Restore and launch",
+				"title": "Pre-launch Save Check",
+				"unsyncedDiff": "This device has not synced the latest backup ({{file}}), and the local save data differs from it. Local: {{localTime}}, Backup: {{backupTime}}."
+			},
 			"selectExecutableFailed": "Failed to select executable file",
 			"steamLaunchTargetMissing": "The Steam launch item is invalid. Associate it again.",
 			"steamMonitorPathMissing": "The Steam monitoring folder is missing. Associate the launch item again.",

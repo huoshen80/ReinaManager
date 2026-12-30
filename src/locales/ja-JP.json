@@ -284,6 +284,16 @@
 			"pathSaveFailed": "パスの保存に失敗しました",
 			"repairPathHint": "現在のゲームの起動ファイルを選択してください。パスの保存後にゲームを起動します。",
 			"reselectAndLaunch": "選び直して起動",
+			"savedataCheck": {
+				"backupFile": "バックアップファイル：{{file}}",
+				"cancel": "キャンセル",
+				"keepLocalAndLaunch": "ローカルを維持して起動",
+				"localMissing": "ローカルのセーブデータが存在しないか空ですが、利用可能なバックアップが見つかりました：{{file}}。",
+				"localOlder": "ローカルのセーブデータ（{{localTime}}）がバックアップ（{{backupTime}}）より古いです。先に復元しますか？",
+				"restoreAndLaunch": "復元して起動",
+				"title": "起動前セーブデータ確認",
+				"unsyncedDiff": "この端末には最新バックアップ（{{file}}）の同期記録がなく、ローカルの内容と異なっています。ローカル：{{localTime}}、バックアップ：{{backupTime}}。"
+			},
 			"selectExecutableFailed": "実行ファイルの選択に失敗しました",
 			"steamLaunchTargetMissing": "Steam の起動項目が無効です。再度関連付けてください",
 			"steamMonitorPathMissing": "Steam ゲームの監視フォルダがありません。再度関連付けてください",

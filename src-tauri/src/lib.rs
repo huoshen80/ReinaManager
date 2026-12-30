@@ -13,8 +13,9 @@ mod utils;
 use backup::automatic::create_auto_backup;
 use backup::database::{backup_database, import_database, open_database_backup_folder};
 use backup::savedata::{
-    change_savedata_backup_root, create_savedata_backup, delete_savedata_backup,
-    delete_savedata_backup_record, open_savedata_backup_folder, restore_savedata_backup,
+    change_savedata_backup_root, check_savedata_before_launch, create_savedata_backup,
+    delete_savedata_backup, delete_savedata_backup_record, open_savedata_backup_folder,
+    restore_savedata_backup,
 };
 use database::*;
 use game::cover::assets::clean_unused_covers;
@@ -140,6 +141,7 @@ pub fn run() {
             complete_game_install_task,
             fail_game_install_metadata,
             change_savedata_backup_root,
+            check_savedata_before_launch,
             copy_file,
             create_savedata_backup,
             delete_savedata_backup,

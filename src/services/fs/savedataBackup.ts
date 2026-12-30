@@ -1,3 +1,4 @@
+import { setLastSyncedBackupId } from "@/services/fs/savedataSyncState";
 import {
 	type BackupInfo,
 	fileService,
@@ -9,7 +10,9 @@ export async function createGameSavedataBackup(
 	saveDataPath: string,
 ): Promise<BackupInfo> {
 	try {
-		return await savedataService.createBackup(gameId, saveDataPath);
+		const info = await savedataService.createBackup(gameId, saveDataPath);
+		setLastSyncedBackupId(gameId, info.backup_id);
+		return info;
 	} catch (error) {
 		console.error("创建游戏存档备份失败:", error);
 		throw error;
