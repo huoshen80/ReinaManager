@@ -33,12 +33,14 @@ import { SelectedGameGuard } from "@/components/SelectedGameGuard";
 import { useUpdateGame } from "@/hooks/queries/useGames";
 import { useSaveDataResources } from "@/hooks/queries/useSavedata";
 import { snackbar } from "@/providers/snackBar";
-import { handleFolder, handleSaveDataFile } from "@/services/fs/fileDialog";
 import {
 	openGameBackupFolder,
 	openGameSaveDataFolder,
+	pickFoldedSaveDataDirectory,
+	pickFoldedSaveDataFile,
 } from "@/services/fs/savedataBackup";
-import { fileService, savedataService } from "@/services/invoke";
+import { savedataService } from "@/services/invoke";
+import { useStore } from "@/store/appStore";
 import type { GameData, SavedataRecord } from "@/types";
 import { getUserErrorMessage } from "@/utils/errors";
 import { formatFileSize } from "@/utils/fileSize";
@@ -73,6 +75,9 @@ export const SaveData: React.FC = () => {
 function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 	const updateGameMutation = useUpdateGame();
 	const { t } = useTranslation();
+	const globalAutoBackupOnGameExit = useStore(
+		(s) => s.autoBackupSavedataOnGameExit,
+	);
 	const originalAutoSaveEnabled = selectedGame.autosave === 1;
 	const originalSaveDataPath = selectedGame.savepath || "";
 	const originalMaxBackups = selectedGame.maxbackups ?? 20;
@@ -169,24 +174,16 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 
 	// 选择存档文件夹
 	const handleSelectSaveDataPath = async () => {
-		const selectedPath = await handleFolder(selectedGame.localpath ?? "");
-		if (selectedPath) {
-			const folded = await fileService.foldSavedataPath(
-				selectedPath,
-				selectedGame.localpath,
-			);
+		const folded = await pickFoldedSaveDataDirectory(selectedGame.localpath);
+		if (folded) {
 			setSaveDataPath(folded);
 		}
 	};
 
 	// 选择单个存档文件，不限制扩展名
 	const handleSelectSaveDataFilePath = async () => {
-		const selectedPath = await handleSaveDataFile(selectedGame.localpath ?? "");
-		if (selectedPath) {
-			const folded = await fileService.foldSavedataPath(
-				selectedPath,
-				selectedGame.localpath,
-			);
+		const folded = await pickFoldedSaveDataFile(selectedGame.localpath);
+		if (folded) {
 			setSaveDataPath(folded);
 		}
 	};
@@ -403,16 +400,27 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 						<Stack spacing={2}>
 							{/* 自动备份开关和最大备份数量 */}
 							<Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-								<FormControlLabel
-									control={
-										<Switch
-											checked={autoSaveEnabled}
-											onChange={(e) => setAutoSaveEnabled(e.target.checked)}
-											disabled={!saveDataPath}
-										/>
+								<Tooltip
+									title={
+										globalAutoBackupOnGameExit
+											? t(
+													"pages.Detail.Backup.controlledByGlobalAutoSave",
+													"已由全局设置统一开启",
+												)
+											: ""
 									}
-									label={t("pages.Detail.Backup.autoSave", "自动备份")}
-								/>
+								>
+									<FormControlLabel
+										control={
+											<Switch
+												checked={globalAutoBackupOnGameExit || autoSaveEnabled}
+												onChange={(e) => setAutoSaveEnabled(e.target.checked)}
+												disabled={!saveDataPath || globalAutoBackupOnGameExit}
+											/>
+										}
+										label={t("pages.Detail.Backup.autoSave", "自动备份")}
+									/>
+								</Tooltip>
 
 								<TextField
 									label={t("pages.Detail.Backup.maxBackups", "最大备份数量")}

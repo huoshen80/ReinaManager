@@ -582,7 +582,7 @@ export const GameSavedataSettings = () => {
 				)}
 				description={t(
 					"pages.Settings.gameSavedata.autoBackupOnGameExitDescription",
-					"游戏关闭并记录游玩时长后，自动备份已配置存档路径的游戏；内容无变化时自动跳过。",
+					"开启后将覆盖各游戏的单独自动备份开关，游戏关闭并记录游玩时长后自动备份已配置存档路径的游戏；内容无变化时自动跳过。",
 				)}
 			>
 				<Switch

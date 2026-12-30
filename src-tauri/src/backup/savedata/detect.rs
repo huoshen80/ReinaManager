@@ -32,34 +32,20 @@ const EXCLUDED_DIRS: &[&str] = &[
     "code",
     "electron",
     "cef",
-    "webview2",
-    "ebwebview",
     "antigravity",
     "cursor",
     "steam",
-    "steamwebhelper",
     "nvidia",
     "nvidia corporation",
     "amd",
     "intel",
     "directx",
-    "d3dscache",
-    "glcache",
-    "vkcache",
     "vulkan",
     "mesa",
     "fontconfig",
     "shader",
-    "shadercache",
     "temp",
     "tmp",
-    "cache",
-    "caches",
-    "gpucache",
-    "code cache",
-    "crashdumps",
-    "crashpad",
-    "crashreports",
     "logs",
     "log",
     "packages",
@@ -395,8 +381,9 @@ fn detect_engine_candidates(
     }
 
     for rel in COMMON_ENGINE_SAVE_SUBDIRS {
-        let candidate_dir = game_dir.join(rel);
-        if let Some(candidate) = build_engine_candidate(&candidate_dir, 95, &overrides) {
+        if let Some(candidate_dir) = find_subdir_case_insensitive(game_dir, rel)
+            && let Some(candidate) = build_engine_candidate(&candidate_dir, 95, &overrides)
+        {
             results.push(candidate);
         }
     }
@@ -844,16 +831,23 @@ fn is_dangerous_path(path: &Path, dangerous_roots: &[PathBuf]) -> bool {
         .any(|danger| paths_equal(path, danger))
 }
 
+fn find_subdir_case_insensitive(base: &Path, rel: &str) -> Option<PathBuf> {
+    let mut current = base.to_path_buf();
+    for segment in rel.split('/') {
+        let entries = fs::read_dir(&current).ok()?;
+        let next = entries.flatten().find_map(|entry| {
+            let name = entry.file_name();
+            name.to_str()
+                .filter(|s| s.eq_ignore_ascii_case(segment))
+                .map(|_| entry.path())
+        })?;
+        current = next;
+    }
+    Some(current)
+}
+
 fn paths_equal(left: &Path, right: &Path) -> bool {
-    #[cfg(windows)]
-    {
-        left.to_string_lossy()
-            .eq_ignore_ascii_case(&right.to_string_lossy())
-    }
-    #[cfg(not(windows))]
-    {
-        left == right
-    }
+    candidate_key(&left.to_string_lossy()) == candidate_key(&right.to_string_lossy())
 }
 
 fn path_starts_with(path: &Path, prefix: &Path) -> bool {

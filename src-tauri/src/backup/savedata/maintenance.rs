@@ -1567,6 +1567,20 @@ pub(super) async fn resolve_savedata_backup_root(
     resolve_configured_backup_root(settings.save_root_path_value())
 }
 
+pub(super) async fn resolve_game_save_path_for_id(
+    db: &DatabaseConnection,
+    game_id: i32,
+    raw_path: &str,
+) -> Result<PathBuf, String> {
+    let game_dir = GamesRepository::find_by_id(db, game_id)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|game| game.localpath);
+    crate::utils::fs::resolve_game_save_path(raw_path, game_dir.as_deref())
+        .map_err(|error| error.to_string())
+}
+
 #[command]
 pub async fn open_savedata_backup_folder(
     db: State<'_, DatabaseConnection>,

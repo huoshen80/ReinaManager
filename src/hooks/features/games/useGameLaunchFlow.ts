@@ -1,5 +1,5 @@
 import { useDialogs } from "@toolpad/core/useDialogs";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { LaunchPathRepairDialog } from "@/components/LaunchPathRepairDialog";
 import { PreLaunchSavedataDialog } from "@/components/PreLaunchSavedataDialog";
@@ -23,6 +23,7 @@ export function useGameLaunchFlow() {
 	const dialogs = useDialogs();
 	const { mutateAsync: updateGame } = useUpdateGame();
 	const launchGame = useGamePlayStore((s) => s.launchGame);
+	const inFlightLaunchIdsRef = useRef<Set<number>>(new Set());
 
 	const syncLocalPath = useCallback(
 		async (game: GameData) => {
@@ -137,6 +138,9 @@ export function useGameLaunchFlow() {
 
 	const runLaunch = useCallback(
 		async (game: GameData) => {
+			// 防止启动前检查或恢复期间双击触发重复弹窗和并发恢复。
+			if (inFlightLaunchIdsRef.current.has(game.id)) return;
+			inFlightLaunchIdsRef.current.add(game.id);
 			try {
 				if (game.launch_type === "steam") {
 					if (!game.steam_launch_id) {
@@ -174,6 +178,8 @@ export function useGameLaunchFlow() {
 				snackbar.error(
 					`${t("components.LaunchModal.launchFailed", "游戏启动失败:")}: ${getUserErrorMessage(error, t)}`,
 				);
+			} finally {
+				inFlightLaunchIdsRef.current.delete(game.id);
 			}
 		},
 		[checkSavedataBeforeLaunch, executeLaunch, syncLocalPath, t],

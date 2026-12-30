@@ -776,6 +776,7 @@
 				"confirmRestore": "確定要恢復備份",
 				"confirmRestoreButton": "恢復",
 				"confirmRestoreSuffix": " 嗎？這將覆蓋當前存檔，建議在恢復前先建立新備份。",
+				"controlledByGlobalAutoSave": "已由全域設定統一開啟",
 				"createBackup": "建立備份",
 				"creating": "正在建立備份...",
 				"deleteFailed": "刪除失敗",
@@ -1159,7 +1160,7 @@
 			},
 			"gameSavedata": {
 				"autoBackupOnGameExit": "遊戲關閉時自動備份存檔",
-				"autoBackupOnGameExitDescription": "遊戲關閉並記錄遊玩時長後，自動備份已設定存檔路徑的遊戲；內容無變化時自動跳過。",
+				"autoBackupOnGameExitDescription": "開啟後將覆蓋各遊戲的單獨自動備份開關，遊戲關閉並記錄遊玩時長後自動備份已設定存檔路徑的遊戲；內容無變化時自動跳過。",
 				"promptSavePathOnGameExit": "遊戲關閉時自動詢問存檔路徑",
 				"promptSavePathOnGameExitDescription": "遊戲關閉時若尚未設定存檔路徑，自動彈窗提示選擇並保存。",
 				"title": "遊戲存檔備份"

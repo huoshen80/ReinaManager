@@ -3,11 +3,11 @@ use super::archive::{
     local_matches_snapshot,
 };
 use super::maintenance::{
-    acquire_savedata_backup_operation_lock, cleanup_old_backups, resolve_savedata_backup_root,
+    acquire_savedata_backup_operation_lock, cleanup_old_backups, resolve_game_save_path_for_id,
+    resolve_savedata_backup_root,
 };
 use crate::backup::common::next_backup_filename as allocate_backup_filename;
 use crate::database::repository::games_repository::GamesRepository;
-use crate::utils::fs::resolve_game_save_path;
 use chrono::Utc;
 use sea_orm::DatabaseConnection;
 use serde::Serialize;
@@ -34,12 +34,8 @@ pub async fn create_savedata_backup(
 ) -> Result<BackupInfo, String> {
     let _operation_guard = acquire_savedata_backup_operation_lock().await;
     let game_id = i32::try_from(game_id).map_err(|_| "游戏 ID 超出数据库范围".to_string())?;
-    let game_dir = GamesRepository::find_by_id(&db, game_id)
+    let source_path = resolve_game_save_path_for_id(&db, game_id, &source_path)
         .await
-        .ok()
-        .flatten()
-        .and_then(|game| game.localpath);
-    let source_path = resolve_game_save_path(&source_path, game_dir.as_deref())
         .map_err(|error| format!("存档路径解析失败: {error}"))?;
     create_savedata_backup_unlocked(&db, game_id, &source_path).await
 }

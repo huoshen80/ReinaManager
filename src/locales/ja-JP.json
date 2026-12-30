@@ -776,6 +776,7 @@
 				"confirmRestore": "バックアップを復元してもよろしいですか",
 				"confirmRestoreButton": "復元",
 				"confirmRestoreSuffix": "？現在のセーブデータが上書きされます。復元前に新しいバックアップを作成することをお勧めします。",
+				"controlledByGlobalAutoSave": "全体設定で有効化されています",
 				"createBackup": "バックアップを作成",
 				"creating": "バックアップを作成中...",
 				"deleteFailed": "削除に失敗しました",
@@ -1159,7 +1160,7 @@
 			},
 			"gameSavedata": {
 				"autoBackupOnGameExit": "ゲーム終了時にセーブデータを自動バックアップ",
-				"autoBackupOnGameExitDescription": "ゲーム終了後にプレイ時間が記録されたとき、セーブパス設定済みのゲームを自動でバックアップします（変更がない場合はスキップ）。",
+				"autoBackupOnGameExitDescription": "有効にするとゲームごとの自動バックアップ設定を上書きし、終了後にプレイ時間が記録されたときセーブパス設定済みのゲームを自動バックアップします（変更がない場合はスキップ）。",
 				"promptSavePathOnGameExit": "ゲーム終了時にセーブパスを自動で確認",
 				"promptSavePathOnGameExitDescription": "セーブパス未設定のゲームが終了したとき、自動で選択・保存のダイアログを表示します。",
 				"title": "ゲームセーブバックアップ"

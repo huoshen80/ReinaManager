@@ -21,32 +21,25 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { PathInput } from "@/components/PathInput";
-import { gameKeys } from "@/hooks/queries/useGames";
+import { useUpdateGame } from "@/hooks/queries/useGames";
 import { createBackupAndSync } from "@/hooks/queries/useSavedata";
 import { getDisplayGameData } from "@/metadata/data/dataTransform";
 import { queryClient } from "@/providers/queryClient";
 import { snackbar } from "@/providers/snackBar";
-import { handleFolder, handleSaveDataFile } from "@/services/fs/fileDialog";
-import { fileService, gameService, savedataService } from "@/services/invoke";
+import {
+	pickFoldedSaveDataDirectory,
+	pickFoldedSaveDataFile,
+} from "@/services/fs/savedataBackup";
+import { gameService, savedataService } from "@/services/invoke";
 import type { SavedataCandidate } from "@/services/invoke/savedataService";
 import { useStore } from "@/store/appStore";
 import type { FullGameData } from "@/types";
 import { getUserErrorMessage } from "@/utils/errors";
 import { getGameDisplayName } from "@/utils/game";
 
-function resolvePromptGameName(game: FullGameData | null): string {
-	if (!game) return "";
-	const displayName = getGameDisplayName(getDisplayGameData(game)).trim();
-	if (displayName) return displayName;
-	const folderName = game.localpath
-		?.replace(/[\\/]+$/, "")
-		.split(/[\\/]/)
-		.pop();
-	return folderName || `#${game.id}`;
-}
-
 export function SavePathPromptHandler() {
 	const { t } = useTranslation();
+	const updateGameMutation = useUpdateGame();
 	const { pendingPrompt, setPendingPrompt } = useStore(
 		useShallow((s) => ({
 			pendingPrompt: s.pendingSavePathPrompt,
@@ -115,24 +108,16 @@ export function SavePathPromptHandler() {
 
 	const handlePickDirectory = async () => {
 		if (!game) return;
-		const selected = await handleFolder(game.localpath ?? "");
-		if (selected) {
-			const folded = await fileService.foldSavedataPath(
-				selected,
-				game.localpath,
-			);
+		const folded = await pickFoldedSaveDataDirectory(game.localpath);
+		if (folded) {
 			setSavePath(folded);
 		}
 	};
 
 	const handlePickFile = async () => {
 		if (!game) return;
-		const selected = await handleSaveDataFile(game.localpath ?? "");
-		if (selected) {
-			const folded = await fileService.foldSavedataPath(
-				selected,
-				game.localpath,
-			);
+		const folded = await pickFoldedSaveDataFile(game.localpath);
+		if (folded) {
 			setSavePath(folded);
 		}
 	};
@@ -143,8 +128,10 @@ export function SavePathPromptHandler() {
 		if (!trimmed) return;
 		setSaving(true);
 		try {
-			await gameService.updateGame(game.id, { savepath: trimmed });
-			await queryClient.invalidateQueries({ queryKey: gameKeys.all });
+			await updateGameMutation.mutateAsync({
+				gameId: game.id,
+				updates: { savepath: trimmed },
+			});
 			snackbar.success(t("components.SavePathPrompt.saved", "存档路径已保存"));
 			if (
 				useStore.getState().autoBackupSavedataOnGameExit ||
@@ -176,7 +163,7 @@ export function SavePathPromptHandler() {
 		}
 	};
 
-	const displayName = resolvePromptGameName(game);
+	const displayName = game ? getGameDisplayName(getDisplayGameData(game)) : "";
 
 	return (
 		<Dialog open={Boolean(game)} onClose={handleClose} maxWidth="sm" fullWidth>

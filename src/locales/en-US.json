@@ -804,6 +804,7 @@
 				"confirmRestore": "Are you sure you want to restore the backup",
 				"confirmRestoreButton": "Restore",
 				"confirmRestoreSuffix": "? This will overwrite your current save data. It's recommended to create a new backup before restoring.",
+				"controlledByGlobalAutoSave": "Enabled globally in settings",
 				"createBackup": "Create Backup",
 				"creating": "Creating backup...",
 				"deleteFailed": "Delete failed",
@@ -1189,7 +1190,7 @@
 			},
 			"gameSavedata": {
 				"autoBackupOnGameExit": "Auto-backup save data on game exit",
-				"autoBackupOnGameExitDescription": "Automatically back up games with a configured save path after the game exits and playtime is recorded; unchanged saves are skipped.",
+				"autoBackupOnGameExitDescription": "Overrides per-game auto-backup switches and backs up games with a configured save path after exit and playtime recording; unchanged saves are skipped.",
 				"promptSavePathOnGameExit": "Prompt for save path on game exit",
 				"promptSavePathOnGameExitDescription": "Automatically prompt to select and save the save path when a game exits without one configured.",
 				"title": "Game Save Backup"

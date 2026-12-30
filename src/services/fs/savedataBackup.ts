@@ -1,9 +1,24 @@
+import { handleFolder, handleSaveDataFile } from "@/services/fs/fileDialog";
 import { setLastSyncedBackupId } from "@/services/fs/savedataSyncState";
 import {
 	type BackupInfo,
 	fileService,
 	savedataService,
 } from "@/services/invoke";
+
+export async function pickFoldedSaveDataDirectory(
+	gameDir?: string | null,
+): Promise<string | null> {
+	const selected = await handleFolder(gameDir ?? "");
+	return selected ? fileService.foldSavedataPath(selected, gameDir) : null;
+}
+
+export async function pickFoldedSaveDataFile(
+	gameDir?: string | null,
+): Promise<string | null> {
+	const selected = await handleSaveDataFile(gameDir ?? "");
+	return selected ? fileService.foldSavedataPath(selected, gameDir) : null;
+}
 
 export async function createGameSavedataBackup(
 	gameId: number,
