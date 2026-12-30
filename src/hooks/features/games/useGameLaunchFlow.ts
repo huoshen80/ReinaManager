@@ -1,7 +1,8 @@
 import { useDialogs } from "@toolpad/core/useDialogs";
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { LaunchPathRepairDialog } from "@/components/LaunchPathRepairDialog";
+import { PreLaunchSavedataDialog } from "@/components/PreLaunchSavedataDialog";
 import { useUpdateGame } from "@/hooks/queries/useGames";
 import { saveDataKeys } from "@/hooks/queries/useSavedata";
 import { queryClient } from "@/providers/queryClient";
@@ -17,19 +18,11 @@ import { useGamePlayStore } from "@/store/gamePlayStore";
 import type { GameData, UpdateGameParams } from "@/types";
 import { getUserErrorMessage } from "@/utils/errors";
 
-export interface PendingSavedataCheck {
-	game: GameData;
-	check: PreLaunchSavedataCheckResult;
-}
-
 export function useGameLaunchFlow() {
 	const { t } = useTranslation();
 	const dialogs = useDialogs();
 	const { mutateAsync: updateGame } = useUpdateGame();
 	const launchGame = useGamePlayStore((s) => s.launchGame);
-	const [pendingSavedataCheck, setPendingSavedataCheck] =
-		useState<PendingSavedataCheck | null>(null);
-	const [isRestoringPreLaunch, setIsRestoringPreLaunch] = useState(false);
 
 	const syncLocalPath = useCallback(
 		async (game: GameData) => {
@@ -67,6 +60,61 @@ export function useGameLaunchFlow() {
 		[t, updateGame],
 	);
 
+	const checkSavedataBeforeLaunch = useCallback(
+		async (game: GameData) => {
+			const savepath = game.savepath?.trim();
+			if (!savepath) return true;
+
+			let result: PreLaunchSavedataCheckResult;
+			try {
+				result = await savedataService.checkBeforeLaunch(
+					game.id,
+					getLastSyncedBackupId(game.id),
+				);
+			} catch (error) {
+				console.warn("启动前存档检查失败，继续启动:", error);
+				return true;
+			}
+
+			if (result.status === "ok" || !result.backup_id) return true;
+
+			const action = await dialogs.open(PreLaunchSavedataDialog, result);
+			if (action === "cancel") return false;
+			if (action === "keep") {
+				setLastSyncedBackupId(game.id, result.backup_id);
+				return true;
+			}
+
+			try {
+				const restoreResult = await savedataService.restoreBackup(
+					result.backup_id,
+					savepath,
+				);
+				setLastSyncedBackupId(game.id, result.backup_id);
+				if (restoreResult.pre_restore_backup_created) {
+					await Promise.all([
+						queryClient.invalidateQueries({
+							queryKey: saveDataKeys.backups(game.id),
+						}),
+						queryClient.invalidateQueries({
+							queryKey: saveDataKeys.backupCount(game.id),
+						}),
+					]);
+				}
+				snackbar.success(
+					`${t("pages.Detail.Backup.restoreSuccess", "存档恢复成功")}: ${restoreResult.restored_path}`,
+				);
+				return true;
+			} catch (error) {
+				snackbar.error(
+					`${t("pages.Detail.Backup.restoreFailed", "恢复失败")}: ${getUserErrorMessage(error, t)}`,
+				);
+				return false;
+			}
+		},
+		[dialogs, t],
+	);
+
 	const executeLaunch = useCallback(
 		async (game: GameData) => {
 			let result = await launchGame(game.id);
@@ -86,23 +134,6 @@ export function useGameLaunchFlow() {
 		},
 		[dialogs, launchGame, syncLocalPath],
 	);
-
-	const checkSavedataBeforeLaunch = useCallback(async (game: GameData) => {
-		if (!game.savepath?.trim()) return true;
-		try {
-			const result = await savedataService.checkBeforeLaunch(
-				game.id,
-				getLastSyncedBackupId(game.id),
-			);
-			if (result.status !== "ok" && result.backup_id) {
-				setPendingSavedataCheck({ game, check: result });
-				return false;
-			}
-		} catch (error) {
-			console.warn("启动前存档检查失败，继续启动:", error);
-		}
-		return true;
-	}, []);
 
 	const runLaunch = useCallback(
 		async (game: GameData) => {
@@ -127,8 +158,7 @@ export function useGameLaunchFlow() {
 						return;
 					}
 
-					const shouldProceed = await checkSavedataBeforeLaunch(game);
-					if (!shouldProceed) return;
+					if (!(await checkSavedataBeforeLaunch(game))) return;
 					await executeLaunch(game);
 					return;
 				}
@@ -138,8 +168,7 @@ export function useGameLaunchFlow() {
 					if (!synced) return;
 				}
 
-				const shouldProceed = await checkSavedataBeforeLaunch(game);
-				if (!shouldProceed) return;
+				if (!(await checkSavedataBeforeLaunch(game))) return;
 				await executeLaunch(game);
 			} catch (error) {
 				snackbar.error(
@@ -150,64 +179,8 @@ export function useGameLaunchFlow() {
 		[checkSavedataBeforeLaunch, executeLaunch, syncLocalPath, t],
 	);
 
-	const resolvePreLaunchSavedata = useCallback(
-		async (action: "restore" | "keep" | "cancel") => {
-			if (!pendingSavedataCheck) return;
-			const { game, check } = pendingSavedataCheck;
-			if (action === "cancel") {
-				setPendingSavedataCheck(null);
-				return;
-			}
-			if (action === "keep") {
-				if (check.backup_id) {
-					setLastSyncedBackupId(game.id, check.backup_id);
-				}
-				setPendingSavedataCheck(null);
-				await executeLaunch(game);
-				return;
-			}
-			if (!check.backup_id || !game.savepath) {
-				setPendingSavedataCheck(null);
-				return;
-			}
-			setIsRestoringPreLaunch(true);
-			try {
-				const restoreResult = await savedataService.restoreBackup(
-					check.backup_id,
-					game.savepath,
-				);
-				setLastSyncedBackupId(game.id, check.backup_id);
-				if (restoreResult.pre_restore_backup_created) {
-					await Promise.all([
-						queryClient.invalidateQueries({
-							queryKey: saveDataKeys.backups(game.id),
-						}),
-						queryClient.invalidateQueries({
-							queryKey: saveDataKeys.backupCount(game.id),
-						}),
-					]);
-				}
-				snackbar.success(
-					`${t("pages.Detail.Backup.restoreSuccess", "存档恢复成功")}: ${restoreResult.restored_path}`,
-				);
-				setPendingSavedataCheck(null);
-				await executeLaunch(game);
-			} catch (error) {
-				snackbar.error(
-					`${t("pages.Detail.Backup.restoreFailed", "恢复失败")}: ${getUserErrorMessage(error, t)}`,
-				);
-			} finally {
-				setIsRestoringPreLaunch(false);
-			}
-		},
-		[executeLaunch, pendingSavedataCheck, t],
-	);
-
 	return {
 		launchGame: runLaunch,
 		syncLocalPath,
-		pendingSavedataCheck,
-		isRestoringPreLaunch,
-		resolvePreLaunchSavedata,
 	};
 }

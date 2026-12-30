@@ -13,15 +13,7 @@ import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import StopIcon from "@mui/icons-material/Stop";
 import SyncIcon from "@mui/icons-material/Sync";
 import TimerIcon from "@mui/icons-material/Timer";
-import {
-	Button,
-	CircularProgress,
-	Dialog,
-	DialogActions,
-	DialogContent,
-	DialogTitle,
-	Typography,
-} from "@mui/material";
+import { Button, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
@@ -86,13 +78,7 @@ interface LaunchModalContentProps {
 function LaunchModalContent({ selectedGame }: LaunchModalContentProps) {
 	const { t } = useTranslation();
 	const selectedGameId = selectedGame.id;
-	const {
-		launchGame,
-		syncLocalPath,
-		pendingSavedataCheck,
-		isRestoringPreLaunch,
-		resolvePreLaunchSavedata,
-	} = useGameLaunchFlow();
+	const { launchGame, syncLocalPath } = useGameLaunchFlow();
 	const { stopGame, isThisGameRunning, realTimeState } = useGamePlayStore(
 		useShallow((s) => ({
 			stopGame: s.stopGame,
@@ -244,108 +230,5 @@ function LaunchModalContent({ selectedGame }: LaunchModalContentProps) {
 		}
 	})();
 
-	const formatCheckTime = (timestamp: number | null) =>
-		timestamp ? new Date(timestamp * 1000).toLocaleString() : "-";
-
-	const savedataCheckMessage = (() => {
-		if (!pendingSavedataCheck) return "";
-		const { status, backup_file, backup_content_mtime, local_mtime } =
-			pendingSavedataCheck.check;
-		if (status === "local_missing") {
-			return t(
-				"components.LaunchModal.savedataCheck.localMissing",
-				"本地存档目录不存在或为空，但检测到可用备份：{{file}}。",
-				{ file: backup_file ?? "" },
-			);
-		}
-		if (status === "local_older") {
-			return t(
-				"components.LaunchModal.savedataCheck.localOlder",
-				"本地存档时间（{{localTime}}）早于备份存档时间（{{backupTime}}），是否先恢复备份？",
-				{
-					localTime: formatCheckTime(local_mtime),
-					backupTime: formatCheckTime(backup_content_mtime),
-				},
-			);
-		}
-		return t(
-			"components.LaunchModal.savedataCheck.unsyncedDiff",
-			"本机尚无与最新备份（{{file}}）的同步记录，且本地存档内容与备份不同。本地时间：{{localTime}}，备份时间：{{backupTime}}。",
-			{
-				file: backup_file ?? "",
-				localTime: formatCheckTime(local_mtime),
-				backupTime: formatCheckTime(backup_content_mtime),
-			},
-		);
-	})();
-
-	return (
-		<>
-			{content}
-			<Dialog
-				open={Boolean(pendingSavedataCheck)}
-				onClose={() => {
-					if (!isRestoringPreLaunch) {
-						void resolvePreLaunchSavedata("cancel");
-					}
-				}}
-				maxWidth="sm"
-				fullWidth
-			>
-				<DialogTitle>
-					{t("components.LaunchModal.savedataCheck.title", "启动前存档检查")}
-				</DialogTitle>
-				<DialogContent>
-					<Typography variant="body2" className="leading-relaxed">
-						{savedataCheckMessage}
-					</Typography>
-					{pendingSavedataCheck?.check.backup_file ? (
-						<Typography
-							variant="caption"
-							color="text.secondary"
-							className="mt-2 block"
-						>
-							{t(
-								"components.LaunchModal.savedataCheck.backupFile",
-								"备份文件：{{file}}",
-								{
-									file: pendingSavedataCheck.check.backup_file,
-								},
-							)}
-						</Typography>
-					) : null}
-				</DialogContent>
-				<DialogActions>
-					<Button
-						onClick={() => void resolvePreLaunchSavedata("cancel")}
-						disabled={isRestoringPreLaunch}
-					>
-						{t("components.LaunchModal.savedataCheck.cancel", "取消")}
-					</Button>
-					<Button
-						onClick={() => void resolvePreLaunchSavedata("keep")}
-						disabled={isRestoringPreLaunch}
-					>
-						{t(
-							"components.LaunchModal.savedataCheck.keepLocalAndLaunch",
-							"保留本地并启动",
-						)}
-					</Button>
-					<Button
-						variant="contained"
-						onClick={() => void resolvePreLaunchSavedata("restore")}
-						disabled={isRestoringPreLaunch}
-						startIcon={
-							isRestoringPreLaunch ? <CircularProgress size={16} /> : undefined
-						}
-					>
-						{t(
-							"components.LaunchModal.savedataCheck.restoreAndLaunch",
-							"恢复备份并启动",
-						)}
-					</Button>
-				</DialogActions>
-			</Dialog>
-		</>
-	);
+	return content;
 }
