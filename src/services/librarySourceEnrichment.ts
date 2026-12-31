@@ -17,6 +17,7 @@ import { getMetadataRequestContext } from "@/services/requestContext";
 import type {
 	FullGameData,
 	GameMetadataDraft,
+	GameSourceRecord,
 	SourceCandidateRecord,
 	SourceType,
 	UpdateGameParams,
@@ -37,6 +38,7 @@ export interface LibraryEnrichmentItem {
 	draft: GameMetadataDraft;
 	failedSources: SourceType[];
 	ambiguousSources: SourceType[];
+	skippedConflicts: string[];
 	conflicts: string[];
 	associationConflicts: string[];
 	error?: string;
@@ -68,6 +70,17 @@ function lookupId(game: FullGameData, source: (typeof identities)[number]) {
 		return id;
 }
 
+/** 旧版 Kungal 快照没有可用的关联 ID，只能用反查到的完整资料替换。 */
+export function isLegacyKun(
+	record: GameSourceRecord | SourceCandidateRecord | undefined,
+) {
+	return record?.source === "kun" && !record.external_id && record.data != null;
+}
+
+function needsMetadata(record?: GameSourceRecord) {
+	return record?.data == null || isLegacyKun(record);
+}
+
 export function canEnrichGame(
 	game: FullGameData,
 	enabled: readonly SourceType[],
@@ -86,7 +99,7 @@ export function canEnrichGame(
 		for (const source of providers) available.add(source);
 	}
 	return enabled.some(
-		(source) => available.has(source) && records.get(source)?.data == null,
+		(source) => available.has(source) && needsMetadata(records.get(source)),
 	);
 }
 
@@ -113,6 +126,7 @@ export function createLibraryEnrichmentItems(
 				},
 				failedSources: [],
 				ambiguousSources: [],
+				skippedConflicts: [],
 				conflicts: [],
 				associationConflicts: [],
 			}),
@@ -123,7 +137,7 @@ export function createLibraryEnrichmentItems(
 function idConflict(source: SourceType, old: string, next: string) {
 	return i18n.t(
 		"libraryEnrichment.idConflict",
-		"{{source}} 的 ID 不一致（{{old}} 与 {{next}}）",
+		"{{source}} 有两个不同的 ID（{{old}}、{{next}}），无法自动选择。",
 		{
 			source: getRuntimeSourceAdapter(source).label,
 			old,
@@ -132,7 +146,7 @@ function idConflict(source: SourceType, old: string, next: string) {
 	);
 }
 
-/** 只补缺失来源或已有 ID 的空资料，不刷新旧资料，也不写入运行配置。 */
+/** 只有缺少 ID 的旧版 Kungal 资料允许替换，其余来源只补缺。 */
 export function buildLibraryEnrichmentUpdate(
 	item: LibraryEnrichmentItem,
 	game: FullGameData,
@@ -141,7 +155,7 @@ export function buildLibraryEnrichmentUpdate(
 		const existing = game.sources.find((old) => old.source === record.source);
 		return (
 			!existing ||
-			(existing.data == null &&
+			(needsMetadata(existing) &&
 				record.data != null &&
 				(!existing.external_id || existing.external_id === record.external_id))
 		);
@@ -149,7 +163,13 @@ export function buildLibraryEnrichmentUpdate(
 	// 已有多份完整资料时保留用户选择的显示源，仅有 ID 的记录不计入。
 	const switchToMixed =
 		game.sources.filter((record) => record.data != null).length === 1 &&
-		additions.some((record) => record.data != null);
+		additions.some(
+			(record) =>
+				record.data != null &&
+				!game.sources.some(
+					(old) => old.source === record.source && old.data != null,
+				),
+		);
 	return {
 		upsert_sources: candidateSourcesToGameSources(additions),
 		tag_origins: item.draft.tag_origins,
@@ -170,18 +190,26 @@ export function checkLibraryEnrichmentConflicts(
 	for (const game of games)
 		names.set(game.id, getGameDisplayName(getDisplayGameData(game)));
 	const owners = new Map<string, Set<number>>();
-	const register = (id: number, payload: FullGameData | GameMetadataDraft) => {
+	// 不同版本可能共用 VNDB 条目。库内已有归属时，新增关联不参与原游戏的判重。
+	const proposedVndb = new Map<string, Set<number>>();
+	const register = (
+		id: number,
+		payload: FullGameData | GameMetadataDraft,
+		isDraft = false,
+	) => {
 		for (const identity of getGameIdentityKeys(payload)) {
 			const key = identity.toLowerCase();
-			const members = owners.get(key) ?? new Set<number>();
+			const index = isDraft && key.startsWith("vndb:") ? proposedVndb : owners;
+			const members = index.get(key) ?? new Set<number>();
 			members.add(id);
-			owners.set(key, members);
+			index.set(key, members);
 		}
 	};
 	for (const game of games) register(game.id, game);
-	for (const item of items) register(item.game.id, item.draft);
+	for (const item of items) register(item.game.id, item.draft, true);
 	return items.map((item) => {
 		const game = library.get(item.game.id);
+		let draft = item.draft;
 		const conflicts = [...item.associationConflicts];
 		if (
 			!game ||
@@ -217,51 +245,62 @@ export function checkLibraryEnrichmentConflicts(
 					idConflict(record.source, existing.external_id, record.external_id),
 				);
 			}
-			const others = [
-				...(owners.get(
-					`${record.source}:${record.external_id.toLowerCase()}`,
-				) ?? []),
-			].filter((id) => id !== item.game.id);
-			if (others.length)
-				conflicts.push(
-					i18n.t(
-						"libraryEnrichment.libraryConflict",
-						"{{source}} · {{id}} 与 {{games}} 关联冲突",
-						{
-							source,
-							id: record.external_id,
-							games: others.map((id) => names.get(id)).join("、"),
-						},
-					),
-				);
+			const key = `${record.source}:${record.external_id.toLowerCase()}`;
+			const members = owners.get(key) ?? proposedVndb.get(key);
+			if (!members) continue;
+			const others = [...members].filter((id) => id !== item.game.id);
+			if (!others.length) continue;
+			if (record.source === "vndb" && !existing?.external_id) {
+				draft = {
+					...draft,
+					sources: draft.sources.filter((r) => r !== record),
+				};
+				continue;
+			}
+			conflicts.push(
+				i18n.t(
+					"libraryEnrichment.libraryConflict",
+					"这款游戏和《{{games}}》都指向 {{source}} {{id}}，请核对关联。",
+					{
+						source,
+						id: record.external_id,
+						games: others.map((id) => names.get(id)).join("、"),
+					},
+				),
+			);
 		}
-		return { ...item, conflicts: [...new Set(conflicts)] };
+		return { ...item, draft, conflicts: [...new Set(conflicts)] };
 	});
 }
 
-/** 两个已知 ID 都命中时只取交集；空结果与请求失败不能混用。 */
+/** 每款游戏只用一个身份反查两个平台，Bangumi 未命中或失败时也不回退到 VNDB。 */
 async function lookupMissingProviders(
 	items: LibraryEnrichmentItem[],
 	enabled: readonly SourceType[],
 	session: GameMetadataSession,
 ) {
 	const matches = new Map<LibraryEnrichmentItem, LookupMatches>();
-	for (const item of items) matches.set(item, {});
-	for (const target of providers) {
-		if (!enabled.includes(target)) continue;
-		const missing = items.filter(
-			(item) =>
-				![...item.game.sources, ...item.draft.sources].some(
-					(record) =>
-						record.source === target &&
-						(record.data != null || record.external_id),
-				),
-		);
-		for (const source of identities) {
-			const requests = missing.flatMap((item) => {
-				const id = lookupId(item.game, source);
-				return id ? [{ item, id }] : [];
-			});
+	for (const source of identities) {
+		const group = items.flatMap((item) => {
+			if (matches.has(item)) return [];
+			const id = lookupId(item.game, source);
+			if (!id) return [];
+			const found: LookupMatches = {};
+			matches.set(item, found);
+			return [{ item, id, found }];
+		});
+		if (!group.length) continue;
+		for (const target of providers) {
+			if (!enabled.includes(target)) continue;
+			const requests = group.filter(
+				({ item }) =>
+					![...item.game.sources, ...item.draft.sources].some(
+						(record) =>
+							record.source === target &&
+							!isLegacyKun(record) &&
+							(record.data != null || record.external_id),
+					),
+			);
 			if (!requests.length) continue;
 			let results: Record<string, string[]>;
 			try {
@@ -275,20 +314,7 @@ async function lookupMissingProviders(
 				for (const { item } of requests) markFailed(item, target);
 				continue;
 			}
-			for (const { item, id } of requests) {
-				const ids = results[id];
-				const found = matches.get(item);
-				if (!ids?.length || !found) continue;
-				const previous = found[target];
-				found[target] = previous
-					? previous.filter((value) => ids.includes(value))
-					: ids;
-				if (!found[target].length && previous) {
-					item.associationConflicts.push(
-						idConflict(target, previous.join(" / "), ids.join(" / ")),
-					);
-				}
-			}
+			for (const { id, found } of requests) found[target] = results[id];
 		}
 	}
 	return matches;
@@ -296,6 +322,12 @@ async function lookupMissingProviders(
 
 function markFailed(item: LibraryEnrichmentItem, source: SourceType) {
 	if (!item.failedSources.includes(source)) item.failedSources.push(source);
+}
+
+function sameId(record: SourceCandidateRecord, id: string) {
+	return record.source === "vndb"
+		? record.external_id.toLowerCase() === id.toLowerCase()
+		: record.external_id === id;
 }
 
 function addRecord(
@@ -309,18 +341,13 @@ function addRecord(
 	const saved = item.game.sources.find((old) => old.source === record.source);
 	const id = saved?.external_id || item.draft.sources[index]?.external_id;
 	// 未启用的来源也参与已有身份校验，但不能新增记录。
-	if (
-		id &&
-		record.source === "vndb" &&
-		id.toLowerCase() === record.external_id.toLowerCase()
-	) {
-		record = { ...record, external_id: id };
-	}
-	if (id && record.external_id !== id) {
+	if (id && !sameId(record, id)) {
 		item.associationConflicts.push(
 			idConflict(record.source, id, record.external_id),
 		);
-	} else if (saved?.data == null && enabled.includes(record.source)) {
+	} else if (needsMetadata(saved) && enabled.includes(record.source)) {
+		if (id && id !== record.external_id)
+			record = { ...record, external_id: id };
 		if (index < 0) item.draft.sources.push(record);
 		else if (record.data != null) item.draft.sources[index] = record;
 	}
@@ -365,7 +392,7 @@ async function discoverAssociations(
 				saved.get(target)?.data == null &&
 				!item.draft.sources.some((record) => record.source === target),
 		);
-		const fetchData = enabled.includes(source) && original?.data == null;
+		const fetchData = enabled.includes(source) && needsMetadata(original);
 		if (!fetchData && !missing) continue;
 		// 有歧义的来源只在单个游戏确认时获取详情，不从未选定的作品继续扩展。
 		const needsChoice = ids.length > 1 || item.failedSources.includes(source);
@@ -377,6 +404,31 @@ async function discoverAssociations(
 					referencesOnly: source === "kun" && !fetchData,
 					keepAllReferences: true,
 				});
+				// 先核对整份候选，避免冲突来源的其他关联 ID、标签或卡片进入补全结果。
+				const mismatch = draft.sources.find((record) => {
+					const known = saved.get(record.source)?.external_id;
+					return known && !sameId(record, known);
+				});
+				if (mismatch) {
+					item.skippedConflicts.push(
+						i18n.t(
+							"libraryEnrichment.skippedConflict",
+							"已跳过 {{source}} {{id}}。它关联的是 {{target}} {{next}}，库中记录的是 {{target}} {{old}}。",
+							{
+								source: adapter.label,
+								id: externalId,
+								target: getRuntimeSourceAdapter(mismatch.source).label,
+								next: mismatch.external_id,
+								old: saved.get(mismatch.source)?.external_id,
+							},
+						),
+					);
+					// 已有 ID 的空资料也不能在第二阶段绕过校验重新获取。
+					item.draft.sources = item.draft.sources.filter(
+						(r) => r.source !== source,
+					);
+					continue;
+				}
 				if (fetchData) candidates?.push({ ...draft, id_type: source });
 				if (!needsChoice) addProvider(item, draft, enabled);
 			} catch (error) {
@@ -417,6 +469,7 @@ export async function prepareLibraryEnrichment(
 						completed: false,
 						error: undefined,
 						associationConflicts: [],
+						skippedConflicts: [],
 						failedSources: [],
 						ambiguousSources: [],
 					}
@@ -476,6 +529,15 @@ export async function prepareLibraryEnrichment(
 			}
 			for (const record of result.value.data.sources)
 				if (record.source === source) addRecord(item, record, enabled);
+		}
+		if (
+			item.skippedConflicts.length &&
+			!item.failedSources.length &&
+			!candidates?.length &&
+			!item.draft.sources.some((record) => record.data != null)
+		) {
+			item.associationConflicts.push(...item.skippedConflicts);
+			item.skippedConflicts = [];
 		}
 		item.completed = true;
 		onProgress("expansion", index + 1, expandable.length);

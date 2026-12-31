@@ -143,7 +143,7 @@ const MixedSourceConfirmDialog: React.FC<MixedSourceConfirmDialogProps> = ({
 				</DialogTitle>
 				<DialogContent dividers>
 					{warningMessage && (
-						<Alert severity="warning" className="mb-3">
+						<Alert severity="warning" className="mb-3 whitespace-pre-line">
 							{warningMessage}
 						</Alert>
 					)}

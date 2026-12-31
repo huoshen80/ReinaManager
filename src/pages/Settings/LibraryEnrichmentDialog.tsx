@@ -26,6 +26,7 @@ import {
 	buildLibraryEnrichmentUpdate,
 	createLibraryEnrichmentItems,
 	enrichmentSources,
+	isLegacyKun,
 	type LibraryEnrichmentItem,
 	prepareLibraryEnrichment,
 } from "@/services/librarySourceEnrichment";
@@ -87,7 +88,7 @@ export default function LibraryEnrichmentDialog({
 		() =>
 			[...items].sort((a, b) => {
 				const priority = (item: LibraryEnrichmentItem) =>
-					item.conflicts.length
+					item.conflicts.length || item.skippedConflicts.length
 						? 0
 						: item.error || item.failedSources.length
 							? 1
@@ -141,13 +142,16 @@ export default function LibraryEnrichmentDialog({
 			);
 			const count = result.filter(
 				(item) =>
-					item.conflicts.length || item.error || item.failedSources.length,
+					item.conflicts.length ||
+					item.skippedConflicts.length ||
+					item.error ||
+					item.failedSources.length,
 			).length;
 			if (count)
 				snackbar.warning(
 					t(
 						"libraryEnrichment.warning",
-						"{{count}} 项存在冲突或获取失败，已置顶。冲突项会跳过，可重新获取失败的元数据。",
+						"{{count}} 项存在冲突或获取失败，已置顶。可补全无冲突的来源，或重试失败的请求。",
 						{ count },
 					),
 				);
@@ -222,7 +226,7 @@ export default function LibraryEnrichmentDialog({
 					<Typography variant="body2" color="text.secondary">
 						{t(
 							"libraryEnrichment.description",
-							"根据已有的 Bangumi、VNDB、Kungal 或 Hikarinagi ID 补全已启用的数据源，保留已有内容。跳过冲突的游戏和有多个候选的来源。",
+							"根据已有的 Bangumi、VNDB、Kungal 或 Hikarinagi ID 补全已启用的数据源。保留已有元数据，缺少 ID 的旧版 Kungal 数据将重新获取并更新。跳过 ID 不符或有多个候选的来源。",
 						)}
 					</Typography>
 					<Stack
@@ -315,15 +319,16 @@ export default function LibraryEnrichmentDialog({
 														: item.ambiguousSources.length
 															? t("libraryEnrichment.skipped", "已跳过")
 															: t("libraryEnrichment.unchanged", "无需补全");
-										const color = item.conflicts.length
-											? "warning"
-											: ready
-												? hasFailure
-													? "warning"
-													: "success"
-												: failed
-													? "error"
-													: "default";
+										const color =
+											item.conflicts.length || item.skippedConflicts.length
+												? "warning"
+												: ready
+													? hasFailure
+														? "warning"
+														: "success"
+													: failed
+														? "error"
+														: "default";
 										const sourceLabels = (sources: string[]) =>
 											sources
 												.map((source) =>
@@ -333,8 +338,7 @@ export default function LibraryEnrichmentDialog({
 												)
 												.join("、");
 										const problem =
-											item.conflicts.join("；") ||
-											item.error ||
+											item.conflicts.join("\n") ||
 											(item.failedSources.length
 												? t(
 														"libraryEnrichment.failedSources",
@@ -343,9 +347,10 @@ export default function LibraryEnrichmentDialog({
 															sources: sourceLabels(item.failedSources),
 														},
 													)
-												: "");
+												: item.error);
 										const details = [
 											problem,
+											...item.skippedConflicts,
 											item.ambiguousSources.length
 												? t(
 														"libraryEnrichment.ambiguous",
@@ -355,7 +360,7 @@ export default function LibraryEnrichmentDialog({
 												: "",
 										]
 											.filter(Boolean)
-											.join("；");
+											.join("\n");
 										const existing = item.game.sources
 											.filter((record) => record.external_id)
 											.map(
@@ -365,7 +370,15 @@ export default function LibraryEnrichmentDialog({
 											.join(" / ");
 										const acquired = additions
 											.filter((record) => record.data != null)
-											.map((record) => record.source);
+											.map((record) =>
+												record.source === "kun" &&
+												item.game.sources.some(isLegacyKun)
+													? t(
+															"libraryEnrichment.legacyKun",
+															"Kungal（替换旧版数据）",
+														)
+													: record.source,
+											);
 										const missing = item.draft.sources
 											.filter((record) => record.data == null)
 											.map((record) => record.source);
@@ -375,7 +388,7 @@ export default function LibraryEnrichmentDialog({
 													ready
 														? t(
 																"libraryEnrichment.additions",
-																"已获取元数据：{{sources}}",
+																"可补全：{{sources}}",
 																{ sources: sourceLabels(acquired) },
 															)
 														: !item.completed && !hasFailure
@@ -393,9 +406,9 @@ export default function LibraryEnrichmentDialog({
 													details,
 												]
 													.filter(Boolean)
-													.join("；");
+													.join("\n");
 										return (
-											<Box className="grid h-20 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-0 border-b border-solid border-[var(--mui-palette-divider)] px-3 py-2">
+											<Box className="grid min-h-20 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-0 border-b border-solid border-[var(--mui-palette-divider)] px-3 py-2">
 												<Checkbox
 													checked={selected.has(item.game.id)}
 													disabled={busy || !!item.conflicts.length}
@@ -424,14 +437,13 @@ export default function LibraryEnrichmentDialog({
 														{existing}
 													</Typography>
 													<Typography
-														noWrap
 														variant="caption"
 														color={
 															color === "default"
 																? "text.secondary"
 																: `${color}.main`
 														}
-														className="block"
+														className="block whitespace-pre-line break-words"
 														title={detailText}
 													>
 														{detailText || "\u00a0"}

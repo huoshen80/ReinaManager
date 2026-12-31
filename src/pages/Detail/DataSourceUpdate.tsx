@@ -40,6 +40,7 @@ import { snackbar } from "@/providers/snackBar";
 import {
 	canEnrichGame,
 	enrichmentSources,
+	isLegacyKun,
 	prepareGameEnrichment,
 	selectGameEnrichment,
 } from "@/services/librarySourceEnrichment";
@@ -612,20 +613,30 @@ export const DataSourceUpdate: React.FC<DataSourceUpdateProps> = ({
 							: metadataSearchFlow.closeMixedCandidates
 					}
 					candidates={enrichment?.candidates ?? mixed.candidates}
-					warningMessage={
-						enrichment?.item.error ??
-						(failedSources.length > 0
+					warningMessage={[
+						enrichment?.candidates.kun?.length &&
+						enrichment.item.game.sources.some(isLegacyKun)
 							? t(
-									"components.AlertBox.metadataFetchFailed",
-									"{{sources}} 获取失败，将保留其已有数据。下方为本次成功获取的结果。",
-									{
-										sources: failedSources
-											.map((source) => getRuntimeSourceAdapter(source).label)
-											.join(" / "),
-									},
+									"libraryEnrichment.replaceKun",
+									"勾选 Kungal 并确认后，将用最新的 Kungal 元数据替换旧版数据。",
 								)
-							: undefined)
-					}
+							: undefined,
+						enrichment?.item.skippedConflicts.join("\n"),
+						enrichment?.item.error ??
+							(failedSources.length > 0
+								? t(
+										"components.AlertBox.metadataFetchFailed",
+										"{{sources}} 获取失败，将保留其已有数据。下方为本次成功获取的结果。",
+										{
+											sources: failedSources
+												.map((source) => getRuntimeSourceAdapter(source).label)
+												.join(" / "),
+										},
+									)
+								: undefined),
+					]
+						.filter(Boolean)
+						.join("\n")}
 					onConfirm={confirmSelection}
 					loading={metadataSearchFlow.isSearching || apply.isPending}
 					title={
