@@ -5,11 +5,7 @@ use std::time::Duration;
 use log::debug;
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HWND, LPARAM, WPARAM},
-        System::Diagnostics::ToolHelp::{
-            CREATE_TOOLHELP_SNAPSHOT_FLAGS, CreateToolhelp32Snapshot, PROCESSENTRY32W,
-            Process32FirstW, Process32NextW,
-        },
+        Foundation::{HWND, LPARAM, WPARAM},
         UI::WindowsAndMessaging::{FindWindowExW, HWND_MESSAGE, PostMessageW, WM_HOTKEY},
     },
     core::{PCWSTR, w},
@@ -18,8 +14,7 @@ use windows::{
 const MAGPIE_FULLSCREEN_SCALE_ACTION: usize = 0;
 
 pub fn ensure_running(magpie_path: &str) -> Result<bool, String> {
-    let was_running = is_process_running("Magpie.exe");
-    if was_running {
+    if find_hotkey_window().is_ok() {
         return Ok(true);
     }
 
@@ -77,41 +72,4 @@ fn find_hotkey_window() -> Result<HWND, String> {
         )
     }
     .map_err(|e| format!("未找到 Magpie_Hotkey: {e}"))
-}
-
-fn is_process_running(process_name: &str) -> bool {
-    unsafe {
-        let snapshot =
-            match CreateToolhelp32Snapshot(CREATE_TOOLHELP_SNAPSHOT_FLAGS(0x0000_0002), 0) {
-                Ok(handle) if !handle.is_invalid() => handle,
-                _ => return false,
-            };
-
-        let mut entry = PROCESSENTRY32W {
-            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
-            ..Default::default()
-        };
-
-        let mut found = false;
-        if Process32FirstW(snapshot, &mut entry).is_ok() {
-            loop {
-                let name_end = entry
-                    .szExeFile
-                    .iter()
-                    .position(|&character| character == 0)
-                    .unwrap_or(entry.szExeFile.len());
-                let name = String::from_utf16_lossy(&entry.szExeFile[..name_end]);
-                if name.eq_ignore_ascii_case(process_name) {
-                    found = true;
-                    break;
-                }
-                if Process32NextW(snapshot, &mut entry).is_err() {
-                    break;
-                }
-            }
-        }
-
-        let _ = CloseHandle(snapshot);
-        found
-    }
 }
