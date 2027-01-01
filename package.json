@@ -36,19 +36,19 @@
 		"@mui/material": "^7.3.11",
 		"@mui/x-charts": "^8.29.3",
 		"@tanstack/react-query": "^5.108.4",
-		"@tanstack/react-query-devtools": "~5.106.1",
+		"@tanstack/react-query-devtools": "~5.108.4",
 		"@tauri-apps/api": "~2.13.0",
 		"@tauri-apps/plugin-autostart": "~2.7.0",
 		"@tauri-apps/plugin-dialog": "~2.8.4",
 		"@tauri-apps/plugin-shell": "~2.6.0",
 		"@tauri-apps/plugin-store": "~2.5.1",
 		"@tauri-apps/plugin-updater": "~2.14.1",
-		"@tauri-apps/plugin-window-state": "~2.5.0",
+		"@tauri-apps/plugin-window-state": "~2.5.1",
 		"@toolpad/core": "^0.16.0",
 		"fuse.js": "^7.5.0",
 		"html-react-parser": "^5.2.17",
 		"i18next": "^26.7.2",
-		"i18next-browser-languagedetector": "^8.3.1",
+		"i18next-browser-languagedetector": "^8.3.2",
 		"marked": "~18.1.3",
 		"notistack": "^3.0.2",
 		"pathe": "^2.0.3",
@@ -56,9 +56,9 @@
 		"react": "^18.3.1",
 		"react-dom": "^18.3.1",
 		"react-i18next": "^17.1.13",
-		"react-router-dom": "^7.18.7",
-		"react-virtuoso": "^4.18.24",
-		"zustand": "^5.1.0"
+		"react-router-dom": "^7.18.8",
+		"react-virtuoso": "^4.18.27",
+		"zustand": "^5.1.1"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "~2.5.15",
@@ -71,7 +71,7 @@
 		"i18next-cli": "=1.58.3",
 		"typescript": "^7.0.2",
 		"unocss": "^66.13.0",
-		"vite": "^8.4.0"
+		"vite": "^8.4.6"
 	},
-	"packageManager": "pnpm@12.8.1+sha512.f64ba907507f5ceafe06c8d38e6052d0179444580ec1279ddd5bfc11cb48aa8a2644b66598e07e761da84872a9fc57d5f902b87fa49d024198d558612aabbe45"
+	"packageManager": "pnpm@12.31.0+sha512.90cdfee8c65ef9820815252693b0ca14d16bb15283fb5729d82b37dc33c46f69a0dc2539c0cca8a7f737a5a1e20a351d630611ce0809504f824daa7e36f4b9d0"
 }

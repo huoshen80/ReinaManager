@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use hickory_proto::op::{Message, MessageType, Query, ResponseCode};
+use hickory_proto::op::{Message, MessageType, OpCode, Query, ResponseCode};
 use hickory_proto::rr::{Name, RData, RecordType, rdata::svcb::SvcParamValue};
 use rustls::{ClientConfig, RootCertStore, client::EchConfig, crypto::aws_lc_rs};
 use tauri_plugin_http::reqwest::Client;
@@ -53,31 +53,31 @@ impl Pool {
 }
 
 fn config(message: &Message, query: &Query) -> Result<(EchConfig, u32), String> {
-    if message.message_type() != MessageType::Response
-        || message.truncated()
-        || message.response_code() != ResponseCode::NoError
-        || message.queries() != std::slice::from_ref(query)
+    if message.metadata.message_type != MessageType::Response
+        || message.metadata.truncation
+        || message.metadata.response_code != ResponseCode::NoError
+        || message.queries != std::slice::from_ref(query)
     {
         return Err("AliDNS 返回了无效的 HTTPS 记录".into());
     }
-    for record in message.answers() {
-        let RData::HTTPS(service) = record.data() else {
+    for record in &message.answers {
+        let RData::HTTPS(service) = &record.data else {
             continue;
         };
-        if record.name() != query.name()
-            || service.svc_priority() == 0
-            || !service.target_name().is_root()
+        if &record.name != query.name()
+            || service.svc_priority == 0
+            || !service.target_name.is_root()
         {
             continue;
         }
-        for (_, param) in service.svc_params() {
+        for (_, param) in &service.svc_params {
             if let SvcParamValue::EchConfigList(list) = param
                 && let Ok(ech) = EchConfig::new(
                     list.0.as_slice().into(),
                     aws_lc_rs::hpke::ALL_SUPPORTED_SUITES,
                 )
             {
-                return Ok((ech, record.ttl()));
+                return Ok((ech, record.ttl));
             }
         }
     }
@@ -86,8 +86,9 @@ fn config(message: &Message, query: &Query) -> Result<(EchConfig, u32), String> 
 
 async fn build() -> Result<(Client, u32), String> {
     let query = Query::query(Name::from_ascii(CONFIG_HOST).unwrap(), RecordType::HTTPS);
-    let wire = Message::new()
-        .set_recursion_desired(true)
+    let mut request = Message::new(0, MessageType::Query, OpCode::Query);
+    request.metadata.recursion_desired = true;
+    let wire = request
         .add_query(query.clone())
         .to_vec()
         .map_err(|_| "生成 ECH 查询失败")?;

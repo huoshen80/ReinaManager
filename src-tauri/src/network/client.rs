@@ -223,7 +223,10 @@ mod tests {
         let oauth = Url::parse("https://bgm.tv/oauth/token_status").unwrap();
         let proxy = "http://127.0.0.1:8080";
         let mut state = build_state("", false).unwrap();
-        state.system_proxy = Matcher::builder().https(proxy).no("api.bgm.tv").build();
+        state.system_proxy = Matcher::builder()
+            .https(proxy)
+            .no("api.bgm.tv")
+            .build_lossy();
         assert!(state.bangumi_pool(&api).unwrap().is_none());
         state.ech = Some(Arc::default());
         assert!(state.bangumi_pool(&api).unwrap().is_some());

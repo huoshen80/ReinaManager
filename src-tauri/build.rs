@@ -7,7 +7,7 @@ use std::{
 
 use sha2::{Digest, Sha256};
 
-const SEVEN_ZIP_VERSION: &str = "26.02";
+const SEVEN_ZIP_VERSION: &str = "26.07";
 const SEVEN_ZIP_SIGNATURE: &[u8] = b"7z\xBC\xAF'\x1C";
 
 enum PackageFormat {
@@ -169,29 +169,29 @@ fn prepare_seven_zip_files(
 
 fn current_seven_zip_package() -> Result<&'static SevenZipPackage, String> {
     static WINDOWS_X64_CODEC: CodecPackage = CodecPackage {
-        version: "26.02-zstd-v1.5.7-R2",
+        version: "26.05-zstd-v1.5.7-R1",
         file_name: "Codecs-x64.7z",
-        url: "https://github.com/mcmilk/7-Zip-zstd/releases/download/v26.02-v1.5.7-R2/Codecs-x64.7z",
-        sha256: "2b20361214d0f7d06acc5567eb9bc90ac040204b69caf16915e9cb68d00747aa",
+        url: "https://github.com/7-Zip-ZS/7-Zip-zstd/releases/download/v26.05-v1.5.7-R1/Codecs-x64.7z",
+        sha256: "58617cda5a1797628d0dad48928859a8626055b1066ac9a6ca78c951882d7172",
     };
     static WINDOWS_X86_CODEC: CodecPackage = CodecPackage {
-        version: "26.02-zstd-v1.5.7-R2",
+        version: "26.05-zstd-v1.5.7-R1",
         file_name: "Codecs-x86.7z",
-        url: "https://github.com/mcmilk/7-Zip-zstd/releases/download/v26.02-v1.5.7-R2/Codecs-x86.7z",
-        sha256: "0057dc2c46ee5fcfa1521fca8fdfdd3dfa842af3723666d2f67d4a5374bb89e8",
+        url: "https://github.com/7-Zip-ZS/7-Zip-zstd/releases/download/v26.05-v1.5.7-R1/Codecs-x86.7z",
+        sha256: "d46058ded53910a7dba3a5180d88a1dbe7a629034c463a63f272cdca2d45fea4",
     };
     static WINDOWS_ARM64_CODEC: CodecPackage = CodecPackage {
-        version: "26.02-zstd-v1.5.7-R2",
+        version: "26.05-zstd-v1.5.7-R1",
         file_name: "Codecs-arm64.7z",
-        url: "https://github.com/mcmilk/7-Zip-zstd/releases/download/v26.02-v1.5.7-R2/Codecs-arm64.7z",
-        sha256: "c4408902e4d9774f54c11c23a42a48d098745c8a78f625c698f5a8ab6a433bd5",
+        url: "https://github.com/7-Zip-ZS/7-Zip-zstd/releases/download/v26.05-v1.5.7-R1/Codecs-arm64.7z",
+        sha256: "def6e68e480dec38c14cb91d996212d8ca7f887952af402495cdaaf30b26a990",
     };
     static WINDOWS_X64: SevenZipPackage = SevenZipPackage {
-        version: "26.02",
+        version: SEVEN_ZIP_VERSION,
         platform: "windows-x64",
-        file_name: "7z2602-x64.exe",
-        url: "https://github.com/ip7z/7zip/releases/download/26.02/7z2602-x64.exe",
-        sha256: "6745fa76dc2ea031596d8678f6f6b99c3c1b435b4164a63485adbbc7b8d82ef0",
+        file_name: "7z2607-x64.exe",
+        url: "https://github.com/ip7z/7zip/releases/download/26.07/7z2607-x64.exe",
+        sha256: "8e060d5a418d7f546bfe731676c8eccf7955f529f17b15a33bf4059200c37e49",
         executable: "7z.exe",
         required_library: Some("7z.dll"),
         format: PackageFormat::WindowsInstaller,
@@ -200,11 +200,11 @@ fn current_seven_zip_package() -> Result<&'static SevenZipPackage, String> {
         codec: Some(&WINDOWS_X64_CODEC),
     };
     static WINDOWS_X86: SevenZipPackage = SevenZipPackage {
-        version: "26.02",
+        version: SEVEN_ZIP_VERSION,
         platform: "windows-x86",
-        file_name: "7z2602.exe",
-        url: "https://github.com/ip7z/7zip/releases/download/26.02/7z2602.exe",
-        sha256: "17d894c17b04984b6ffcc1b31926b39c42d315cd861c3adbf7f34bd941d529ac",
+        file_name: "7z2607.exe",
+        url: "https://github.com/ip7z/7zip/releases/download/26.07/7z2607.exe",
+        sha256: "7c6d5ef34280b52054b140a7879556bb355e409ca78614f5f93069b2bfe73506",
         executable: "7z.exe",
         required_library: Some("7z.dll"),
         format: PackageFormat::WindowsInstaller,
@@ -213,11 +213,11 @@ fn current_seven_zip_package() -> Result<&'static SevenZipPackage, String> {
         codec: Some(&WINDOWS_X86_CODEC),
     };
     static WINDOWS_ARM64: SevenZipPackage = SevenZipPackage {
-        version: "26.02",
+        version: SEVEN_ZIP_VERSION,
         platform: "windows-arm64",
-        file_name: "7z2602-arm64.exe",
-        url: "https://github.com/ip7z/7zip/releases/download/26.02/7z2602-arm64.exe",
-        sha256: "7c6fde79ed5e11b81c7bb6573b7962d3b6322aa5fce69c33ed19f672b55173ab",
+        file_name: "7z2607-arm64.exe",
+        url: "https://github.com/ip7z/7zip/releases/download/26.07/7z2607-arm64.exe",
+        sha256: "bec93af5b000d67803afe3190fff6d4194132fadd77aaf1719eeedbd86b54178",
         executable: "7z.exe",
         required_library: Some("7z.dll"),
         format: PackageFormat::WindowsInstaller,
@@ -225,6 +225,7 @@ fn current_seven_zip_package() -> Result<&'static SevenZipPackage, String> {
         license_download: None,
         codec: Some(&WINDOWS_ARM64_CODEC),
     };
+    // 26.05 的 Linux x64 包要求 x86-64-v3，保留旧版以兼容老 CPU（上游 #597）。
     static LINUX_X64: SevenZipPackage = SevenZipPackage {
         version: "26.02-zstd-v1.5.7-R2",
         platform: "linux-x64",
@@ -242,11 +243,11 @@ fn current_seven_zip_package() -> Result<&'static SevenZipPackage, String> {
         codec: None,
     };
     static LINUX_X86: SevenZipPackage = SevenZipPackage {
-        version: "26.02",
+        version: SEVEN_ZIP_VERSION,
         platform: "linux-x86",
-        file_name: "7z2602-linux-x86.tar.xz",
-        url: "https://github.com/ip7z/7zip/releases/download/26.02/7z2602-linux-x86.tar.xz",
-        sha256: "ae0148515c4b708440b57960931234eb02b11a856479668044a6126adf4b1181",
+        file_name: "7z2607-linux-x86.tar.xz",
+        url: "https://github.com/ip7z/7zip/releases/download/26.07/7z2607-linux-x86.tar.xz",
+        sha256: "7da8cc9918df03d19a4319e818d5cd80df14ad870af6e9a83c7bf5906fdf1d92",
         executable: "7zz",
         required_library: None,
         format: PackageFormat::TarXz,
@@ -254,28 +255,29 @@ fn current_seven_zip_package() -> Result<&'static SevenZipPackage, String> {
         license_download: None,
         codec: None,
     };
+    // 26.05 的 GCC 版依赖 glibc 2.38，Clang 版仍可用于 Ubuntu 22.04。
     static LINUX_ARM64: SevenZipPackage = SevenZipPackage {
-        version: "26.02-zstd-v1.5.7-R2",
+        version: "26.05-zstd-v1.5.7-R1",
         platform: "linux-arm64",
-        file_name: "linux-gcc-arm64.zip",
-        url: "https://github.com/mcmilk/7-Zip-zstd/releases/download/v26.02-v1.5.7-R2/linux-gcc-arm64.zip",
-        sha256: "64511f6ebc32d5257a535b33b21a5b6712c72aa91e28524f41e1ce92e803c909",
+        file_name: "linux-clang-arm64.zip",
+        url: "https://github.com/7-Zip-ZS/7-Zip-zstd/releases/download/v26.05-v1.5.7-R1/linux-clang-arm64.zip",
+        sha256: "7e4de088bac09186bd98b6ab1a95c164b778112b7837da0543b647936a9f0823",
         executable: "7zz",
         required_library: None,
         format: PackageFormat::Zip,
         license_file_name: "COPYING",
         license_download: Some((
-            "https://raw.githubusercontent.com/mcmilk/7-Zip-zstd/v26.02-v1.5.7-R2/COPYING",
+            "https://raw.githubusercontent.com/7-Zip-ZS/7-Zip-zstd/v26.05-v1.5.7-R1/COPYING",
             "efd01ecf087d0345468c57f7146879952c39c8daf4c461876a95de1c0d1722f3",
         )),
         codec: None,
     };
     static MACOS_X64: SevenZipPackage = SevenZipPackage {
-        version: "26.02",
+        version: SEVEN_ZIP_VERSION,
         platform: "macos-x64",
-        file_name: "7z2602-mac.tar.xz",
-        url: "https://github.com/ip7z/7zip/releases/download/26.02/7z2602-mac.tar.xz",
-        sha256: "1cf6760579502f87e591ff5c73a005ec50b3e4d6f507e8b038382d563c3175b9",
+        file_name: "7z2607-mac-x64.tar.xz",
+        url: "https://github.com/ip7z/7zip/releases/download/26.07/7z2607-mac-x64.tar.xz",
+        sha256: "83490a0d33191e104116c885673b9f1174e78884e70d981dbdc513e027dac359",
         executable: "7zz",
         required_library: None,
         format: PackageFormat::TarXz,
@@ -284,11 +286,11 @@ fn current_seven_zip_package() -> Result<&'static SevenZipPackage, String> {
         codec: None,
     };
     static MACOS_ARM64: SevenZipPackage = SevenZipPackage {
-        version: "26.02",
+        version: SEVEN_ZIP_VERSION,
         platform: "macos-arm64",
-        file_name: "7z2602-mac.tar.xz",
-        url: "https://github.com/ip7z/7zip/releases/download/26.02/7z2602-mac.tar.xz",
-        sha256: "1cf6760579502f87e591ff5c73a005ec50b3e4d6f507e8b038382d563c3175b9",
+        file_name: "7z2607-mac.tar.xz",
+        url: "https://github.com/ip7z/7zip/releases/download/26.07/7z2607-mac.tar.xz",
+        sha256: "c3278c141c50d4dbd3a6e884a88ef25802f1b64bdbdd49ee1525c180c58cf400",
         executable: "7zz",
         required_library: None,
         format: PackageFormat::TarXz,
