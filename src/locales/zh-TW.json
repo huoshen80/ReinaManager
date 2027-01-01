@@ -1013,13 +1013,16 @@
 		"Settings": {
 			"about": {
 				"blog": "作者部落格",
+				"checkFailed": "檢查更新失敗：{{error}}",
+				"checking": "檢查中...",
+				"checkUpdate": "檢查更新",
 				"community": "Reina 交流群",
 				"docs": "使用文件",
 				"feedback": "問題回饋",
 				"github": "專案倉庫",
-				"manualUpdate": "相簿版手動更新",
-				"manualUpdateHint": "此私人相簿版不會安裝官方更新。原作者發布新版本後，由維護者合併修改並重新建置。",
+				"noUpdate": "目前已是最新版本",
 				"sponsor": "贊助支持",
+				"updateFound": "發現新版本：{{version}}",
 				"version": "版本"
 			},
 			"autoStart": "開機自啟",

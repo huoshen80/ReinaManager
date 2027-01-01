@@ -9,12 +9,6 @@ import {
 import { settingsService } from "@/services/invoke";
 import { useStore } from "@/store/appStore";
 
-/**
- * 私人相册版沿用原作者的程序标识；继续安装官方更新会覆盖相册功能。
- * 因此统一关闭自动检查，由维护者手动同步上游后重新构建。
- */
-const MANUAL_PRIVATE_BUILD_UPDATES = true;
-
 export interface UpdateProgress {
 	downloaded: number;
 	contentLength: number;
@@ -62,10 +56,6 @@ async function checkAppUpdate(): Promise<Update | null> {
 
 // 检查更新的主函数
 export const checkForUpdates = async (callbacks?: UpdateCallbacks) => {
-	if (MANUAL_PRIVATE_BUILD_UPDATES) {
-		callbacks?.onNoUpdate?.();
-		return null;
-	}
 	try {
 		if (await settingsService.isDevelopment()) return null;
 		const update = await checkAppUpdate();
@@ -212,9 +202,6 @@ export const autoUpdate = async (callbacks?: UpdateCallbacks) => {
 
 // 静默检查更新（应用启动时调用）
 export const silentCheckForUpdates = async () => {
-	if (MANUAL_PRIVATE_BUILD_UPDATES) {
-		return null;
-	}
 	try {
 		if (await settingsService.isDevelopment()) {
 			return null;

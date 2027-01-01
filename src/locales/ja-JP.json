@@ -1013,13 +1013,16 @@
 		"Settings": {
 			"about": {
 				"blog": "作者のブログ",
+				"checkFailed": "アップデートの確認に失敗しました: {{error}}",
+				"checking": "確認中...",
+				"checkUpdate": "アップデートを確認",
 				"community": "Reina 交流グループ",
 				"docs": "ドキュメント",
 				"feedback": "問題を報告",
 				"github": "プロジェクトリポジトリ",
-				"manualUpdate": "アルバム版を手動更新",
-				"manualUpdateHint": "この個人用アルバム版では公式アップデートをインストールしません。原作者が新バージョンを公開したら、メンテナーが変更を統合して再ビルドします。",
+				"noUpdate": "現在のバージョンは最新です",
 				"sponsor": "スポンサー",
+				"updateFound": "新しいバージョンを検出しました: {{version}}",
 				"version": "バージョン"
 			},
 			"autoStart": "自動起動",

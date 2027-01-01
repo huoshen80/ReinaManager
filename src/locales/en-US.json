@@ -1045,13 +1045,16 @@
 		"Settings": {
 			"about": {
 				"blog": "Author's Blog",
+				"checkFailed": "Failed to check for updates: {{error}}",
+				"checking": "Checking...",
+				"checkUpdate": "Check for Updates",
 				"community": "Reina Community",
 				"docs": "Documentation",
 				"feedback": "Report an Issue",
 				"github": "Project Repository",
-				"manualUpdate": "Manual album update",
-				"manualUpdateHint": "This private album build will not install official updates. When the original author releases a new version, the maintainer merges the changes and rebuilds it.",
+				"noUpdate": "You are already on the latest version",
 				"sponsor": "Sponsor",
+				"updateFound": "New version found: {{version}}",
 				"version": "Version"
 			},
 			"autoStart": "Auto Start",
