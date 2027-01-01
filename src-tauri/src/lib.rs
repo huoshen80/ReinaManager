@@ -10,6 +10,7 @@ mod network;
 mod oauth;
 mod utils;
 
+use backup::albums::backup_album;
 use backup::automatic::create_auto_backup;
 use backup::database::{backup_database, import_database, open_database_backup_folder};
 use backup::savedata::{
@@ -17,6 +18,7 @@ use backup::savedata::{
     delete_savedata_backup_record, open_savedata_backup_folder, restore_savedata_backup,
 };
 use database::*;
+use game::album::{delete_album_image, import_album_images, list_album_images};
 use game::cover::assets::clean_unused_covers;
 use game::cover::custom::import_clipboard_image_to_temp;
 use game::cover::register_game_cover_protocol;
@@ -148,11 +150,15 @@ pub fn run() {
             delete_file,
             import_clipboard_image_to_temp,
             backup_database,
+            backup_album,
             create_auto_backup,
             open_database_backup_folder,
             clean_unused_covers,
             import_database,
             // 游戏数据相关 commands
+            list_album_images,
+            import_album_images,
+            delete_album_image,
             insert_game,
             insert_games_batch,
             find_game_by_id,

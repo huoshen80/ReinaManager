@@ -10,14 +10,32 @@ import { useEffect, useRef, useState } from "react";
 interface UseTauriDragDropOptions {
 	onPathsDropped?: (paths: string[]) => void;
 	enabled?: boolean;
+	priority?: number;
+}
+
+// 原生窗口拖拽事件没有 DOM 目标，多个常驻入口同时监听时必须只允许当前界面消费。
+const activeClaims = new Map<symbol, number>();
+
+function isDragDropOwner(instance: symbol) {
+	let owner: symbol | null = null;
+	let highestPriority = Number.NEGATIVE_INFINITY;
+	for (const [candidate, priority] of activeClaims) {
+		if (priority >= highestPriority) {
+			highestPriority = priority;
+			owner = candidate;
+		}
+	}
+	return owner === instance;
 }
 
 export const useTauriDragDrop = ({
 	onPathsDropped,
 	enabled = true,
+	priority = 0,
 }: UseTauriDragDropOptions = {}) => {
 	const [isDragging, setIsDragging] = useState(false);
 
+	const instanceRef = useRef(Symbol("drag-drop-consumer"));
 	const callbackRef = useRef(onPathsDropped);
 	const lastDropRef = useRef<{ signature: string; time: number } | null>(null);
 
@@ -29,6 +47,8 @@ export const useTauriDragDrop = ({
 		if (!enabled) return;
 		if (!isTauri()) return;
 
+		const instance = instanceRef.current;
+		activeClaims.set(instance, priority);
 		let isMounted = true;
 		let unlistenEnter: () => void;
 		let unlistenLeave: () => void;
@@ -38,7 +58,7 @@ export const useTauriDragDrop = ({
 			const appWindow = getCurrentWindow();
 
 			const uEnter = await appWindow.listen("tauri://drag-enter", () => {
-				if (isMounted) setIsDragging(true);
+				if (isMounted && isDragDropOwner(instance)) setIsDragging(true);
 			});
 			if (!isMounted) {
 				uEnter();
@@ -47,7 +67,7 @@ export const useTauriDragDrop = ({
 			unlistenEnter = uEnter;
 
 			const uLeave = await appWindow.listen("tauri://drag-leave", () => {
-				if (isMounted) setIsDragging(false);
+				if (isMounted && isDragDropOwner(instance)) setIsDragging(false);
 			});
 			if (!isMounted) {
 				uLeave();
@@ -58,7 +78,7 @@ export const useTauriDragDrop = ({
 			const uDrop = await appWindow.listen<{ paths: string[] }>(
 				"tauri://drag-drop",
 				(event) => {
-					if (!isMounted) return;
+					if (!isMounted || !isDragDropOwner(instance)) return;
 					setIsDragging(false);
 					const paths = event.payload?.paths ?? [];
 					if (paths.length === 0) return;
@@ -85,10 +105,12 @@ export const useTauriDragDrop = ({
 
 		return () => {
 			isMounted = false;
+			activeClaims.delete(instance);
+			setIsDragging(false);
 			if (unlistenEnter) unlistenEnter();
 			if (unlistenLeave) unlistenLeave();
 			if (unlistenDrop) unlistenDrop();
 		};
-	}, [enabled]);
+	}, [enabled, priority]);
 	return { isDragging };
 };

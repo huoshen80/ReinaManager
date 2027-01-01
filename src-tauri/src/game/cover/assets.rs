@@ -337,9 +337,9 @@ pub(crate) mod tests {
         .unwrap();
         // 使用正式迁移创建表，避免测试 schema 与运行代码漂移。
         use migration::MigratorTrait;
-        let migrations = migration::Migrator::migrations();
-        migrations
-            .last()
+        migration::Migrator::migrations()
+            .into_iter()
+            .find(|migration| migration.name().contains("cover_assets"))
             .unwrap()
             .up(&migration::SchemaManager::new(&db))
             .await

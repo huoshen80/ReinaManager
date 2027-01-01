@@ -599,6 +599,42 @@ export interface SavedataRecord {
 	file_size: number;
 }
 
+export type AlbumImageExtension = "png" | "jpg" | "webp" | "bmp";
+
+/** 游戏相册元数据；图片二进制始终保存在受管文件目录中。 */
+export interface AlbumImageRecord {
+	id: string;
+	game_id: number;
+	extension: AlbumImageExtension;
+	original_name: string;
+	width: number;
+	height: number;
+	sort_order: number;
+	created_at: number;
+}
+
+export interface AlbumImportFailure {
+	source_path: string;
+	file_name: string;
+	message: string;
+}
+
+export interface AlbumImportResult {
+	images: AlbumImageRecord[];
+	failures: AlbumImportFailure[];
+}
+
+export type AlbumDeleteStatus =
+	| "deleted"
+	| "missing_file"
+	| "file_inaccessible"
+	| "deleted_with_warning";
+
+export interface AlbumDeleteResult {
+	status: AlbumDeleteStatus;
+	message?: string | null;
+}
+
 /**
  * 日志级别类型
  */

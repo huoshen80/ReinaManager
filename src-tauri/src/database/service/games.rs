@@ -2,6 +2,7 @@ use crate::database::dto::{BatchOperationResult, FullGameData, InsertGameData, U
 use crate::database::repository::games_repository::GamesRepository;
 use crate::database::repository::games_repository::{GameType, SortOption, SortOrder};
 use crate::entity::savedata;
+use crate::game::album::{StagedAlbumDirectory, stage_game_album_directory};
 use crate::game::cover::{assets, delete_game_cover_dir};
 use sea_orm::DatabaseConnection;
 use sea_orm::TransactionTrait;
@@ -252,10 +253,16 @@ async fn save_game_with_custom_cover(
 pub(crate) async fn delete_game_data(db: &DatabaseConnection, id: i32) -> Result<u64, String> {
     let _backup_guard = crate::backup::common::acquire_database_backup_operation_lock().await;
     let previous = crate::game::cover::assets::game_asset_paths(db, id as u32, None).await?;
-    let rows_affected = GamesRepository::delete(db, id)
-        .await
-        .map(|result| result.rows_affected)
-        .map_err(|e| format!("删除游戏失败: {}", e))?;
+    let album_stage = stage_game_album_directory(id).await?;
+    let rows_affected = match GamesRepository::delete(db, id).await {
+        Ok(result) => result.rows_affected,
+        Err(error) => {
+            if let Some(stage) = &album_stage {
+                stage.restore().await;
+            }
+            return Err(format!("删除游戏失败: {error}"));
+        }
+    };
 
     if rows_affected > 0 {
         log::info!(
@@ -263,6 +270,13 @@ pub(crate) async fn delete_game_data(db: &DatabaseConnection, id: i32) -> Result
             id,
             rows_affected
         );
+        if let Some(stage) = &album_stage
+            && let Err(error) = stage.finish().await
+        {
+            log::warn!("清理游戏相册目录失败 game_id={id}: {error}");
+        }
+    } else if let Some(stage) = &album_stage {
+        stage.restore().await;
     }
 
     if rows_affected > 0
@@ -297,10 +311,28 @@ pub(crate) async fn delete_games_data(
             crate::game::cover::assets::game_asset_paths(db, *id as u32, None).await?,
         ));
     }
-    let rows_affected = GamesRepository::delete_many(db, ids.clone())
-        .await
-        .map(|result| result.rows_affected)
-        .map_err(|e| format!("批量删除游戏失败: {}", e))?;
+    let mut album_stages: Vec<StagedAlbumDirectory> = Vec::new();
+    for game_id in &ids {
+        match stage_game_album_directory(*game_id).await {
+            Ok(Some(stage)) => album_stages.push(stage),
+            Ok(None) => {}
+            Err(error) => {
+                for stage in &album_stages {
+                    stage.restore().await;
+                }
+                return Err(error);
+            }
+        }
+    }
+    let rows_affected = match GamesRepository::delete_many(db, ids.clone()).await {
+        Ok(result) => result.rows_affected,
+        Err(error) => {
+            for stage in &album_stages {
+                stage.restore().await;
+            }
+            return Err(format!("批量删除游戏失败: {error}"));
+        }
+    };
     let requested_count = ids.len();
     for (id, files) in previous_files {
         crate::game::cover::assets::clean_replaced_files(db, id as u32, files).await;
@@ -313,6 +345,17 @@ pub(crate) async fn delete_games_data(
                 game_id,
                 err
             );
+        }
+    }
+    if rows_affected == 0 {
+        for stage in &album_stages {
+            stage.restore().await;
+        }
+    } else {
+        for stage in &album_stages {
+            if let Err(error) = stage.finish().await {
+                log::warn!("批量删除时清理游戏相册目录失败: {error}");
+            }
         }
     }
 

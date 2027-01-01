@@ -32,6 +32,8 @@
 
 持久化路径使用 [`PathInput`](../../src/components/PathInput.tsx) 展示原始表达式与解析预览；扫描、拖拽和一次性文件选择使用实际路径。预览不改写配置，保存校验和执行时解析由 Rust 负责，见 [`backend.md`](backend.md)。
 
+原生窗口文件拖拽没有 DOM 目标，多个入口不能同时消费。拖拽 Hook 按当前界面的优先级决定唯一所有者；相册只在详情页相册 Tab 活跃且未打开其他对话框时接管，离开后原有“拖拽添加游戏”入口自动恢复。
+
 程序设置缩放统一经过 [`services/uiZoom.ts`](../../src/services/uiZoom.ts)，由 `UiZoom` 同步原生缩放与持久化比例。自动备份由 [`autoBackupScheduler.ts`](../../src/services/autoBackupScheduler.ts) 在应用启动时调度，不依赖设置页是否挂载。
 
 外部元数据、账号及云同步边界见 [`metadata.md`](metadata.md)。

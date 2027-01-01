@@ -27,6 +27,7 @@ export interface ImportResult {
 	restart_required: boolean;
 	recovery_path: string | null;
 	covers_recovery_path: string | null;
+	albums_recovery_path: string | null;
 	warning: string | null;
 }
 
@@ -217,6 +218,10 @@ class FileService extends BaseService {
 
 	async backupDatabase(): Promise<BackupResult> {
 		return this.invoke<BackupResult>("backup_database");
+	}
+
+	async backupAlbum(): Promise<BackupResult> {
+		return this.invoke<BackupResult>("backup_album");
 	}
 
 	async openDatabaseBackupFolder(): Promise<void> {

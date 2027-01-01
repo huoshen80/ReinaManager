@@ -3,6 +3,7 @@
  * @description 提供所有 service 的统一访问入口
  */
 
+export { albumService } from "./albumService";
 export { collectionService } from "./collectionService";
 export type {
 	AutoBackupRequest,

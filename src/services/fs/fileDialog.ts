@@ -168,6 +168,23 @@ export const handleSaveDataFile = async (defaultPath: string = "") => {
 	return selectedPath;
 };
 
+/** 相册只接收一次性选择结果，来源路径不会作为长期配置保存。 */
+export const handleAlbumImageFiles = async (): Promise<string[]> => {
+	const selected = await openDirectory({
+		title: t("utils.handleDirectory.albumImages", "选择相册图片"),
+		multiple: true,
+		directory: false,
+		filters: [
+			{
+				name: t("utils.handleDirectory.supportedAlbumImages", "图片文件"),
+				extensions: ["png", "jpg", "jpeg", "webp", "bmp"],
+			},
+		],
+	});
+	if (!selected) return [];
+	return Array.isArray(selected) ? selected : [selected];
+};
+
 export const handleExeFile = async (defaultPath: string = "") => {
 	const resolvedDefaultPath = await resolveDialogDefaultPath(defaultPath);
 	const selectedPath = await openDirectory({

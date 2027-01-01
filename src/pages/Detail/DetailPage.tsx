@@ -46,6 +46,7 @@ import { DefaultGroup } from "@/types/collection";
 import { getGameCover, getGameDisplayName } from "@/utils/game";
 import { getDeveloperNames } from "@/utils/game/gameIndex";
 import { getTagDisplayName } from "@/utils/game/tagTranslation";
+import { Album } from "./Album";
 import { Edit } from "./Edit";
 import { Review } from "./Review";
 import { SaveData } from "./SaveData";
@@ -516,9 +517,14 @@ export const Detail: React.FC = () => {
 								aria-controls="game-tabpanel-3"
 							/>
 							<Tab
-								label={t("pages.Detail.review", "评价")}
+								label={t("pages.Detail.album", "相册")}
 								id="game-tab-4"
 								aria-controls="game-tabpanel-4"
+							/>
+							<Tab
+								label={t("pages.Detail.review", "评价")}
+								id="game-tab-5"
+								aria-controls="game-tabpanel-5"
 							/>
 						</Tabs>
 						<Button
@@ -551,7 +557,10 @@ export const Detail: React.FC = () => {
 						{tabIndex === 3 && <SaveData />}
 					</TabPanel>
 					<TabPanel value={tabIndex} index={4}>
-						{tabIndex === 4 && <Review selectedGame={selectedGame} />}
+						{tabIndex === 4 && <Album gameId={id} />}
+					</TabPanel>
+					<TabPanel value={tabIndex} index={5}>
+						{tabIndex === 5 && <Review selectedGame={selectedGame} />}
 					</TabPanel>
 				</Box>
 				<CollectionPickerDialog

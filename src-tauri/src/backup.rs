@@ -1,3 +1,4 @@
+pub mod albums;
 pub mod archive;
 pub mod automatic;
 pub mod common;
