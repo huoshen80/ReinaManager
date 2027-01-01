@@ -55,6 +55,7 @@ The `Reina` in the name is the character <a href="https://vndb.org/c64303"><b>�
 - 💾 **Savedata Backup** - Support manual and automatic backup of game savedata
 - 🛠️ **Tool Integration** - Launch games with Locale Emulator locale switching and Magpie upscaling integration
 - 🔄 **Cloud Collection Sync** - Import collections from cloud platforms and sync game status, ratings, and reviews
+- 💻 **[Command Line (CLI)](docs/cli.md)** - Let your AI agent use `reinacli` to find games and organize your library
 
 ## Screenshots
 
