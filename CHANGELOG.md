@@ -1,3 +1,50 @@
+## [0.37.0](https://github.com/huoshen80/ReinaManager/compare/v0.36.1...v0.37.0) (2027-01-01)
+
+<details>
+<summary>查看中文版本</summary>
+
+### ⚙️ 杂类任务
+
+- *(build)* 更新项目依赖和内置 7-Zip，将 Linux 构建环境升级至 Ubuntu 24.04 ([2439d48](https://github.com/huoshen80/ReinaManager/commit/2439d480b8551ad13aa3457dbfb318766056eb2d))
+
+### ✨ 新功能
+
+- *(library)* 可为单个或多个游戏补全数据源。优先使用 Bangumi ID，缺少时改用 VNDB ID。某个来源出现冲突时，仍可保留其他来源的匹配结果 ([e6e9f87](https://github.com/huoshen80/ReinaManager/commit/e6e9f87355f80ce476d45f058f1c6f5b8779bd37), [50cbafc](https://github.com/huoshen80/ReinaManager/commit/50cbafcd3b60cea77de7d5af0260e2a295c2b62b), [aa89cd9](https://github.com/huoshen80/ReinaManager/commit/aa89cd922b44a6a70149fab5041de4fb16eb0d8b))
+- *(metadata)* 添加 Steam 游戏时可通过 AppID 精确匹配游戏 ([2d96bb5](https://github.com/huoshen80/ReinaManager/commit/2d96bb5805e602c928d282c3a2a02407116dc752))
+- *(cli)* 支持 Steam 快捷方式和 AppID 搜索，也可通过 Bangumi 或 VNDB ID 反查游戏 ([f8cd56f](https://github.com/huoshen80/ReinaManager/commit/f8cd56f6031e38a429ae2d37efba2e0a0356c76f), [0d82be2](https://github.com/huoshen80/ReinaManager/commit/0d82be2af1c1098d6f10ee62011a7eef43af194d))
+- *(network)* 为 Bangumi 增加可选的加密直连（ECH），代理生效时仍优先使用代理 ([7733296](https://github.com/huoshen80/ReinaManager/commit/773329636d5023360b76fe893f0dd4ac0358e770), [bd10d97](https://github.com/huoshen80/ReinaManager/commit/bd10d97e27cf476b775837e4fa0090c33633ec87))
+
+### 🐛 Bug 修复
+
+- *(bgm)* 缺少 Bangumi 收藏读写权限时显示相应提示 ([8becf42](https://github.com/huoshen80/ReinaManager/commit/8becf42c39a793fc5fd159a80b1e30728c06c0bb))
+- *(launch)* 改用快捷键窗口判断 Magpie 是否正在运行 (#112) ([4616b7d](https://github.com/huoshen80/ReinaManager/commit/4616b7d88ae5c27b638229c815493a1e6468d95e))
+
+### 🚜 重构
+
+- *(hikarinagi)* 迁移至 Hikarinagi API v4 ([7830d02](https://github.com/huoshen80/ReinaManager/commit/7830d02cff86b792d86e0a4fa54b80f0ff346798))
+
+</details>
+
+### ⚙️ Miscellaneous Tasks
+
+- *(build)* Update dependencies and bundled 7-Zip, and move Linux builds to Ubuntu 24.04 ([2439d48](https://github.com/huoshen80/ReinaManager/commit/2439d480b8551ad13aa3457dbfb318766056eb2d))
+
+### ✨ Features
+
+- *(library)* Fill in missing sources for one game or in bulk. Use the Bangumi ID when available and the VNDB ID otherwise. Skip conflicting sources and keep other matches ([e6e9f87](https://github.com/huoshen80/ReinaManager/commit/e6e9f87355f80ce476d45f058f1c6f5b8779bd37), [50cbafc](https://github.com/huoshen80/ReinaManager/commit/50cbafcd3b60cea77de7d5af0260e2a295c2b62b), [aa89cd9](https://github.com/huoshen80/ReinaManager/commit/aa89cd922b44a6a70149fab5041de4fb16eb0d8b))
+- *(metadata)* Match Steam games by AppID when adding them to the library ([2d96bb5](https://github.com/huoshen80/ReinaManager/commit/2d96bb5805e602c928d282c3a2a02407116dc752))
+- *(cli)* Support Steam shortcuts and look up games by Steam AppID, Bangumi ID or VNDB ID ([f8cd56f](https://github.com/huoshen80/ReinaManager/commit/f8cd56f6031e38a429ae2d37efba2e0a0356c76f), [0d82be2](https://github.com/huoshen80/ReinaManager/commit/0d82be2af1c1098d6f10ee62011a7eef43af194d))
+- *(network)* Add optional encrypted direct connections (ECH) for Bangumi while respecting proxy settings ([7733296](https://github.com/huoshen80/ReinaManager/commit/773329636d5023360b76fe893f0dd4ac0358e770), [bd10d97](https://github.com/huoshen80/ReinaManager/commit/bd10d97e27cf476b775837e4fa0090c33633ec87))
+
+### 🐛 Bug Fixes
+
+- *(bgm)* Show a clear message when Bangumi collection read or write permissions are missing ([8becf42](https://github.com/huoshen80/ReinaManager/commit/8becf42c39a793fc5fd159a80b1e30728c06c0bb))
+- *(launch)* Detect running Magpie instances via the hotkey window (#112) ([4616b7d](https://github.com/huoshen80/ReinaManager/commit/4616b7d88ae5c27b638229c815493a1e6468d95e))
+
+### 🚜 Refactor
+
+- *(hikarinagi)* Migrate to Hikarinagi API v4 ([7830d02](https://github.com/huoshen80/ReinaManager/commit/7830d02cff86b792d86e0a4fa54b80f0ff346798))
+
 ## [0.36.1](https://github.com/huoshen80/ReinaManager/compare/v0.36.0...v0.36.1) (2026-12-20)
 
 <details>
