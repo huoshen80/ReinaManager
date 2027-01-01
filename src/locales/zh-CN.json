@@ -284,6 +284,16 @@
 			"pathSaveFailed": "保存路径失败",
 			"repairPathHint": "请选择当前的游戏启动文件，保存后将继续启动游戏。",
 			"reselectAndLaunch": "重新选择并启动",
+			"savedataCheck": {
+				"backupFile": "备份文件：{{file}}",
+				"cancel": "取消",
+				"keepLocalAndLaunch": "保留本地并启动",
+				"localMissing": "本地存档目录不存在或为空，但检测到可用备份：{{file}}。",
+				"localOlder": "本地存档时间（{{localTime}}）早于备份存档时间（{{backupTime}}），是否先恢复备份？",
+				"restoreAndLaunch": "恢复备份并启动",
+				"title": "启动前存档检查",
+				"unsyncedDiff": "本机尚无与最新备份（{{file}}）的同步记录，且本地存档内容与备份不同。本地时间：{{localTime}}，备份时间：{{backupTime}}。"
+			},
 			"selectExecutableFailed": "选择可执行文件失败",
 			"steamLaunchTargetMissing": "Steam 启动项无效，请重新关联",
 			"steamMonitorPathMissing": "Steam 游戏监控目录缺失，请重新关联",
@@ -295,9 +305,11 @@
 		"PathInput": {
 			"available": "路径可用",
 			"inspecting": "正在检查路径…",
+			"linuxGameSaveHint": "路径开头可以使用 $GAMEDIR、$HOME 或 ~，例如 $GAMEDIR/save",
 			"linuxHint": "路径开头可以使用 $HOME、${HOME} 或 ~，例如 $HOME/Games",
 			"missing": "当前路径不存在",
 			"resolvedPath": "实际位置：{{path}}",
+			"windowsGameSaveHint": "路径开头可以使用 %GAMEDIR%、%APPDATA%、%USERPROFILE% 等变量，例如 %GAMEDIR%\\save",
 			"windowsHint": "路径开头可以使用 %USERPROFILE% 等环境变量，例如 %USERPROFILE%\\Games",
 			"wrongType": "路径类型不符合当前字段要求"
 		},
@@ -358,6 +370,19 @@
 			"label": "右键菜单",
 			"openGameFolder": "打开游戏目录",
 			"startGame": "启动游戏"
+		},
+		"SavePathPrompt": {
+			"candidateMeta_other": "变更 {{count}} 个文件 · {{files}}",
+			"candidatesTitle": "检测到以下疑似存档路径（点击填入）：",
+			"description": "「{{name}}」尚未设置存档路径，是否现在选择并保存？",
+			"engineMatchMeta": "引擎特征匹配 · {{files}}",
+			"noCandidates": "未自动检测到明显的存档写入路径，请手动选择。",
+			"save": "保存",
+			"saved": "存档路径已保存",
+			"saveFailed": "存档路径保存失败",
+			"scanning": "正在筛选本次运行修改过的疑似存档路径…",
+			"skip": "暂不设置",
+			"title": "设置游戏存档路径"
 		},
 		"SearchBox": {
 			"search": "搜索"
@@ -743,6 +768,7 @@
 				"autoSave": "自动备份",
 				"backupFailed": "备份失败",
 				"backupHistory": "备份历史",
+				"backupSkippedNoChanges": "存档内容无变化，已跳过备份",
 				"backupSuccess": "备份创建成功",
 				"backupTime": "备份时间",
 				"cleanupWarning": "备份清理提示",
@@ -753,10 +779,14 @@
 				"confirmRestore": "确定要恢复备份",
 				"confirmRestoreButton": "恢复",
 				"confirmRestoreSuffix": " 吗？这将覆盖当前存档，建议在恢复前先创建新备份。",
+				"controlledByGlobalAutoSave": "已由全局设置统一开启",
 				"createBackup": "创建备份",
 				"creating": "正在创建备份...",
 				"deleteFailed": "删除失败",
 				"deleteSuccess": "备份删除成功",
+				"detectSavePath": "自动检测存档路径",
+				"detectSavePathFound": "已检测到存档路径：{{path}}",
+				"detectSavePathNotFound": "未通过引擎特征检测到存档路径，请手动选择或运行游戏后检测",
 				"fileSize": "文件大小",
 				"inaccessibleFileCleanupMessage": "备份文件无法访问或删除，可能仍然存在。是否仍只清除数据库记录？",
 				"invalidMaxBackups": "最大备份数量必须大于0",
@@ -1130,6 +1160,13 @@
 				"summary": "简介来源顺序",
 				"title": "名称来源顺序",
 				"titleHint": "原名与中文名分别按此顺序选取，缺失时使用下一来源。"
+			},
+			"gameSavedata": {
+				"autoBackupOnGameExit": "游戏关闭时自动备份存档",
+				"autoBackupOnGameExitDescription": "开启后将覆盖各游戏的单独自动备份开关，游戏关闭并记录游玩时长后自动备份已配置存档路径的游戏；内容无变化时自动跳过。",
+				"promptSavePathOnGameExit": "游戏关闭时自动询问存档路径",
+				"promptSavePathOnGameExitDescription": "游戏关闭时若尚未设置存档路径，自动弹窗提示选择并保存。",
+				"title": "游戏存档备份"
 			},
 			"getToken": "获取令牌",
 			"hikarinagiAuth": {

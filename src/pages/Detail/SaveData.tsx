@@ -1,3 +1,4 @@
+import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
 import BackupIcon from "@mui/icons-material/Backup";
 import ClearIcon from "@mui/icons-material/Clear";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -32,11 +33,14 @@ import { SelectedGameGuard } from "@/components/SelectedGameGuard";
 import { useUpdateGame } from "@/hooks/queries/useGames";
 import { useSaveDataResources } from "@/hooks/queries/useSavedata";
 import { snackbar } from "@/providers/snackBar";
-import { handleFolder, handleSaveDataFile } from "@/services/fs/fileDialog";
 import {
 	openGameBackupFolder,
 	openGameSaveDataFolder,
+	pickFoldedSaveDataDirectory,
+	pickFoldedSaveDataFile,
 } from "@/services/fs/savedataBackup";
+import { savedataService } from "@/services/invoke";
+import { useStore } from "@/store/appStore";
 import type { GameData, SavedataRecord } from "@/types";
 import { getUserErrorMessage } from "@/utils/errors";
 import { formatFileSize } from "@/utils/fileSize";
@@ -71,6 +75,9 @@ export const SaveData: React.FC = () => {
 function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 	const updateGameMutation = useUpdateGame();
 	const { t } = useTranslation();
+	const globalAutoBackupOnGameExit = useStore(
+		(s) => s.autoBackupSavedataOnGameExit,
+	);
 	const originalAutoSaveEnabled = selectedGame.autosave === 1;
 	const originalSaveDataPath = selectedGame.savepath || "";
 	const originalMaxBackups = selectedGame.maxbackups ?? 20;
@@ -89,6 +96,7 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 	const [saveDataPath, setSaveDataPath] = useState("");
 	const [autoSaveEnabled, setAutoSaveEnabled] = useState(false);
 	const [maxBackups, setMaxBackups] = useState(20);
+	const [isDetecting, setIsDetecting] = useState(false);
 
 	// 对话框状态
 	const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -166,17 +174,45 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 
 	// 选择存档文件夹
 	const handleSelectSaveDataPath = async () => {
-		const selectedPath = await handleFolder(selectedGame.localpath ?? "");
-		if (selectedPath) {
-			setSaveDataPath(selectedPath);
+		const folded = await pickFoldedSaveDataDirectory(selectedGame.localpath);
+		if (folded) {
+			setSaveDataPath(folded);
 		}
 	};
 
 	// 选择单个存档文件，不限制扩展名
 	const handleSelectSaveDataFilePath = async () => {
-		const selectedPath = await handleSaveDataFile(selectedGame.localpath ?? "");
-		if (selectedPath) {
-			setSaveDataPath(selectedPath);
+		const folded = await pickFoldedSaveDataFile(selectedGame.localpath);
+		if (folded) {
+			setSaveDataPath(folded);
+		}
+	};
+
+	const handleDetectSaveDataPath = async () => {
+		setIsDetecting(true);
+		try {
+			const candidates = await savedataService.scanCandidates(gameId, 0);
+			if (candidates.length === 0) {
+				snackbar.info(
+					t(
+						"pages.Detail.Backup.detectSavePathNotFound",
+						"未通过引擎特征检测到存档路径，请手动选择或运行游戏后检测",
+					),
+				);
+				return;
+			}
+			setSaveDataPath(candidates[0].path);
+			snackbar.success(
+				t(
+					"pages.Detail.Backup.detectSavePathFound",
+					"已检测到存档路径：{{path}}",
+					{ path: candidates[0].path },
+				),
+			);
+		} catch (error) {
+			snackbar.error(getUserErrorMessage(error, t));
+		} finally {
+			setIsDetecting(false);
 		}
 	};
 
@@ -188,11 +224,22 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 		}
 
 		try {
-			await createBackupMutation.mutateAsync({
+			const backupInfo = await createBackupMutation.mutateAsync({
 				gameId,
 				savePath: originalSaveDataPath,
 			});
-			snackbar.success(t("pages.Detail.Backup.backupSuccess", "备份创建成功"));
+			if (backupInfo.skipped) {
+				snackbar.info(
+					t(
+						"pages.Detail.Backup.backupSkippedNoChanges",
+						"存档内容无变化，已跳过备份",
+					),
+				);
+			} else {
+				snackbar.success(
+					t("pages.Detail.Backup.backupSuccess", "备份创建成功"),
+				);
+			}
 		} catch (error) {
 			snackbar.error(
 				`${t("pages.Detail.Backup.backupFailed", "备份失败")}: ${getUserErrorMessage(error, t)}`,
@@ -219,7 +266,10 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 		}
 
 		try {
-			await openGameSaveDataFolder(originalSaveDataPath);
+			await openGameSaveDataFolder(
+				originalSaveDataPath,
+				selectedGame.localpath,
+			);
 		} catch (error) {
 			snackbar.error(
 				`${t("pages.Detail.Backup.openSaveDataFolderFailed", "打开存档位置失败")}: ${getUserErrorMessage(error, t)}`,
@@ -350,16 +400,30 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 						<Stack spacing={2}>
 							{/* 自动备份开关和最大备份数量 */}
 							<Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-								<FormControlLabel
-									control={
-										<Switch
-											checked={autoSaveEnabled}
-											onChange={(e) => setAutoSaveEnabled(e.target.checked)}
-											disabled={!saveDataPath}
-										/>
+								<Tooltip
+									title={
+										saveDataPath && globalAutoBackupOnGameExit
+											? t(
+													"pages.Detail.Backup.controlledByGlobalAutoSave",
+													"已由全局设置统一开启",
+												)
+											: ""
 									}
-									label={t("pages.Detail.Backup.autoSave", "自动备份")}
-								/>
+								>
+									<FormControlLabel
+										control={
+											<Switch
+												checked={
+													Boolean(saveDataPath) &&
+													(globalAutoBackupOnGameExit || autoSaveEnabled)
+												}
+												onChange={(e) => setAutoSaveEnabled(e.target.checked)}
+												disabled={!saveDataPath || globalAutoBackupOnGameExit}
+											/>
+										}
+										label={t("pages.Detail.Backup.autoSave", "自动备份")}
+									/>
+								</Tooltip>
 
 								<TextField
 									label={t("pages.Detail.Backup.maxBackups", "最大备份数量")}
@@ -386,6 +450,7 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 
 							<PathInput
 								pathType="file-or-directory"
+								gameDir={selectedGame.localpath}
 								fullWidth
 								value={saveDataPath}
 								onChange={setSaveDataPath}
@@ -397,6 +462,31 @@ function SaveDataContent({ selectedGame, gameId }: SaveDataContentProps) {
 								endAdornment={
 									<InputAdornment position="end">
 										<Stack direction="row" spacing={0.25}>
+											<Tooltip
+												title={t(
+													"pages.Detail.Backup.detectSavePath",
+													"自动检测存档路径",
+												)}
+											>
+												<span>
+													<IconButton
+														onClick={() => void handleDetectSaveDataPath()}
+														disabled={isSaving || isDetecting}
+														aria-label={t(
+															"pages.Detail.Backup.detectSavePath",
+															"自动检测存档路径",
+														)}
+														edge="end"
+														size="small"
+													>
+														{isDetecting ? (
+															<CircularProgress size={16} />
+														) : (
+															<AutoFixHighIcon />
+														)}
+													</IconButton>
+												</span>
+											</Tooltip>
 											<Tooltip
 												title={t(
 													"pages.Detail.Backup.selectSaveDataDirectory",

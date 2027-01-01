@@ -13,8 +13,9 @@ mod utils;
 use backup::automatic::create_auto_backup;
 use backup::database::{backup_database, import_database, open_database_backup_folder};
 use backup::savedata::{
-    change_savedata_backup_root, create_savedata_backup, delete_savedata_backup,
-    delete_savedata_backup_record, open_savedata_backup_folder, restore_savedata_backup,
+    change_savedata_backup_root, check_savedata_before_launch, create_savedata_backup,
+    delete_savedata_backup, delete_savedata_backup_record, open_savedata_backup_folder,
+    restore_savedata_backup, scan_savedata_candidates,
 };
 use database::*;
 use game::cover::assets::clean_unused_covers;
@@ -39,8 +40,8 @@ use oauth::commands::{
 };
 use utils::{
     fs::{
-        copy_file, delete_file, inspect_user_path, is_portable_mode, open_directory,
-        open_savedata_location, resolve_dropped_local_path, save_export_file,
+        copy_file, delete_file, fold_savedata_path, inspect_user_path, is_portable_mode,
+        open_directory, open_savedata_location, resolve_dropped_local_path, save_export_file,
     },
     image::register_image_proxy_protocol,
     logs::{get_reina_log_level, set_reina_log_level},
@@ -119,6 +120,7 @@ pub fn run() {
             open_directory,
             save_export_file,
             open_savedata_location,
+            fold_savedata_path,
             inspect_user_path,
             resolve_dropped_local_path,
             resolve_bulk_import_paths,
@@ -139,6 +141,8 @@ pub fn run() {
             complete_game_install_task,
             fail_game_install_metadata,
             change_savedata_backup_root,
+            check_savedata_before_launch,
+            scan_savedata_candidates,
             copy_file,
             create_savedata_backup,
             delete_savedata_backup,

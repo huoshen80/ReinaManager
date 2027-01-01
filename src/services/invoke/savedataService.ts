@@ -8,10 +8,12 @@ import { BaseService } from "./base";
 
 /** 备份信息 */
 export interface BackupInfo {
+	backup_id: number;
 	folder_name: string;
 	backup_time: number;
 	file_size: number;
 	backup_path: string;
+	skipped: boolean;
 }
 
 /** 恢复存档的结果。路径可能是当前路径，也可能是按备份原名恢复的并存路径。 */
@@ -19,6 +21,7 @@ export interface RestoreBackupResult {
 	restored_path: string;
 	replaced_existing: boolean;
 	restored_to_alternate: boolean;
+	pre_restore_backup_created: boolean;
 	cleanup_warning: string | null;
 }
 
@@ -30,6 +33,31 @@ export type SavedataBackupDeleteStatus =
 export interface SavedataBackupDeleteResult {
 	status: SavedataBackupDeleteStatus;
 	message: string | null;
+}
+
+export type PreLaunchSavedataCheckStatus =
+	| "ok"
+	| "local_missing"
+	| "local_older"
+	| "unsynced_diff";
+
+export interface PreLaunchSavedataCheckResult {
+	status: PreLaunchSavedataCheckStatus;
+	backup_id: number | null;
+	backup_file: string | null;
+	backup_time: number | null;
+	backup_content_mtime: number | null;
+	local_mtime: number | null;
+}
+
+export interface SavedataCandidate {
+	path: string;
+	resolved_path: string;
+	score: number;
+	changed_file_count: number;
+	latest_mtime: number;
+	sample_files: string[];
+	match_source: "engine_match" | "session_write";
 }
 
 class SavedataService extends BaseService {
@@ -82,8 +110,11 @@ class SavedataService extends BaseService {
 	}
 
 	/** 打开存档位置；文件打开其父目录，目录打开自身。 */
-	async openLocation(savePath: string): Promise<void> {
-		return this.invoke<void>("open_savedata_location", { savePath });
+	async openLocation(savePath: string, gameDir?: string | null): Promise<void> {
+		return this.invoke<void>("open_savedata_location", {
+			savePath,
+			gameDir: gameDir || undefined,
+		});
 	}
 
 	/**
@@ -98,6 +129,29 @@ class SavedataService extends BaseService {
 	 */
 	async getSavedataRecords(gameId: number): Promise<SavedataRecord[]> {
 		return this.invoke<SavedataRecord[]>("get_savedata_records", { gameId });
+	}
+
+	async checkBeforeLaunch(
+		gameId: number,
+		lastSyncedBackupId?: number | null,
+	): Promise<PreLaunchSavedataCheckResult> {
+		return this.invoke<PreLaunchSavedataCheckResult>(
+			"check_savedata_before_launch",
+			{
+				gameId,
+				lastSyncedBackupId: lastSyncedBackupId ?? undefined,
+			},
+		);
+	}
+
+	async scanCandidates(
+		gameId: number,
+		sessionStartTime: number,
+	): Promise<SavedataCandidate[]> {
+		return this.invoke<SavedataCandidate[]>("scan_savedata_candidates", {
+			gameId,
+			sessionStartTime,
+		});
 	}
 }
 

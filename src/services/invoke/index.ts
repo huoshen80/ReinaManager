@@ -31,9 +31,13 @@ export {
 	taskService,
 } from "./installService";
 export type {
+	BackupInfo,
+	PreLaunchSavedataCheckResult,
+	PreLaunchSavedataCheckStatus,
 	RestoreBackupResult,
 	SavedataBackupDeleteResult,
 	SavedataBackupDeleteStatus,
+	SavedataCandidate,
 } from "./savedataService";
 export { savedataService } from "./savedataService";
 export type {

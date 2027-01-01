@@ -284,6 +284,16 @@
 			"pathSaveFailed": "パスの保存に失敗しました",
 			"repairPathHint": "現在のゲームの起動ファイルを選択してください。パスの保存後にゲームを起動します。",
 			"reselectAndLaunch": "選び直して起動",
+			"savedataCheck": {
+				"backupFile": "バックアップファイル：{{file}}",
+				"cancel": "キャンセル",
+				"keepLocalAndLaunch": "ローカルを維持して起動",
+				"localMissing": "ローカルのセーブデータが存在しないか空ですが、利用可能なバックアップが見つかりました：{{file}}。",
+				"localOlder": "ローカルのセーブデータ（{{localTime}}）がバックアップ（{{backupTime}}）より古いです。先に復元しますか？",
+				"restoreAndLaunch": "復元して起動",
+				"title": "起動前セーブデータ確認",
+				"unsyncedDiff": "この端末には最新バックアップ（{{file}}）の同期記録がなく、ローカルの内容と異なっています。ローカル：{{localTime}}、バックアップ：{{backupTime}}。"
+			},
 			"selectExecutableFailed": "実行ファイルの選択に失敗しました",
 			"steamLaunchTargetMissing": "Steam の起動項目が無効です。再度関連付けてください",
 			"steamMonitorPathMissing": "Steam ゲームの監視フォルダがありません。再度関連付けてください",
@@ -295,9 +305,11 @@
 		"PathInput": {
 			"available": "パスは使用可能です",
 			"inspecting": "パスを確認中…",
+			"linuxGameSaveHint": "パス先頭では $GAMEDIR、$HOME、~ が使えます。例: $GAMEDIR/save",
 			"linuxHint": "パス先頭では $HOME、${HOME}、~ が使えます。例: $HOME/Games",
 			"missing": "現在このパスは存在しません",
 			"resolvedPath": "実際の場所：{{path}}",
+			"windowsGameSaveHint": "パス先頭では %GAMEDIR%、%APPDATA%、%USERPROFILE% などの変数が使えます。例: %GAMEDIR%\\save",
 			"windowsHint": "パス先頭では %USERPROFILE% などの環境変数が使えます。例: %USERPROFILE%\\Games",
 			"wrongType": "パスの種類がこの項目と一致しません"
 		},
@@ -358,6 +370,19 @@
 			"label": "右クリックメニュー",
 			"openGameFolder": "ゲームフォルダを開く",
 			"startGame": "ゲームを起動"
+		},
+		"SavePathPrompt": {
+			"candidateMeta_other": "{{count}} 個のファイルを変更 · {{files}}",
+			"candidatesTitle": "以下のセーブ候補パスを検出しました（クリックして入力）：",
+			"description": "「{{name}}」にはセーブパスがまだ設定されていません。今すぐ選択して保存しますか？",
+			"engineMatchMeta": "エンジン特徴で一致 · {{files}}",
+			"noCandidates": "明らかなセーブデータの書き込みパスは自動検出されませんでした。手動で選択してください。",
+			"save": "保存",
+			"saved": "セーブパスを保存しました",
+			"saveFailed": "セーブパスの保存に失敗しました",
+			"scanning": "今回の実行中に変更されたセーブ候補パスをスキャン中…",
+			"skip": "今はしない",
+			"title": "ゲームのセーブパスを設定"
 		},
 		"SearchBox": {
 			"search": "検索"
@@ -743,6 +768,7 @@
 				"autoSave": "自動バックアップ",
 				"backupFailed": "バックアップに失敗しました",
 				"backupHistory": "バックアップ履歴",
+				"backupSkippedNoChanges": "セーブデータに変更がないため、バックアップをスキップしました",
 				"backupSuccess": "バックアップが正常に作成されました",
 				"backupTime": "バックアップ時刻",
 				"cleanupWarning": "バックアップのクリーンアップに関する警告",
@@ -753,10 +779,14 @@
 				"confirmRestore": "バックアップを復元してもよろしいですか",
 				"confirmRestoreButton": "復元",
 				"confirmRestoreSuffix": "？現在のセーブデータが上書きされます。復元前に新しいバックアップを作成することをお勧めします。",
+				"controlledByGlobalAutoSave": "全体設定で有効化されています",
 				"createBackup": "バックアップを作成",
 				"creating": "バックアップを作成中...",
 				"deleteFailed": "削除に失敗しました",
 				"deleteSuccess": "バックアップが正常に削除されました",
+				"detectSavePath": "セーブパスを自動検出",
+				"detectSavePathFound": "セーブパスを検出しました：{{path}}",
+				"detectSavePathNotFound": "エンジン特徴からセーブパスを検出できませんでした。手動で選択するか、ゲーム終了後に検出してください。",
 				"fileSize": "ファイルサイズ",
 				"inaccessibleFileCleanupMessage": "バックアップファイルにアクセスまたは削除できず、まだ存在する可能性があります。それでもデータベース記録のみ削除しますか？",
 				"invalidMaxBackups": "無効な最大バックアップ数",
@@ -1130,6 +1160,13 @@
 				"summary": "あらすじのソース順序",
 				"title": "タイトルのソース順序",
 				"titleHint": "原題と中国語タイトルをそれぞれこの順序で選択し、ない場合は次のソースを使用します。"
+			},
+			"gameSavedata": {
+				"autoBackupOnGameExit": "ゲーム終了時にセーブデータを自動バックアップ",
+				"autoBackupOnGameExitDescription": "有効にするとゲームごとの自動バックアップ設定を上書きし、終了後にプレイ時間が記録されたときセーブパス設定済みのゲームを自動バックアップします（変更がない場合はスキップ）。",
+				"promptSavePathOnGameExit": "ゲーム終了時にセーブパスを自動で確認",
+				"promptSavePathOnGameExitDescription": "セーブパス未設定のゲームが終了したとき、自動で選択・保存のダイアログを表示します。",
+				"title": "ゲームセーブバックアップ"
 			},
 			"getToken": "トークンを取得",
 			"hikarinagiAuth": {

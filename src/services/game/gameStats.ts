@@ -5,6 +5,7 @@ import { queryClient } from "@/providers/queryClient";
 import { snackbar } from "@/providers/snackBar";
 import { gameService, statsService } from "@/services/invoke";
 import type { RunningGame } from "@/services/invoke/statsService";
+import { useStore } from "@/store/appStore";
 import type {
 	GameSession,
 	GameStatistics,
@@ -185,7 +186,8 @@ export async function initGameTimeTracking(
 		recordError: string | null;
 	}>("game-session-ended", async (event) => {
 		void refresh();
-		const { gameId, recorded, durationMinutes, recordError } = event.payload;
+		const { gameId, recorded, durationMinutes, recordError, startTime } =
+			event.payload;
 
 		try {
 			console.log("收到游戏会话结束事件:", event.payload);
@@ -208,32 +210,47 @@ export async function initGameTimeTracking(
 				);
 			}
 
-			if (!recorded) {
-				return;
+			if (recorded) {
+				// 后端完成会话结算后，由事件层统一刷新统计查询缓存。
+				await queryClient.invalidateQueries({ queryKey: ["stats"] });
 			}
 
-			// 后端完成会话结算后，由事件层统一刷新统计查询缓存。
-			await queryClient.invalidateQueries({ queryKey: ["stats"] });
+			const {
+				autoBackupSavedataOnGameExit,
+				promptSavePathOnGameExit,
+				setPendingSavePathPrompt,
+			} = useStore.getState();
 
 			void (async () => {
 				try {
 					const fullgame = await gameService.getGameById(gameId);
 					if (!fullgame) {
-						console.error("游戏数据未找到，无法进行自动备份");
+						console.error("游戏数据未找到，无法执行退出后存档处理");
 						return;
 					}
-					if (fullgame.autosave === 1 && fullgame.savepath) {
-						console.log(
-							`开始自动备份游戏 ${gameId}，存档路径: ${fullgame.savepath}`,
-						);
+					const savePath = fullgame.savepath?.trim();
+					if (!savePath) {
+						if (promptSavePathOnGameExit) {
+							setPendingSavePathPrompt({
+								gameId,
+								sessionStartTime: startTime,
+							});
+						}
+						return;
+					}
+					if (
+						recorded &&
+						(fullgame.autosave === 1 || autoBackupSavedataOnGameExit)
+					) {
+						console.log(`开始自动备份游戏 ${gameId}，存档路径: ${savePath}`);
 						await createBackupAndSync(queryClient, {
 							gameId,
-							savePath: fullgame.savepath,
+							savePath,
 						});
 						console.log(`游戏 ${gameId} 自动备份完成`);
 					}
 				} catch (backupError) {
-					console.error("自动备份失败:", backupError);
+					console.error("退出后存档处理失败:", backupError);
 				}
 			})();
 		} catch (error) {

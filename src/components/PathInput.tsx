@@ -16,6 +16,7 @@ interface PathInputProps
 	value: string;
 	onChange: (value: string) => void;
 	pathType: PathType;
+	gameDir?: string | null;
 	endAdornment?: ReactNode;
 	helperText?: ReactNode;
 	validationError?: ReactNode;
@@ -48,6 +49,7 @@ export function PathInput({
 	value,
 	onChange,
 	pathType,
+	gameDir,
 	endAdornment,
 	helperText,
 	validationError,
@@ -61,6 +63,7 @@ export function PathInput({
 	const internalInspectionState = useUserPathInspection(
 		value,
 		inspectionState === undefined,
+		gameDir,
 	);
 	const { inspection, error, isLoading, inspectedValue, inspect, markEditing } =
 		inspectionState ?? internalInspectionState;
@@ -76,15 +79,25 @@ export function PathInput({
 	const hasError =
 		Boolean(currentError) || wrongType || Boolean(validationError);
 	const showResolvedPath = usesVariablePrefix(value);
-	const variableHint = !isWindowsPlatform
-		? t(
-				"components.PathInput.linuxHint",
-				`路径开头可以使用 $HOME、\${HOME} 或 ~，例如 $HOME/Games`,
-			)
-		: t(
-				"components.PathInput.windowsHint",
-				"路径开头可以使用 %USERPROFILE% 等环境变量，例如 %USERPROFILE%\\Games",
-			);
+	const variableHint = gameDir
+		? !isWindowsPlatform
+			? t(
+					"components.PathInput.linuxGameSaveHint",
+					"路径开头可以使用 $GAMEDIR、$HOME 或 ~，例如 $GAMEDIR/save",
+				)
+			: t(
+					"components.PathInput.windowsGameSaveHint",
+					"路径开头可以使用 %GAMEDIR%、%APPDATA%、%USERPROFILE% 等变量，例如 %GAMEDIR%\\save",
+				)
+		: !isWindowsPlatform
+			? t(
+					"components.PathInput.linuxHint",
+					`路径开头可以使用 $HOME、\${HOME} 或 ~，例如 $HOME/Games`,
+				)
+			: t(
+					"components.PathInput.windowsHint",
+					"路径开头可以使用 %USERPROFILE% 等环境变量，例如 %USERPROFILE%\\Games",
+				);
 	const inspectingHint = t("components.PathInput.inspecting", "正在检查路径…");
 
 	let status: ReactNode = null;

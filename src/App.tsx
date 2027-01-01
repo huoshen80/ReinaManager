@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Outlet } from "react-router-dom";
 import { InstallRequestHandler } from "@/components/InstallRequestHandler";
+import { SavePathPromptHandler } from "@/components/SavePathPromptHandler";
 import { UiZoom } from "@/components/UiZoom";
 import WindowsHandler from "@/components/Windows";
 import { useCliDataChanges } from "@/hooks/queries/useCliDataChanges";
@@ -43,6 +44,7 @@ const App: React.FC = () => {
 			<ToolpadReactRouterAppProvider navigation={Navigation}>
 				{isTauri() && <WindowsHandler />}
 				{isTauri() && <InstallRequestHandler />}
+				{isTauri() && <SavePathPromptHandler />}
 				<Outlet />
 			</ToolpadReactRouterAppProvider>
 		</SnackbarProvider>

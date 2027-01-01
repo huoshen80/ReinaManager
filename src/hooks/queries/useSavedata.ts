@@ -16,6 +16,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { createGameSavedataBackup } from "@/services/fs/savedataBackup";
+import { setLastSyncedBackupId } from "@/services/fs/savedataSyncState";
 import { savedataService } from "@/services/invoke";
 import type { SavedataRecord } from "@/types";
 
@@ -152,10 +153,23 @@ function useDeleteBackupRecord() {
  * 恢复备份
  */
 function useRestoreBackup() {
+	const queryClient = useQueryClient();
+
 	return useMutation({
 		mutationFn: async ({ backup, savePath }: RestoreBackupParams) => {
 			// 恢复备份，并将后端确定的实际恢复路径返回给页面
 			return savedataService.restoreBackup(backup.id, savePath);
+		},
+		onSuccess: (result, variables) => {
+			setLastSyncedBackupId(variables.backup.game_id, variables.backup.id);
+			if (result.pre_restore_backup_created) {
+				queryClient.invalidateQueries({
+					queryKey: saveDataKeys.backups(variables.backup.game_id),
+				});
+				queryClient.invalidateQueries({
+					queryKey: saveDataKeys.backupCount(variables.backup.game_id),
+				});
+			}
 		},
 	});
 }

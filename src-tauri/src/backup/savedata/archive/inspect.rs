@@ -1,7 +1,11 @@
+use crate::backup::savedata::fs_safety::reject_path_redirector;
+use crc32fast::Hasher;
 use sevenz_rust2::{ArchiveEntry, ArchiveReader, Password};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs::{self, File};
 use std::io::{Read, Seek};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::backup::savedata) enum SaveEntryKind {
@@ -21,6 +25,262 @@ pub(in crate::backup::savedata) struct ArchiveSaveInfo {
 pub(in crate::backup::savedata) struct LegacyArchiveInfo {
     pub entry_count: usize,
     pub total_size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::backup::savedata) struct ArchiveContentSnapshot {
+    pub root_kind: SaveEntryKind,
+    pub latest_mtime: Option<i64>,
+    pub files: BTreeMap<String, (u64, Option<u64>)>,
+    pub dirs: BTreeSet<String>,
+}
+
+pub(in crate::backup::savedata) fn is_rooted_v2_filename(name: &str) -> bool {
+    name.starts_with("savedata_v2_") && name.ends_with(".7z")
+}
+
+pub(in crate::backup::savedata) fn inspect_archive_snapshot(
+    path: &Path,
+) -> Result<ArchiveContentSnapshot, String> {
+    let mut reader = ArchiveReader::open(path, Password::empty())
+        .map_err(|error| format!("打开备份归档失败: {error}"))?;
+    let is_v2 = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(is_rooted_v2_filename);
+    let root_kind = if is_v2 {
+        inspect_rooted_archive(&mut reader)
+            .map_err(|error| format!("备份预检失败: {error}"))?
+            .root_kind
+    } else {
+        inspect_legacy_archive(&mut reader)
+            .map_err(|error| format!("旧版备份预检失败: {error}"))?;
+        SaveEntryKind::Directory
+    };
+
+    let mut files = BTreeMap::new();
+    let mut dirs = BTreeSet::new();
+    let mut latest_file_mtime: Option<i64> = None;
+    let mut latest_dir_mtime: Option<i64> = None;
+
+    for entry in &reader.archive().files {
+        let mtime = entry
+            .has_last_modified_date
+            .then(|| system_time_to_unix_secs(SystemTime::from(entry.last_modified_date)))
+            .flatten();
+        if entry.is_directory {
+            latest_dir_mtime = max_opt(latest_dir_mtime, mtime);
+        } else {
+            latest_file_mtime = max_opt(latest_file_mtime, mtime);
+        }
+
+        if is_v2 && entry.is_directory && !entry.name.contains(['/', '\\']) {
+            continue;
+        }
+        let rel = normalize_snapshot_rel(&entry.name, is_v2);
+        if rel.is_empty() {
+            continue;
+        }
+        if entry.is_directory {
+            dirs.insert(rel);
+        } else {
+            let crc = (entry.has_crc && entry.size > 0).then_some(entry.crc);
+            files.insert(rel, (entry.size, crc));
+        }
+    }
+
+    Ok(ArchiveContentSnapshot {
+        root_kind,
+        latest_mtime: latest_file_mtime.or(latest_dir_mtime),
+        files,
+        dirs,
+    })
+}
+
+pub(in crate::backup::savedata) fn local_matches_snapshot(
+    source_path: &Path,
+    snapshot: &ArchiveContentSnapshot,
+) -> Result<bool, String> {
+    let metadata = fs::symlink_metadata(source_path)
+        .map_err(|error| format!("读取存档路径失败 {}: {error}", source_path.display()))?;
+    reject_path_redirector(&metadata, source_path)?;
+
+    match snapshot.root_kind {
+        SaveEntryKind::File => {
+            if !metadata.is_file() || !snapshot.dirs.is_empty() || snapshot.files.len() != 1 {
+                return Ok(false);
+            }
+            let Some((_, &(expected_size, expected_crc))) = snapshot.files.iter().next() else {
+                return Ok(false);
+            };
+            if metadata.len() != expected_size {
+                return Ok(false);
+            }
+            if let Some(crc) = expected_crc {
+                return Ok(file_crc32(source_path)? == crc);
+            }
+            Ok(true)
+        }
+        SaveEntryKind::Directory => {
+            if !metadata.is_dir() {
+                return Ok(false);
+            }
+            let mut local_dirs = BTreeSet::new();
+            let mut local_files = BTreeMap::new();
+            collect_local_tree(source_path, "", &mut local_dirs, &mut local_files)?;
+            if local_dirs != snapshot.dirs || local_files.len() != snapshot.files.len() {
+                return Ok(false);
+            }
+            for (rel, (local_size, local_path)) in local_files {
+                let Some(&(expected_size, expected_crc)) = snapshot.files.get(&rel) else {
+                    return Ok(false);
+                };
+                if local_size != expected_size {
+                    return Ok(false);
+                }
+                if let Some(crc) = expected_crc
+                    && file_crc32(&local_path)? != crc
+                {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+    }
+}
+
+pub(in crate::backup::savedata) fn local_latest_mtime(
+    source_path: &Path,
+) -> Result<Option<i64>, String> {
+    let metadata = fs::symlink_metadata(source_path)
+        .map_err(|error| format!("读取存档路径失败 {}: {error}", source_path.display()))?;
+    reject_path_redirector(&metadata, source_path)?;
+    if metadata.is_file() {
+        return Ok(metadata.modified().ok().and_then(system_time_to_unix_secs));
+    }
+    if !metadata.is_dir() {
+        return Ok(None);
+    }
+    let mut latest_file: Option<i64> = None;
+    let mut latest_dir: Option<i64> = None;
+    collect_latest_mtime(source_path, &mut latest_file, &mut latest_dir)?;
+    Ok(latest_file.or(latest_dir))
+}
+
+fn collect_latest_mtime(
+    dir: &Path,
+    latest_file: &mut Option<i64>,
+    latest_dir: &mut Option<i64>,
+) -> Result<(), String> {
+    for entry in
+        fs::read_dir(dir).map_err(|error| format!("读取目录失败 {}: {error}", dir.display()))?
+    {
+        let entry = entry.map_err(|error| format!("读取目录条目失败: {error}"))?;
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|error| format!("读取存档条目失败 {}: {error}", path.display()))?;
+        reject_path_redirector(&metadata, &path)?;
+        let mtime = metadata.modified().ok().and_then(system_time_to_unix_secs);
+        if metadata.is_dir() {
+            *latest_dir = max_opt(*latest_dir, mtime);
+            collect_latest_mtime(&path, latest_file, latest_dir)?;
+        } else if metadata.is_file() {
+            *latest_file = max_opt(*latest_file, mtime);
+        }
+    }
+    Ok(())
+}
+
+fn collect_local_tree(
+    dir: &Path,
+    prefix: &str,
+    dirs: &mut BTreeSet<String>,
+    files: &mut BTreeMap<String, (u64, std::path::PathBuf)>,
+) -> Result<(), String> {
+    for entry in
+        fs::read_dir(dir).map_err(|error| format!("读取目录失败 {}: {error}", dir.display()))?
+    {
+        let entry = entry.map_err(|error| format!("读取目录条目失败: {error}"))?;
+        let name = entry
+            .file_name()
+            .to_str()
+            .ok_or("存档路径包含无效文件名")?
+            .to_string();
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|error| format!("读取存档条目失败 {}: {error}", path.display()))?;
+        reject_path_redirector(&metadata, &path)?;
+        let raw_rel = if prefix.is_empty() {
+            name
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let key = snapshot_key(&raw_rel);
+        if metadata.is_dir() {
+            dirs.insert(key);
+            collect_local_tree(&path, &raw_rel, dirs, files)?;
+        } else if metadata.is_file() {
+            files.insert(key, (metadata.len(), path));
+        }
+    }
+    Ok(())
+}
+
+fn normalize_snapshot_rel(name: &str, strip_root: bool) -> String {
+    let normalized = name.replace('\\', "/");
+    let stripped = if strip_root {
+        match normalized.split_once('/') {
+            Some((_, rest)) => rest,
+            None => normalized.as_str(),
+        }
+    } else {
+        normalized.as_str()
+    };
+    snapshot_key(stripped)
+}
+
+fn snapshot_key(rel: &str) -> String {
+    #[cfg(windows)]
+    {
+        rel.to_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        rel.to_string()
+    }
+}
+
+fn file_crc32(path: &Path) -> Result<u64, String> {
+    let mut file = File::open(path)
+        .map_err(|error| format!("打开存档文件失败 {}: {error}", path.display()))?;
+    let mut hasher = Hasher::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buf)
+            .map_err(|error| format!("读取存档文件失败 {}: {error}", path.display()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buf[..read]);
+    }
+    Ok(u64::from(hasher.finalize()))
+}
+
+pub(in crate::backup::savedata) fn system_time_to_unix_secs(time: SystemTime) -> Option<i64> {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(dur) => i64::try_from(dur.as_secs()).ok(),
+        Err(err) => i64::try_from(err.duration().as_secs())
+            .ok()
+            .map(|secs| -secs),
+    }
+}
+
+fn max_opt(current: Option<i64>, candidate: Option<i64>) -> Option<i64> {
+    match (current, candidate) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    }
 }
 
 const MAX_ENTRIES: usize = 100_000;
@@ -234,7 +494,65 @@ fn reject_entry_kind(entry: &ArchiveEntry) -> Result<(), Box<dyn std::error::Err
 
 #[cfg(test)]
 mod tests {
+    use super::super::create::create_savedata_archive;
     use super::*;
+    use std::path::PathBuf;
+
+    fn temp_root(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "reina_snapshot_{name}_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn matches_identical_and_detects_content_and_tree_changes() {
+        let root = temp_root("dir");
+        let source = root.join("SaveData");
+        fs::create_dir_all(source.join("empty")).unwrap();
+        fs::write(source.join("slot1.dat"), b"abcd").unwrap();
+        let archive = root.join("savedata_v2_1_test.7z");
+        create_savedata_archive(&source, &archive).unwrap();
+
+        let snapshot = inspect_archive_snapshot(&archive).unwrap();
+        assert_eq!(snapshot.root_kind, SaveEntryKind::Directory);
+        assert!(local_matches_snapshot(&source, &snapshot).unwrap());
+
+        fs::write(source.join("slot1.dat"), b"abce").unwrap();
+        assert!(!local_matches_snapshot(&source, &snapshot).unwrap());
+
+        fs::write(source.join("slot1.dat"), b"abcd").unwrap();
+        fs::remove_dir(source.join("empty")).unwrap();
+        assert!(!local_matches_snapshot(&source, &snapshot).unwrap());
+
+        fs::create_dir(source.join("empty")).unwrap();
+        fs::write(source.join("extra.dat"), b"x").unwrap();
+        assert!(!local_matches_snapshot(&source, &snapshot).unwrap());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn matches_single_file_snapshot() {
+        let root = temp_root("file");
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("save.dat");
+        fs::write(&source, b"hello").unwrap();
+        let archive = root.join("savedata_v2_1_file.7z");
+        create_savedata_archive(&source, &archive).unwrap();
+
+        let snapshot = inspect_archive_snapshot(&archive).unwrap();
+        assert_eq!(snapshot.root_kind, SaveEntryKind::File);
+        assert!(local_matches_snapshot(&source, &snapshot).unwrap());
+
+        fs::write(&source, b"hellx").unwrap();
+        assert!(!local_matches_snapshot(&source, &snapshot).unwrap());
+
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn distinguishes_legacy_shape_and_v2_invariants() {

@@ -554,3 +554,59 @@ export function CoverCleanupSettings() {
 		</SettingsItem>
 	);
 }
+
+export const GameSavedataSettings = () => {
+	const { t } = useTranslation();
+	const {
+		autoBackupSavedataOnGameExit,
+		promptSavePathOnGameExit,
+		setAutoBackupSavedataOnGameExit,
+		setPromptSavePathOnGameExit,
+	} = useStore(
+		useShallow((s) => ({
+			autoBackupSavedataOnGameExit: s.autoBackupSavedataOnGameExit,
+			promptSavePathOnGameExit: s.promptSavePathOnGameExit,
+			setAutoBackupSavedataOnGameExit: s.setAutoBackupSavedataOnGameExit,
+			setPromptSavePathOnGameExit: s.setPromptSavePathOnGameExit,
+		})),
+	);
+
+	return (
+		<SettingsGroup
+			title={t("pages.Settings.gameSavedata.title", "游戏存档备份")}
+		>
+			<SettingsItem
+				title={t(
+					"pages.Settings.gameSavedata.autoBackupOnGameExit",
+					"游戏关闭时自动备份存档",
+				)}
+				description={t(
+					"pages.Settings.gameSavedata.autoBackupOnGameExitDescription",
+					"开启后将覆盖各游戏的单独自动备份开关，游戏关闭并记录游玩时长后自动备份已配置存档路径的游戏；内容无变化时自动跳过。",
+				)}
+			>
+				<Switch
+					checked={autoBackupSavedataOnGameExit}
+					onChange={(e) => setAutoBackupSavedataOnGameExit(e.target.checked)}
+					color="primary"
+				/>
+			</SettingsItem>
+			<SettingsItem
+				title={t(
+					"pages.Settings.gameSavedata.promptSavePathOnGameExit",
+					"游戏关闭时自动询问存档路径",
+				)}
+				description={t(
+					"pages.Settings.gameSavedata.promptSavePathOnGameExitDescription",
+					"游戏关闭时若尚未设置存档路径，自动弹窗提示选择并保存。",
+				)}
+			>
+				<Switch
+					checked={promptSavePathOnGameExit}
+					onChange={(e) => setPromptSavePathOnGameExit(e.target.checked)}
+					color="primary"
+				/>
+			</SettingsItem>
+		</SettingsGroup>
+	);
+};

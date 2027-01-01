@@ -296,6 +296,16 @@
 			"pathSaveFailed": "Failed to save path",
 			"repairPathHint": "Select the current game launch file. The game will launch after the path is saved.",
 			"reselectAndLaunch": "Select file and launch",
+			"savedataCheck": {
+				"backupFile": "Backup file: {{file}}",
+				"cancel": "Cancel",
+				"keepLocalAndLaunch": "Keep local and launch",
+				"localMissing": "Local save data is missing or empty, and an available backup was found: {{file}}.",
+				"localOlder": "Local save data ({{localTime}}) is older than the backup ({{backupTime}}). Restore the backup first?",
+				"restoreAndLaunch": "Restore and launch",
+				"title": "Pre-launch Save Check",
+				"unsyncedDiff": "This device has not synced the latest backup ({{file}}), and the local save data differs from it. Local: {{localTime}}, Backup: {{backupTime}}."
+			},
 			"selectExecutableFailed": "Failed to select executable file",
 			"steamLaunchTargetMissing": "The Steam launch item is invalid. Associate it again.",
 			"steamMonitorPathMissing": "The Steam monitoring folder is missing. Associate the launch item again.",
@@ -307,9 +317,11 @@
 		"PathInput": {
 			"available": "Path is available",
 			"inspecting": "Checking path…",
+			"linuxGameSaveHint": "At the start, you can use $GAMEDIR, $HOME, or ~, for example $GAMEDIR/save",
 			"linuxHint": "At the start, you can use $HOME, ${HOME}, or ~, for example $HOME/Games",
 			"missing": "The path does not currently exist",
 			"resolvedPath": "Resolved location: {{path}}",
+			"windowsGameSaveHint": "At the start, you can use variables such as %GAMEDIR%, %APPDATA%, or %USERPROFILE%, for example %GAMEDIR%\\save",
 			"windowsHint": "At the start, you can use environment variables such as %USERPROFILE%, for example %USERPROFILE%\\Games",
 			"wrongType": "The path type does not match this field"
 		},
@@ -371,6 +383,20 @@
 			"label": "Context Menu",
 			"openGameFolder": "Open Game Folder",
 			"startGame": "Start Game"
+		},
+		"SavePathPrompt": {
+			"candidateMeta_one": "{{count}} changed file · {{files}}",
+			"candidateMeta_other": "{{count}} changed files · {{files}}",
+			"candidatesTitle": "Detected likely save paths (click to fill):",
+			"description": "\"{{name}}\" does not have a save path configured yet. Select and save it now?",
+			"engineMatchMeta": "Engine heuristic match · {{files}}",
+			"noCandidates": "No likely save write paths were detected automatically. Please select one manually.",
+			"save": "Save",
+			"saved": "Save path saved",
+			"saveFailed": "Failed to save path",
+			"scanning": "Scanning likely save paths modified during this session…",
+			"skip": "Not now",
+			"title": "Set Game Save Path"
 		},
 		"SearchBox": {
 			"search": "Search"
@@ -770,6 +796,7 @@
 				"autoSave": "Auto Backup",
 				"backupFailed": "Backup failed",
 				"backupHistory": "Backup History",
+				"backupSkippedNoChanges": "Save data unchanged, backup skipped",
 				"backupSuccess": "Backup created successfully",
 				"backupTime": "Backup Time",
 				"cleanupWarning": "Backup cleanup warning",
@@ -780,10 +807,14 @@
 				"confirmRestore": "Are you sure you want to restore the backup",
 				"confirmRestoreButton": "Restore",
 				"confirmRestoreSuffix": "? This will overwrite your current save data. It's recommended to create a new backup before restoring.",
+				"controlledByGlobalAutoSave": "Enabled globally in settings",
 				"createBackup": "Create Backup",
 				"creating": "Creating backup...",
 				"deleteFailed": "Delete failed",
 				"deleteSuccess": "Backup deleted successfully",
+				"detectSavePath": "Auto-detect save path",
+				"detectSavePathFound": "Detected save path: {{path}}",
+				"detectSavePathNotFound": "No save path detected from engine heuristics. Select one manually or detect after running the game.",
 				"fileSize": "File Size",
 				"inaccessibleFileCleanupMessage": "The backup file cannot be accessed or deleted and may still exist. Clear only the database record anyway?",
 				"invalidMaxBackups": "Invalid maximum backups value",
@@ -1159,6 +1190,13 @@
 				"summary": "Description source order",
 				"title": "Title source order",
 				"titleHint": "Original and Chinese titles are selected independently in this order, falling back to the next source when missing."
+			},
+			"gameSavedata": {
+				"autoBackupOnGameExit": "Auto-backup save data on game exit",
+				"autoBackupOnGameExitDescription": "Overrides per-game auto-backup switches and backs up games with a configured save path after exit and playtime recording; unchanged saves are skipped.",
+				"promptSavePathOnGameExit": "Prompt for save path on game exit",
+				"promptSavePathOnGameExitDescription": "Automatically prompt to select and save the save path when a game exits without one configured.",
+				"title": "Game Save Backup"
 			},
 			"getToken": "Get Token",
 			"hikarinagiAuth": {
